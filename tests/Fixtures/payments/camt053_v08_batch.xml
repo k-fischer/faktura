@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>STMT-08</MsgId><CreDtTm>2026-12-09T06:00:00+01:00</CreDtTm></GrpHdr>
+    <Stmt>
+      <Id>1</Id>
+      <Acct><Id><IBAN>DE02120300000000202051</IBAN></Id></Acct>
+      <Ntry>
+        <Amt Ccy="EUR">350.50</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><DtTm>2026-12-08T14:30:00+01:00</DtTm></BookgDt>
+        <ValDt><Dt>2026-12-08</Dt></ValDt>
+        <AcctSvcrRef>BATCH-77</AcctSvcrRef>
+        <BkTxCd/>
+        <NtryDtls>
+          <Btch><NbOfTxs>2</NbOfTxs></Btch>
+          <TxDtls>
+            <Refs><EndToEndId>A-1</EndToEndId></Refs>
+            <Amt Ccy="EUR">300.00</Amt>
+            <CdtDbtInd>CRDT</CdtDbtInd>
+            <RltdPties><Dbtr><Pty><Nm>Alpha OG</Nm></Pty></Dbtr><DbtrAcct><Id><IBAN>AT022050302101023600</IBAN></Id></DbtrAcct></RltdPties>
+            <RltdAgts><DbtrAgt><FinInstnId><BICFI>SPIHAT22XXX</BICFI></FinInstnId></DbtrAgt></RltdAgts>
+            <RmtInf><Ustrd>RE-2026-0003</Ustrd></RmtInf>
+          </TxDtls>
+          <TxDtls>
+            <Refs><EndToEndId>B-2</EndToEndId></Refs>
+            <AmtDtls><TxAmt><Amt Ccy="EUR">50.50</Amt></TxAmt></AmtDtls>
+            <RltdPties><Dbtr><Pty><Nm>Beta KG</Nm></Pty></Dbtr></RltdPties>
+            <RmtInf><Ustrd>RE-2026-0004</Ustrd></RmtInf>
+          </TxDtls>
+        </NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>

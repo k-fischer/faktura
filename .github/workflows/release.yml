@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 Klaus Fischer
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# On a version tag (v0.3.0, ...): build the installable tarball, install it
+# into fresh Nextcloud 35 and 34, update from the previous release, and
+# publish it as a GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  # Check changes to the packaging itself (without publishing)
+  pull_request:
+    paths:
+      - 'build-tools/release.sh'
+      - 'build-tools/test-release.sh'
+      - '.github/workflows/release.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: intl, zip, gd, bcmath
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: composer install --no-interaction --no-progress
+      - run: npm ci
+      - run: npm run build
+      - run: build-tools/release.sh ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarball
+          path: build/release/
+
+  install-test:
+    needs: package
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        nextcloud: ['35', '34']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+          path: build/release/
+      - name: Fresh install
+        run: NC_IMAGE=nextcloud:${{ matrix.nextcloud }}-apache build-tools/test-release.sh build/release/faktura-*.tar.gz
+      - name: Update from the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous="$(gh release list --exclude-drafts --limit 20 --json tagName -q '.[].tagName' | grep -vx "${GITHUB_REF_NAME}" | head -1 || true)"
+          if [ -z "$previous" ]; then
+            echo "No previous release, skipping the update test"
+            exit 0
+          fi
+          mkdir -p /tmp/previous
+          gh release download "$previous" --pattern 'faktura-*.tar.gz' --dir /tmp/previous
+          NC_IMAGE=nextcloud:${{ matrix.nextcloud }}-apache build-tools/test-release.sh build/release/faktura-*.tar.gz /tmp/previous/faktura-*.tar.gz
+
+  publish:
+    needs: install-test
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+          path: build/release/
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # Release notes: the CHANGELOG section of this version, if there is one
+          awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {p=1; next} /^## \[/ {p=0} p' CHANGELOG.md > /tmp/notes.md
+          [ -s /tmp/notes.md ] || echo "See CHANGELOG.md" > /tmp/notes.md
+          prerelease=""
+          case "$version" in 0.*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" build/release/faktura-*.tar.gz build/release/faktura-*.tar.gz.sha256 \
+            --title "Faktura $version" --notes-file /tmp/notes.md $prerelease

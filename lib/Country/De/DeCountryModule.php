@@ -1,0 +1,166 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Country\De;
+
+use DateTimeImmutable;
+use OCA\Faktura\Country\AbstractCountryModule;
+use OCA\Faktura\Country\VatRate;
+
+/**
+ * Germany.
+ *
+ * Sources:
+ * - § 12 UStG (19 %, 7 %)
+ * - § 19 UStG as amended by JStG 2024 (small business exemption since 2025),
+ *   § 34a UStDV, BMF-Schreiben vom 18.03.2025
+ * - § 147 AO / § 14b UStG (retention; 8 years for booking vouchers since
+ *   BEG IV, 10 years for books and records — we use the longer period)
+ */
+final class DeCountryModule extends AbstractCountryModule {
+	public function getCode(): string {
+		return 'DE';
+	}
+
+	protected function getAllVatRates(): array {
+		return [
+			new VatRate('standard', 'S', '19', 'Regelsteuersatz 19 %'),
+			new VatRate('reduced_7', 'S', '7', 'Ermäßigter Steuersatz 7 %'),
+		];
+	}
+
+	/**
+	 * § 19 UStG since 2025: previous year at most EUR 25,000, current year at
+	 * most EUR 100,000; the turnover that crosses 100,000 is already taxable.
+	 * In the founding year only EUR 25,000 applies (not modelled).
+	 */
+	public function getSmallBusinessLimits(): array {
+		return ['previous' => '25000', 'current' => '100000', 'note' => 'previous year EUR 25,000, current year EUR 100,000'];
+	}
+
+	/**
+	 * Labels of the Anlage EÜR; the line numbers change every year and are
+	 * not mapped yet (docs/phase2-expenses.md).
+	 */
+	public function getVatReturnForm(): array {
+		// UStVA 2026. Review every year (field numbers rarely change).
+		return [
+			'form' => 'UStVA',
+			'fields' => [
+				'81' => 'Kz 81 Steuerpflichtige Umsätze 19 %',
+				'86' => 'Kz 86 Steuerpflichtige Umsätze 7 %',
+				'41' => 'Kz 41 Innergemeinschaftliche Lieferungen an Abnehmer mit USt-IdNr.',
+				'43' => 'Kz 43 Weitere steuerfreie Umsätze mit Vorsteuerabzug (z. B. Ausfuhrlieferungen)',
+				'21' => 'Kz 21 Nicht steuerbare sonstige Leistungen (EU, § 18b UStG)',
+				'60' => 'Kz 60 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
+				'66' => 'Kz 66 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
+				'83' => 'Kz 83 Umsatzsteuer-Vorauszahlung (+) / Überschuss (−)',
+			],
+			'totalField' => null,
+			'inputTaxField' => '66',
+			'payableField' => '83',
+		];
+	}
+
+	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string {
+		return match ($category) {
+			'S' => match ($rateE6) {
+				19_000_000 => '81',
+				7_000_000 => '86',
+				default => null,
+			},
+			'K' => '41',
+			'G' => '43',
+			'AE' => $buyerCountry === 'DE' ? '60' : '21',
+			default => null,
+		};
+	}
+
+	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
+		// § 9 Abs. 4a EStG: EUR 14 for more than 8 h on one day and for the day of
+		// arrival and departure, EUR 28 per full day of absence. Mileage EUR 0.30/km
+		// (§ 9 Abs. 1 Nr. 4a EStG). Rates to be reviewed every year.
+		$days = (int)$start->setTime(0, 0)->diff($end->setTime(0, 0))->days;
+		if ($days === 0) {
+			$hours = ($end->getTimestamp() - $start->getTimestamp()) / 3600;
+			$perDiem = $hours > 8 ? 1400 : 0;
+		} else {
+			$perDiem = 2 * 1400 + ($days - 1) * 2800;
+		}
+		return [
+			'kmRateCents' => 30,
+			'perDiemCents' => $perDiem,
+			'note' => 'Verpflegungsmehraufwand: EUR 14 bei mehr als 8 Stunden und für An- und Abreisetag, EUR 28 je vollem Tag; Kürzung bei gestellten Mahlzeiten nicht berücksichtigt. Kilometerpauschale nur für Fahrzeuge im Privatvermögen.',
+		];
+	}
+
+	public function getCashBasisRules(bool $smallBusiness): array {
+		// Anlage EÜR uses the gross method; line numbers change every year,
+		// so only labels are given. Review with a tax advisor.
+		return [
+			'incomeField' => $smallBusiness
+				? 'Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer'
+				: 'Umsatzsteuerpflichtige Betriebseinnahmen',
+			'vatMethod' => $smallBusiness ? 'net' : 'gross',
+			'vatIncomeField' => $smallBusiness ? '' : 'Vereinnahmte Umsatzsteuer',
+			'inputTaxField' => $smallBusiness ? '' : 'Gezahlte Vorsteuerbeträge',
+		];
+	}
+
+	public function getExpenseFormFields(): array {
+		return [
+			'goods' => 'Waren, Rohstoffe und Hilfsstoffe',
+			'subcontractors' => 'Bezogene Fremdleistungen',
+			'staff' => 'Ausgaben für eigenes Personal',
+			'depreciation' => 'AfA',
+			'low_value_assets' => 'Geringwertige Wirtschaftsgüter',
+			'maintenance' => 'Instandhaltung / Erhaltungsaufwand',
+			'travel' => 'Reisekosten / Fahrtkosten',
+			'vehicle' => 'Kfz-Kosten',
+			'rent' => 'Miete / Pacht / Leasing',
+			'commissions_licences' => 'Übrige unbeschränkt abziehbare Betriebsausgaben',
+			'advertising' => 'Werbekosten',
+			'entertainment' => 'Bewirtungsaufwendungen',
+			'interest' => 'Schuldzinsen',
+			'social_insurance' => 'Keine Betriebsausgabe (Sonderausgaben)',
+			'office' => 'Arbeitsmittel / laufende EDV-Kosten',
+			'telecom' => 'Telekommunikation',
+			'insurance' => 'Versicherungen und Beiträge',
+			'fees' => 'Gebühren und Beiträge',
+			'other' => 'Übrige unbeschränkt abziehbare Betriebsausgaben',
+		];
+	}
+
+	public function getSmallBusinessNote(string $language = 'de'): string {
+		// Since 2025 small business turnover is tax-exempt; the invoice must
+		// refer to the exemption. Wording is a common formula, not verbatim law.
+		return $language === 'en'
+			? 'No VAT is charged as a small business pursuant to § 19 German VAT Act (UStG).'
+			: 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Steuerbefreiung für Kleinunternehmer).';
+	}
+
+	protected function exemptionNotes(): array {
+		// § 14a Abs. 5 UStG prescribes "Steuerschuldnerschaft des Leistungsempfängers";
+		// § 14a Abs. 3 UStG the VAT IDs for intra-Community supplies.
+		return [
+			'de' => [
+				'AE' => 'Steuerschuldnerschaft des Leistungsempfängers.',
+				'K' => 'Steuerfreie innergemeinschaftliche Lieferung.',
+				'G' => 'Steuerfreie Ausfuhrlieferung.',
+			],
+			'en' => [
+				'AE' => 'Reverse charge: VAT liability transfers to the recipient.',
+				'K' => 'VAT-exempt intra-Community supply.',
+				'G' => 'VAT-exempt export supply.',
+			],
+		];
+	}
+
+	public function getRetentionYears(): int {
+		return 10;
+	}
+}

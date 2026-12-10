@@ -1,0 +1,1359 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<template>
+	<div class="editor">
+		<div class="editor__header">
+			<NcButton variant="tertiary" :aria-label="t('faktura', 'Back')" @click="$emit('close')">
+				← {{ t('faktura', 'Back') }}
+			</NcButton>
+			<h2 v-if="doc && isTemplate">
+				{{ t('faktura', 'Template for recurring invoice') }}
+			</h2>
+			<h2 v-else-if="doc">
+				{{ typeLabel(doc.type) }} {{ doc.number ?? '' }}
+				<span class="editor__status">{{ statusLabel(doc.status) }}</span>
+			</h2>
+			<div class="editor__actions">
+				<template v-if="editable">
+					<NcButton :disabled="busy" @click="save()">
+						{{ dirty ? t('faktura', 'Save') + ' •' : t('faktura', 'Save') }}
+					</NcButton>
+					<NcButton :disabled="busy" @click="preview">
+						{{ t('faktura', 'Preview PDF') }}
+					</NcButton>
+					<NcButton
+						v-if="doc.type !== 'quote' && !isTemplate"
+						variant="primary"
+						:disabled="busy"
+						@click="checkAndConfirm">
+						{{ t('faktura', 'Finalize') }}
+					</NcButton>
+					<template v-else-if="doc.type === 'quote'">
+						<NcButton :disabled="busy" @click="setStatus('sent')">
+							{{ t('faktura', 'Mark as sent') }}
+						</NcButton>
+						<NcButton variant="primary" :disabled="busy" @click="openSendMail">
+							{{ t('faktura', 'Send by e-mail') }}
+						</NcButton>
+					</template>
+				</template>
+				<NcActions v-if="doc && !isTemplate && !isViewer" forceMenu>
+					<NcActionButton v-if="doc.type === 'invoice' && doc.status === 'final'" :disabled="busy" @click="derive('credit_note')">
+						{{ t('faktura', 'Create correction') }}
+					</NcActionButton>
+					<NcActionButton v-if="doc.type !== 'credit_note'" @click="repeat = true">
+						{{ t('faktura', 'Repeat (recurring invoice)') }}
+					</NcActionButton>
+					<NcActionButton v-if="editable" @click="remove">
+						{{ t('faktura', 'Delete draft') }}
+					</NcActionButton>
+				</NcActions>
+			</div>
+		</div>
+
+		<NcLoadingIcon v-if="!doc" :size="32" />
+		<template v-else>
+			<NcNoteCard v-if="message" :type="message.type">
+				<p>{{ message.text }}</p>
+				<div v-if="message.fix" class="editor__fix">
+					<NcButton v-if="message.fix.company" @click="fixCompany">
+						{{ t('faktura', 'Complete company data') }}
+					</NcButton>
+					<NcButton v-if="message.fix.customer && form.customerId" @click="openCustomerEdit">
+						{{ t('faktura', 'Complete customer data') }}
+					</NcButton>
+				</div>
+			</NcNoteCard>
+			<NcNoteCard
+				v-if="isTemplate"
+				type="info"
+				:text="t('faktura', 'Changes apply to invoices created from now on. Placeholders: {month}, {quarter}, {year}, {period}.', {}, undefined, { escape: false })" />
+			<div v-if="viewMode" class="docview">
+				<div class="docview__paper">
+					<iframe
+						:src="api.documents.pdfUrl(companyId, doc.id) + '#view=FitH&navpanes=0'"
+						:title="t('faktura', 'PDF of {number}', { number: doc.number ?? '' })"
+						class="docview__pdf" />
+				</div>
+				<aside class="docview__side">
+					<div class="docview__summary">
+						<strong v-if="doc.type === 'invoice'" class="docview__amount">
+							{{ openCentsOf(doc) > 0
+								? t('faktura', '{amount} open', { amount: money(openCentsOf(doc)) })
+								: money(doc.grossTotal) }}
+						</strong>
+						<strong v-else class="docview__amount">{{ money(doc.grossTotal) }}</strong>
+						<span class="badge" :class="'badge--' + rowStatus.key">{{ rowStatus.label }}</span>
+						<span class="docview__customer">{{ customerName }}</span>
+					</div>
+					<div v-if="!isViewer" class="docview__actions">
+						<NcButton
+							v-if="doc.status === 'final' || doc.type === 'quote'"
+							:variant="doc.sentAt ? 'secondary' : 'primary'"
+							:disabled="busy"
+							@click="openSendMail">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiEmailOutline" />
+							</template>
+							{{ doc.sentAt ? t('faktura', 'Send again') : t('faktura', 'Send by e-mail') }}
+						</NcButton>
+						<template v-if="doc.type === 'quote'">
+							<NcButton variant="primary" :disabled="busy" @click="derive('invoice')">
+								{{ t('faktura', 'Create invoice') }}
+							</NcButton>
+							<NcButton v-if="doc.status === 'sent'" :disabled="busy" @click="setStatus('rejected')">
+								{{ t('faktura', 'Rejected') }}
+							</NcButton>
+						</template>
+					</div>
+					<ol class="timeline" :aria-label="t('faktura', 'History')">
+						<li v-for="step in timeline" :key="step.key" :class="{ 'timeline--done': step.at }">
+							<span>{{ step.label }}</span>
+							<span v-if="step.at" class="timeline__when">{{ step.at }}</span>
+							<span v-if="step.detail" class="timeline__detail">{{ step.detail }}</span>
+						</li>
+					</ol>
+					<section class="docview__files">
+						<h3>{{ t('faktura', 'Files') }}</h3>
+						<ul>
+							<li>
+								<a :href="api.documents.pdfUrl(companyId, doc.id)" target="_blank">{{ t('faktura', 'Open PDF') }}</a>
+								<span v-if="doc.status === 'final' && doc.type !== 'quote'" class="muted"> · {{ t('faktura', 'with embedded e-invoice') }}</span>
+							</li>
+							<li v-if="doc.status === 'final'">
+								<a :href="api.documents.xmlUrl(companyId, doc.id)">{{ t('faktura', 'Download XML') }}</a>
+							</li>
+							<li v-if="doc.status === 'final' && doc.countryCode === 'AT' && doc.type !== 'quote'">
+								<a :href="api.documents.ebInterfaceUrl(companyId, doc.id)" :title="t('faktura', 'Austrian e-invoice format, e.g. for e-rechnung.gv.at')">{{ t('faktura', 'Download ebInterface') }}</a>
+							</li>
+							<li v-if="doc.status === 'final' && doc.type !== 'quote'">
+								<a
+									href="#"
+									:title="t('faktura', 'UBL file in the Peppol BIS Billing 3.0 format, for upload to a Peppol access point')"
+									@click.prevent="downloadPeppol">{{ t('faktura', 'Download Peppol UBL') }}</a>
+							</li>
+						</ul>
+					</section>
+					<PaymentPanel
+						v-if="doc.status === 'final' && doc.type !== 'quote'"
+						:key="'payments-' + doc.id"
+						:companyId="companyId"
+						:document="doc"
+						@changed="refreshDoc" />
+					<p class="docview__hint">
+						{{ doc.type === 'quote'
+							? t('faktura', 'Sent quotes cannot be changed. For a new version, create a new quote.')
+							: t('faktura', 'This document is finalized and cannot be changed. To correct it, create a correction (credit note).') }}
+					</p>
+				</aside>
+			</div>
+
+			<template v-else>
+				<fieldset :disabled="!editable" class="editor__grid">
+					<div ref="customerBox" class="editor__wide editor__customer">
+						<NcSelect
+							:inputLabel="t('faktura', 'Customer') + ' *'"
+							:disabled="!editable"
+							:options="customers"
+							:modelValue="selectedCustomer"
+							label="name"
+							:filterBy="(option, label, search) => (option.name + ' ' + option.customerNumber).toLowerCase().includes(search.toLowerCase())"
+							@update:modelValue="selectCustomer" />
+						<p v-if="selectedCustomer" class="editor__address">
+							{{ customerAddress(selectedCustomer) }}
+							<NcButton
+								v-if="editable"
+								variant="tertiary-no-background"
+								size="small"
+								@click="openCustomerEdit">
+								{{ t('faktura', 'Edit') }}
+							</NcButton>
+						</p>
+					</div>
+					<NcTextField
+						v-model="form.issueDate"
+						type="date"
+						:label="t('faktura', 'Date')"
+						:helperText="doc.type === 'quote' ? '' : t('faktura', 'Empty: date of finalization')"
+						:error="!!errors.issueDate" />
+					<NcTextField
+						v-model="form.serviceDateFrom"
+						type="date"
+						:label="t('faktura', 'Delivery date / from')"
+						:error="!!errors.serviceDateFrom" />
+					<NcTextField
+						v-model="form.serviceDateTo"
+						type="date"
+						:label="t('faktura', 'Delivery until')"
+						:error="!!errors.serviceDateTo"
+						:helperText="errText('serviceDateTo')" />
+					<NcTextField
+						v-if="doc.type === 'invoice'"
+						v-model="form.dueDate"
+						type="date"
+						:label="t('faktura', 'Due date')"
+						:helperText="t('faktura', 'Empty: from the customer\'s payment terms')" />
+					<div class="editor__wide">
+						<NcButton
+							variant="tertiary"
+							size="small"
+							:aria-expanded="showMore ? 'true' : 'false'"
+							@click="showMore = !showMore">
+							{{ showMore ? '▾' : '▸' }} {{ t('faktura', 'More details') }}
+							<span v-if="!showMore && moreSummary" class="muted">({{ moreSummary }})</span>
+						</NcButton>
+					</div>
+					<template v-if="showMore">
+						<NcTextField v-model="form.title" :label="t('faktura', 'Title')" :helperText="t('faktura', 'Optional, replaces the word Invoice')" />
+						<NcTextField v-model="form.buyerReference" :label="t('faktura', 'Buyer reference / Leitweg-ID')" />
+						<NcSelect
+							v-if="doc.type === 'invoice'"
+							:inputLabel="t('faktura', 'Payment')"
+							:disabled="!editable"
+							:options="paymentMeansOptions"
+							:modelValue="paymentMeansOptions.find((o) => o.value === form.paymentMeans)"
+							label="label"
+							:clearable="false"
+							@update:modelValue="(o) => (form.paymentMeans = o.value)" />
+						<NcSelect
+							:inputLabel="t('faktura', 'Document language')"
+							:disabled="!editable"
+							:options="languages"
+							:modelValue="languages.find((l) => l.value === form.language)"
+							label="label"
+							:clearable="false"
+							@update:modelValue="(l) => (form.language = l.value)" />
+					</template>
+					<NcTextArea
+						v-model="form.introText"
+						class="editor__wide"
+						:label="t('faktura', 'Text before the items')"
+						resize="vertical" />
+				</fieldset>
+
+				<table class="lines">
+					<thead>
+						<tr>
+							<th>#</th>
+							<th class="lines__name">
+								{{ t('faktura', 'Description') }}
+							</th>
+							<th class="num">
+								{{ t('faktura', 'Quantity') }}
+							</th>
+							<th>{{ t('faktura', 'Unit') }}</th>
+							<th class="num">
+								{{ t('faktura', 'Unit price') }}
+							</th>
+							<th class="num">
+								{{ t('faktura', 'Discount %') }}
+							</th>
+							<th>{{ t('faktura', 'VAT') }}</th>
+							<th class="num">
+								{{ t('faktura', 'Amount') }}
+							</th>
+							<th />
+						</tr>
+					</thead>
+					<tbody>
+						<tr v-for="(line, i) in form.lines" :key="line.key">
+							<td>{{ i + 1 }}</td>
+							<td class="lines__name">
+								<div class="lines__name-stack">
+									<input
+										v-model="line.name"
+										:disabled="!editable"
+										:class="{ invalid: errors[`lines.${i}.name`] }"
+										:aria-label="t('faktura', 'Description')">
+									<textarea
+										v-if="editable || line.description"
+										v-model="line.description"
+										:disabled="!editable"
+										rows="1"
+										:placeholder="t('faktura', 'Details (optional)')"
+										:aria-label="t('faktura', 'Details')" />
+									<input
+										v-if="(editable && form.buyerReference) || line.orderPosition"
+										v-model="line.orderPosition"
+										:disabled="!editable"
+										class="lines__order-position"
+										maxlength="32"
+										:class="{ invalid: errors[`lines.${i}.orderPosition`] }"
+										:placeholder="t('faktura', 'Order position (optional)')"
+										:title="t('faktura', 'Position number in the customer\'s order, e.g. for e-rechnung.gv.at')"
+										:aria-label="t('faktura', 'Order position')">
+								</div>
+							</td>
+							<td>
+								<input
+									v-model="line.quantity"
+									:disabled="!editable"
+									class="num"
+									inputmode="decimal"
+									:class="{ invalid: errors[`lines.${i}.quantity`] || (line.quantity !== '' && parseE6(line.quantity) === null) }"
+									:aria-label="t('faktura', 'Quantity')">
+							</td>
+							<td>
+								<select v-model="line.unitCode" :disabled="!editable" :aria-label="t('faktura', 'Unit')">
+									<option v-for="(label, code) in options.units" :key="code" :value="code">
+										{{ label }}
+									</option>
+								</select>
+							</td>
+							<td>
+								<input
+									v-model="line.unitPrice"
+									:disabled="!editable"
+									class="num"
+									inputmode="decimal"
+									:class="{ invalid: errors[`lines.${i}.unitPrice`] || (line.unitPrice !== '' && parseE6(line.unitPrice) === null) }"
+									:aria-label="t('faktura', 'Unit price')">
+							</td>
+							<td>
+								<input
+									v-model="line.discountPercent"
+									:disabled="!editable"
+									class="num narrow"
+									inputmode="decimal"
+									:aria-label="t('faktura', 'Discount %')">
+							</td>
+							<td>
+								<span v-if="smallBusiness" class="muted">–</span>
+								<select
+									v-else
+									v-model="line.vatRateKey"
+									:disabled="!editable"
+									:aria-label="t('faktura', 'VAT')">
+									<option v-for="rate in options.vatRates" :key="rate.key" :value="rate.key">
+										{{ rate.category === 'S' ? formatDecimal(rate.rate, 0) + ' %' : rate.label }}
+									</option>
+								</select>
+							</td>
+							<td class="num">
+								{{ lineNet(line) === null ? '' : formatDecimal(centsToDecimal(lineNet(line))) }}
+							</td>
+							<td>
+								<NcButton
+									v-if="editable"
+									variant="tertiary"
+									:aria-label="t('faktura', 'Remove line')"
+									@click="form.lines.splice(i, 1)">
+									✕
+								</NcButton>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+
+				<div v-if="editable" class="lines__add">
+					<NcButton @click="addLine()">
+						{{ t('faktura', 'Add line') }}
+					</NcButton>
+					<NcSelect
+						class="lines__article"
+						:inputLabel="t('faktura', 'Add article')"
+						:options="articles"
+						:modelValue="null"
+						label="name"
+						@update:modelValue="addArticle" />
+				</div>
+
+				<div class="totals">
+					<div><span>{{ t('faktura', 'Net total') }}</span><span>{{ money(summary.net) }}</span></div>
+					<div v-for="group in summary.groups.filter((g) => g.category === 'S')" :key="group.rate">
+						<span>{{ t('faktura', 'VAT {rate} %', { rate: formatDecimal(group.rate, 0) }) }}</span><span>{{ money(group.tax) }}</span>
+					</div>
+					<div class="totals__gross">
+						<span>{{ t('faktura', 'Total') }}</span><span>{{ money(summary.gross) }}</span>
+					</div>
+					<p v-if="smallBusiness" class="muted">
+						{{ t('faktura', 'Small business: no VAT is charged.') }}
+					</p>
+				</div>
+
+				<fieldset :disabled="!editable" class="editor__grid">
+					<NcTextArea
+						v-model="form.outroText"
+						class="editor__wide"
+						:label="t('faktura', 'Text after the items')"
+						resize="vertical" />
+				</fieldset>
+			</template>
+		</template>
+
+		<NcDialog
+			v-if="confirmFinalize"
+			:name="t('faktura', 'Finalize document?')"
+			:buttons="[
+				{ label: t('faktura', 'Cancel'), callback: () => { confirmFinalize = false } },
+				{ label: t('faktura', 'Finalize only'), callback: () => finalize(false) },
+				{ label: t('faktura', 'Finalize and send'), variant: 'primary', callback: () => finalize(true) },
+			]"
+			@update:open="(open) => { if (!open) confirmFinalize = false }">
+			<p>{{ t('faktura', 'The document gets its number and can no longer be changed. PDF and e-invoice are stored in your files.') }}</p>
+			<p v-if="customerEmail" class="muted">
+				{{ t('faktura', '"Finalize and send" then opens the e-mail to {email}.', { email: customerEmail }) }}
+			</p>
+		</NcDialog>
+
+		<RecurringDialog
+			v-if="repeat"
+			:companyId="companyId"
+			:documentId="doc.id"
+			@close="repeat = false"
+			@saved="onRepeat" />
+
+		<SendMailDialog
+			v-if="sendMail"
+			:companyId="companyId"
+			:documentId="doc.id"
+			@close="sendMail = false"
+			@sent="onSent" />
+
+		<NcDialog
+			v-if="customerEdit"
+			:name="t('faktura', 'Edit customer')"
+			size="large"
+			:buttons="[
+				{ label: t('faktura', 'Cancel'), callback: () => { customerEdit = null } },
+				{ label: t('faktura', 'Save'), variant: 'primary', callback: saveCustomer },
+			]"
+			@update:open="(open) => { if (!open) customerEdit = null }">
+			<NcNoteCard v-if="customerEditError" type="error" :text="customerEditError" />
+			<EntityForm v-model="customerEdit" :fields="customerFieldList" :errors="customerEditErrors" />
+		</NcDialog>
+	</div>
+</template>
+
+<script setup>
+import { mdiEmailOutline } from '@mdi/js'
+import { showError, showSuccess } from '@nextcloud/dialogs'
+import { t } from '@nextcloud/l10n'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActions from '@nextcloud/vue/components/NcActions'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+import NcTextArea from '@nextcloud/vue/components/NcTextArea'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
+import EntityForm from '../components/EntityForm.vue'
+import RecurringDialog from '../recurring/RecurringDialog.vue'
+import PaymentPanel from './PaymentPanel.vue'
+import SendMailDialog from './SendMailDialog.vue'
+import { api } from '../api.js'
+import { listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
+import { customerFields } from '../fields.js'
+import { formatDecimal } from '../format.js'
+import { centsToDecimal, lineNetCents, parseE6, totals } from '../money.js'
+import { isViewer, returnTo, setLeaveGuard } from '../store.js'
+
+const props = defineProps({
+	companyId: { type: Number, required: true },
+	id: { type: Number, required: true },
+	/** { vatRates, units } of the company */
+	options: { type: Object, required: true },
+	smallBusiness: { type: Boolean, default: false },
+})
+
+const emit = defineEmits(['close', 'open'])
+
+const doc = ref(null)
+const form = ref({ lines: [] })
+const savedJson = ref('')
+const customers = ref([])
+const articles = ref([])
+const errors = ref({})
+const message = ref(null)
+const busy = ref(false)
+const confirmFinalize = ref(false)
+const showMore = ref(false)
+const customerBox = ref(null)
+let deleted = false
+const languages = [
+	{ value: 'de', label: t('faktura', 'German') },
+	{ value: 'en', label: t('faktura', 'English') },
+]
+const paymentMeansOptions = [
+	{ value: null, label: t('faktura', 'Automatic (direct debit if a SEPA mandate exists)') },
+	{ value: 'transfer', label: t('faktura', 'Bank transfer') },
+	{ value: 'direct_debit', label: t('faktura', 'SEPA direct debit') },
+]
+
+const isTemplate = computed(() => doc.value?.status === 'template')
+const editable = computed(() => !isViewer.value && (doc.value?.status === 'draft' || isTemplate.value))
+const dirty = computed(() => editable.value && JSON.stringify(payload()) !== savedJson.value)
+const selectedCustomer = computed(() => customers.value.find((c) => c.id === form.value.customerId) ?? null)
+const customerEmail = computed(() => selectedCustomer.value?.email ?? '')
+
+/** Finalized invoices and sent quotes are shown as the document, not as a form */
+const viewMode = computed(() => !!doc.value && !editable.value && !isTemplate.value && doc.value.status !== 'draft')
+const rowStatus = computed(() => listStatus(doc.value, localToday()))
+const customerName = computed(() => doc.value?.customerSnapshot?.name ?? selectedCustomer.value?.name ?? '')
+
+/** @param {object} d document */
+function openCentsOf(d) {
+	return openCents(d)
+}
+
+/** Steps of the document's life, with time where reached */
+const timeline = computed(() => {
+	const d = doc.value
+	const when = (ts) => (ts ? formatTimestamp(ts) : null)
+	const steps = [{ key: 'created', label: t('faktura', 'Created'), at: when(d.createdAt) }]
+	if (d.type === 'quote') {
+		steps.push({ key: 'sent', label: t('faktura', 'Sent'), at: d.sentAt ? when(d.sentAt) : (d.status !== 'draft' ? '✓' : null), detail: d.sentTo ?? '' })
+		steps.push({ key: 'answer', label: d.status === 'rejected' ? statusLabel('rejected') : statusLabel('accepted'), at: ['accepted', 'rejected'].includes(d.status) ? '✓' : null })
+		return steps
+	}
+	steps.push({ key: 'final', label: t('faktura', 'Finalized'), at: when(d.finalizedAt) })
+	steps.push({ key: 'sent', label: t('faktura', 'Sent'), at: when(d.sentAt), detail: d.sentTo ?? '' })
+	if (d.type === 'invoice') {
+		steps.push({ key: 'paid', label: t('faktura', 'Paid'), at: d.paymentStatus === 'paid' ? '✓' : null })
+	}
+	return steps
+})
+
+/** Fields hidden under "More details", listed when they are filled in */
+const moreSummary = computed(() => [
+	form.value.title,
+	form.value.buyerReference,
+	form.value.paymentMeans ? paymentMeansOptions.find((o) => o.value === form.value.paymentMeans)?.label : null,
+	form.value.language !== 'de' ? languages.find((l) => l.value === form.value.language)?.label : null,
+].filter(Boolean).join(', '))
+
+let keySeq = 0
+/**
+ *
+ * @param d
+ */
+function toForm(d) {
+	return {
+		customerId: d.customerId,
+		title: d.title ?? '',
+		issueDate: d.issueDate ?? '',
+		serviceDateFrom: d.serviceDateFrom ?? '',
+		serviceDateTo: d.serviceDateTo ?? '',
+		dueDate: d.dueDate ?? '',
+		buyerReference: d.buyerReference ?? '',
+		paymentMeans: d.paymentMeans ?? null,
+		language: d.language || 'de',
+		introText: d.introText ?? '',
+		outroText: d.outroText ?? '',
+		referencedDocumentId: d.referencedDocumentId,
+		lines: d.lines.map((l) => ({ ...l, key: ++keySeq, discountPercent: l.discountPercent === '0' ? '' : l.discountPercent })),
+	}
+}
+
+/**
+ *
+ */
+function payload() {
+	const { lines, ...header } = form.value
+	return {
+		...header,
+		lines: (lines ?? []).filter((l) => !isBlankLine(l)).map(({ articleId, name, description, quantity, unitCode, unitPrice, discountPercent, vatRateKey, orderPosition }) => (
+			{ articleId, name, description, quantity, unitCode, unitPrice, discountPercent, vatRateKey, orderPosition: orderPosition || null })),
+	}
+}
+
+/**
+ * A line the user has not touched yet (the empty line a new document starts with)
+ *
+ * @param {object} line editor line
+ */
+function isBlankLine(line) {
+	return !line.articleId && !line.name?.trim() && !line.description?.trim() && !String(line.unitPrice ?? '').trim()
+}
+
+/**
+ *
+ * @param line
+ */
+function lineNet(line) {
+	return lineNetCents(line.quantity, line.unitPrice, line.discountPercent || '0')
+}
+
+const summary = computed(() => {
+	const rates = Object.fromEntries((props.options.vatRates ?? []).map((r) => [r.key, r]))
+	return totals(form.value.lines.map((line) => ({
+		net: lineNet(line) ?? 0n,
+		category: props.smallBusiness ? 'E' : (rates[line.vatRateKey]?.category ?? 'S'),
+		rate: props.smallBusiness ? '0' : (rates[line.vatRateKey]?.rate ?? '0'),
+	})))
+})
+
+/**
+ *
+ * @param cents
+ */
+function money(cents) {
+	return formatDecimal(centsToDecimal(cents)) + ' ' + (doc.value?.currency ?? '')
+}
+
+/**
+ *
+ * @param key
+ */
+function errText(key) {
+	return errors.value[key] ? t('faktura', errors.value[key]) : ''
+}
+
+/**
+ *
+ * @param d
+ */
+function apply(d) {
+	doc.value = d
+	form.value = toForm(d)
+	savedJson.value = JSON.stringify(payload())
+	errors.value = {}
+}
+
+/**
+ *
+ */
+async function load() {
+	doc.value = null
+	message.value = null
+	const [d, c, a] = await Promise.all([
+		api.documents.get(props.companyId, props.id),
+		api.customers.list(props.companyId),
+		api.articles.list(props.companyId),
+	])
+	customers.value = c
+	articles.value = a
+	apply(d)
+	showMore.value = !!(form.value.title || form.value.buyerReference || form.value.paymentMeans || form.value.language !== 'de')
+	if (editable.value && form.value.lines.length === 0) {
+		// Start with one line to type into; blank lines are not saved
+		addLine()
+		if (!form.value.customerId) {
+			await nextTick()
+			customerBox.value?.querySelector('input')?.focus()
+		}
+	}
+}
+
+/**
+ *
+ * @param customer
+ */
+function selectCustomer(customer) {
+	form.value.customerId = customer?.id ?? null
+	if (customer?.buyerReference && !form.value.buyerReference) {
+		form.value.buyerReference = customer.buyerReference
+	}
+}
+
+/**
+ *
+ * @param data
+ */
+function addLine(data = {}) {
+	form.value.lines.push({
+		key: ++keySeq,
+		articleId: null,
+		name: '',
+		description: '',
+		quantity: '1',
+		unitCode: 'C62',
+		unitPrice: '',
+		discountPercent: '',
+		vatRateKey: 'standard',
+		orderPosition: '',
+		...data,
+	})
+}
+
+/**
+ *
+ * @param article
+ */
+function addArticle(article) {
+	if (article) {
+		addLine({
+			articleId: article.id,
+			name: article.name,
+			description: article.description ?? '',
+			unitCode: article.unitCode,
+			unitPrice: article.unitPrice,
+			vatRateKey: article.vatRateKey,
+		})
+	}
+}
+
+/**
+ *
+ * @param quiet
+ */
+async function save(quiet = false) {
+	busy.value = true
+	message.value = null
+	try {
+		apply(await api.documents.update(props.companyId, props.id, payload()))
+		if (!quiet) {
+			showSuccess(t('faktura', 'Saved'))
+		}
+		return true
+	} catch (e) {
+		errors.value = e.fields ?? {}
+		message.value = { type: 'error', text: Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : e.message }
+		return false
+	} finally {
+		busy.value = false
+	}
+}
+
+/**
+ *
+ */
+async function preview() {
+	// Open the window synchronously so popup blockers allow it
+	const win = window.open('', '_blank')
+	if (dirty.value && !(await save(true))) {
+		win?.close()
+		return
+	}
+	if (win) {
+		win.location.href = api.documents.pdfUrl(props.companyId, props.id)
+	}
+}
+
+const sendMail = ref(false)
+const repeat = ref(false)
+
+/** Schedule created: show it in the list of recurring invoices. */
+function onRepeat() {
+	repeat.value = false
+	showSuccess(t('faktura', 'Recurring invoice set up.'))
+	window.location.hash = '/recurring'
+}
+
+/** Saves pending changes, then opens the send dialog. */
+async function openSendMail() {
+	if (dirty.value && !(await save(true))) {
+		return
+	}
+	sendMail.value = true
+}
+
+/** @param {object} result the updated document */
+function onSent(result) {
+	sendMail.value = false
+	apply(result)
+	showSuccess(t('faktura', 'E-mail sent to {to}.', { to: result.sentTo }))
+}
+
+/** Payments changed: reload the document for its payment state */
+async function refreshDoc() {
+	try {
+		doc.value = await api.documents.get(props.companyId, props.id)
+	} catch {
+		// the panel shows its own state; the header catches up on the next load
+	}
+}
+
+/** @param {number} seconds unix timestamp */
+function formatTimestamp(seconds) {
+	return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+/**
+ * Checks first, so missing data shows as a message instead of a JSON error page
+ */
+async function downloadPeppol() {
+	busy.value = true
+	try {
+		await api.documents.ublCheck(props.companyId, props.id)
+		window.location.assign(api.documents.ublUrl(props.companyId, props.id))
+	} catch (e) {
+		message.value = { type: 'error', text: e.missing?.length ? missingDataText(e.missing, 'peppol') : e.message }
+	} finally {
+		busy.value = false
+	}
+}
+
+/**
+ *
+ * @param send
+ */
+async function finalize(send = false) {
+	confirmFinalize.value = false
+	if (dirty.value && !(await save(true))) {
+		return
+	}
+	busy.value = true
+	try {
+		const result = await api.documents.finalize(props.companyId, props.id)
+		apply(result)
+		message.value = result.warning
+			? { type: 'warning', text: result.warning }
+			: { type: 'success', text: t('faktura', 'Finalized as {number}. PDF and e-invoice are stored in your files.', { number: result.number }) }
+		if (send && !result.warning) {
+			sendMail.value = true
+		}
+	} catch (e) {
+		message.value = finalizeError(e)
+	} finally {
+		busy.value = false
+	}
+}
+
+/**
+ * Message for a failed finalization check, with buttons that lead to the fix
+ *
+ * @param {Error} e API error
+ */
+function finalizeError(e) {
+	const missing = e.missing ?? []
+	return {
+		type: 'error',
+		text: e.code === 'small_business_limit'
+			? t('faktura', 'With this invoice the turnover exceeds the small business limit, so it must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply again.')
+			: e.code === 'direct_debit'
+				? t('faktura', 'The invoice is to be paid by direct debit, but the customer has no usable SEPA mandate (or the creditor identifier or IBAN of the company is missing).')
+				: (missing.length ? missingDataText(missing) : e.message),
+		fix: {
+			company: missing.some((k) => k.startsWith('seller.')) || e.code === 'small_business_limit',
+			customer: missing.some((k) => k.startsWith('buyer.')),
+		},
+	}
+}
+
+/**
+ * Saves, checks that the document can be finalized, and only then asks for confirmation
+ */
+async function checkAndConfirm() {
+	if (dirty.value && !(await save(true))) {
+		return
+	}
+	busy.value = true
+	message.value = null
+	try {
+		await api.documents.check(props.companyId, props.id)
+		confirmFinalize.value = true
+	} catch (e) {
+		message.value = finalizeError(e)
+	} finally {
+		busy.value = false
+	}
+}
+
+/** Opens the company settings and comes back here after saving. */
+function fixCompany() {
+	returnTo.hash = (props.id && window.location.hash.replace(/^#\/?/, '')) || null
+	window.location.hash = '/settings'
+}
+
+const customerFieldList = customerFields()
+const customerEdit = ref(null)
+const customerEditErrors = ref({})
+const customerEditError = ref('')
+
+/** Opens the selected customer in a dialog, without leaving the document. */
+function openCustomerEdit() {
+	const customer = customers.value.find((c) => c.id === form.value.customerId)
+	if (customer) {
+		customerEdit.value = { ...customer }
+		customerEditErrors.value = {}
+		customerEditError.value = ''
+	}
+}
+
+/**
+ * Saves the customer from the dialog; returns false to keep the dialog open on errors
+ */
+async function saveCustomer() {
+	try {
+		const saved = await api.customers.update(props.companyId, customerEdit.value.id, customerEdit.value)
+		customers.value = customers.value.map((c) => (c.id === saved.id ? saved : c))
+		customerEdit.value = null
+		if (message.value?.fix) {
+			message.value = null
+		}
+		showSuccess(t('faktura', 'Saved'))
+	} catch (e) {
+		customerEditErrors.value = e.fields ?? {}
+		customerEditError.value = Object.keys(customerEditErrors.value).length ? t('faktura', 'Please check the highlighted fields.') : e.message
+		return false
+	}
+}
+
+/**
+ * One-line address of a customer, shown under the selection
+ *
+ * @param {object} c customer
+ */
+function customerAddress(c) {
+	return [c.street, [c.postalCode, c.city].filter(Boolean).join(' '), c.countryCode, c.email].filter(Boolean).join(' · ')
+}
+
+/**
+ *
+ * @param status
+ */
+async function setStatus(status) {
+	if (dirty.value && !(await save(true))) {
+		return
+	}
+	busy.value = true
+	try {
+		apply(await api.documents.setStatus(props.companyId, props.id, status))
+	} catch (e) {
+		showError(e.message)
+	} finally {
+		busy.value = false
+	}
+}
+
+/**
+ *
+ * @param type
+ */
+async function derive(type) {
+	busy.value = true
+	try {
+		const created = await api.documents.derive(props.companyId, props.id, type)
+		emit('open', created.id)
+	} catch (e) {
+		showError(e.message)
+	} finally {
+		busy.value = false
+	}
+}
+
+/**
+ *
+ */
+async function remove() {
+	busy.value = true
+	try {
+		await api.documents.remove(props.companyId, props.id)
+		deleted = true
+		emit('close')
+	} catch (e) {
+		showError(e.message)
+	} finally {
+		busy.value = false
+	}
+}
+
+/**
+ * A draft without customer, lines or texts: the user opened "New" and went back
+ */
+function isEmptyDraft() {
+	const p = payload()
+	return doc.value?.status === 'draft' && !p.customerId && p.lines.length === 0
+		&& !p.title && !p.introText && !p.outroText && !p.buyerReference
+}
+
+/**
+ * Before leaving: drop an untouched new draft, save pending changes.
+ * Returns false (stay) when saving fails, so nothing is lost.
+ */
+async function beforeLeave() {
+	if (deleted || !doc.value || !editable.value) {
+		return true
+	}
+	if (isEmptyDraft()) {
+		try {
+			await api.documents.remove(props.companyId, props.id)
+			deleted = true
+		} catch {
+			// keeping an empty draft is harmless
+		}
+		return true
+	}
+	return dirty.value ? await save(true) : true
+}
+
+/** @param {KeyboardEvent} event Ctrl+S / Cmd+S saves the draft */
+function onKeydown(event) {
+	if ((event.ctrlKey || event.metaKey) && event.key === 's' && editable.value) {
+		event.preventDefault()
+		save()
+	}
+}
+
+/** @param {BeforeUnloadEvent} event closing the tab with unsaved changes */
+function onBeforeUnload(event) {
+	if (dirty.value) {
+		event.preventDefault()
+	}
+}
+
+watch(() => props.id, load)
+onMounted(() => {
+	setLeaveGuard(beforeLeave)
+	window.addEventListener('keydown', onKeydown)
+	window.addEventListener('beforeunload', onBeforeUnload)
+	load()
+})
+onBeforeUnmount(() => {
+	setLeaveGuard(null)
+	window.removeEventListener('keydown', onKeydown)
+	window.removeEventListener('beforeunload', onBeforeUnload)
+	// Left without the in-app navigation (browser back): save in the background
+	if (!deleted && doc.value && editable.value) {
+		if (isEmptyDraft()) {
+			api.documents.remove(props.companyId, props.id).catch(() => {})
+		} else if (dirty.value) {
+			api.documents.update(props.companyId, props.id, payload())
+				.catch((e) => showError(t('faktura', 'Your changes to the draft could not be saved: {error}', { error: e.message })))
+		}
+	}
+})
+</script>
+
+<style scoped>
+.editor {
+	/* leave room for the navigation toggle button in the top left corner */
+	padding: 8px 24px 48px 56px;
+	max-width: 1200px;
+}
+
+.editor__header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	margin-bottom: 12px;
+}
+
+.editor__header h2 {
+	margin: 0 auto 0 0;
+}
+
+.docview {
+	display: grid;
+	grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr);
+	gap: 24px;
+	align-items: start;
+}
+
+.docview__paper {
+	background-color: var(--color-background-dark);
+	border-radius: var(--border-radius-large);
+	padding: 12px;
+	position: sticky;
+	top: 8px;
+}
+
+.docview__pdf {
+	width: 100%;
+	height: calc(100vh - 140px);
+	min-height: 480px;
+	border: none;
+	background-color: white;
+}
+
+.docview__side {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.docview__summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 12px;
+}
+
+.docview__amount {
+	font-size: 1.6em;
+	font-variant-numeric: tabular-nums;
+}
+
+.docview__customer {
+	flex-basis: 100%;
+	color: var(--color-text-maxcontrast);
+}
+
+.docview__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.docview__files h3 {
+	margin: 0 0 4px;
+	font-size: 1em;
+}
+
+.docview__files ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.docview__files a {
+	text-decoration: underline;
+}
+
+.docview__hint {
+	color: var(--color-text-maxcontrast);
+	margin: 0;
+}
+
+.timeline {
+	list-style: none;
+	margin: 0;
+	padding: 0 0 0 20px;
+	border-inline-start: 2px solid var(--color-border);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.timeline li {
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 8px;
+	color: var(--color-text-maxcontrast);
+}
+
+.timeline li::before {
+	content: '';
+	position: absolute;
+	inset-inline-start: -28px;
+	top: 4px;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	border: 2px solid var(--color-border-dark);
+	background-color: var(--color-main-background);
+}
+
+.timeline li.timeline--done {
+	color: var(--color-main-text);
+}
+
+.timeline li.timeline--done::before {
+	border-color: var(--color-success);
+	background-color: var(--color-success);
+}
+
+.timeline__when,
+.timeline__detail {
+	color: var(--color-text-maxcontrast);
+}
+
+.timeline__detail {
+	flex-basis: 100%;
+}
+
+.badge {
+	border-radius: var(--border-radius-pill);
+	padding: 2px 10px;
+	background-color: var(--color-background-dark);
+	white-space: nowrap;
+}
+
+.badge--open,
+.badge--sent {
+	background-color: var(--color-primary-element-light);
+	color: var(--color-primary-element-light-text);
+}
+
+.badge--partial {
+	background-color: var(--color-warning);
+	color: var(--color-warning-text, black);
+}
+
+.badge--paid,
+.badge--accepted,
+.badge--final {
+	background-color: var(--color-success);
+	color: var(--color-success-text, #fff);
+}
+
+.badge--overdue,
+.badge--rejected {
+	background-color: var(--color-error);
+	color: var(--color-error-text, #fff);
+}
+
+@media (max-width: 1024px) {
+	.docview {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.docview__paper {
+		position: static;
+		order: 2;
+	}
+
+	.docview__pdf {
+		height: 70vh;
+	}
+}
+
+.editor__customer {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.editor__address {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	margin: 0;
+	padding-inline-start: 12px;
+	color: var(--color-text-maxcontrast);
+}
+
+.editor__fix {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.editor__sent {
+	color: var(--color-text-maxcontrast);
+	margin: 0 0 8px;
+}
+
+.editor__status {
+	font-size: 0.7em;
+	font-weight: normal;
+	color: var(--color-text-maxcontrast);
+	margin-inline-start: 8px;
+}
+
+.editor__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.editor__grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	gap: 12px 16px;
+	border: none;
+	padding: 0;
+	margin: 12px 0;
+}
+
+.editor__grid > * {
+	margin: 0 !important;
+}
+
+.editor__wide {
+	grid-column: 1 / -1;
+}
+
+.lines {
+	width: 100%;
+	border-collapse: collapse;
+	margin-top: 12px;
+}
+
+.lines th {
+	text-align: start;
+	font-weight: normal;
+	color: var(--color-text-maxcontrast);
+	padding: 4px;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.lines td {
+	padding: 4px;
+	vertical-align: top;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.lines input,
+.lines select,
+.lines textarea {
+	width: 100%;
+	margin: 0;
+}
+
+.lines textarea {
+	min-height: 32px;
+	font-size: 0.9em;
+	resize: vertical;
+}
+
+.lines__name {
+	width: 34%;
+}
+
+.lines__name-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.lines__order-position {
+	max-width: 14em;
+}
+
+.lines select {
+	min-width: 90px;
+}
+
+.lines input.num {
+	text-align: end;
+	min-width: 70px;
+}
+
+.lines input.narrow {
+	min-width: 50px;
+}
+
+.lines .invalid {
+	border-color: var(--color-error) !important;
+}
+
+.num {
+	text-align: end !important;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.lines__add {
+	display: flex;
+	align-items: flex-end;
+	gap: 12px;
+	margin-top: 12px;
+}
+
+.lines__article {
+	min-width: 260px;
+}
+
+.totals {
+	margin: 16px 0 0 auto;
+	max-width: 360px;
+	font-variant-numeric: tabular-nums;
+}
+
+.totals > div {
+	display: flex;
+	justify-content: space-between;
+	padding: 4px 0;
+}
+
+.totals__gross {
+	font-weight: bold;
+	border-top: 1px solid var(--color-main-text);
+}
+
+.muted {
+	color: var(--color-text-maxcontrast);
+}
+</style>

@@ -1,0 +1,9 @@
+"Kontonummer:";"DE89370400440532013000 / Girokonto";
+
+"Von:";"01.12.2022";
+"Bis:";"09.12.2022";
+"Kontostand vom 09.12.2022:";"2.146,00 EUR";
+
+"Buchungstag";"Wertstellung";"Buchungstext";"Auftraggeber / Begünstigter";"Verwendungszweck";"Kontonummer";"BLZ";"Betrag (EUR)";"Gläubiger-ID";"Mandatsreferenz";"Kundenreferenz";
+"08.12.2022";"08.12.2022";"Gutschrift";"Müller GmbH";"RE-2022-0012";"DE02100100100006820101";"PBNKDEFF";"1.200,00";"";"";"E2E-4711";
+"07.12.2022";"07.12.2022";"Lastschrift";"REWE Filialen Voll";"REWE SAGT DANKE.";"DE02300500000000000000";"AAAAAAAA";"-15,37";"";"";"";

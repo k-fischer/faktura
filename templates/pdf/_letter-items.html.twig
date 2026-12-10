@@ -1,0 +1,65 @@
+{# Shared body of the "klar" and "akzent" layouts: items, totals, notes and payment box.
+   Each layout styles the same class names. #}
+{% if introText %}<div class="intro">{{ introText|nl2br }}</div>{% endif %}
+
+<table class="lines">
+	<thead><tr>
+		<th>{{ t.pos }}</th>
+		<th>{{ t.description }}</th>
+		<th class="r">{{ t.quantity }}</th>
+		<th class="r">{{ t.unit_price }}</th>
+		{% if hasDiscount %}<th class="r">{{ t.discount }}</th>{% endif %}
+		<th class="r">{{ t.vat }}</th>
+		<th class="r">{{ t.amount }}</th>
+	</tr></thead>
+	<tbody>
+	{% for l in lines %}
+		<tr class="{{ loop.index is even ? 'even' : 'odd' }}">
+			<td class="pos">{{ l.position }}</td>
+			<td><div class="name">{{ l.name }}</div>{% if l.description %}<div class="desc">{{ l.description|nl2br }}</div>{% endif %}</td>
+			<td class="r nowrap">{{ l.quantity }} {{ l.unit }}</td>
+			<td class="r nowrap">{{ l.unitPrice }}</td>
+			{% if hasDiscount %}<td class="r nowrap">{{ l.discount }}</td>{% endif %}
+			<td class="r nowrap">{{ l.vatRate }}</td>
+			<td class="r nowrap">{{ l.amount }}</td>
+		</tr>
+	{% endfor %}
+	</tbody>
+</table>
+
+<table class="totals">
+	<tr><td>{{ t.net_total }}</td><td class="r nowrap">{{ netTotal }}</td></tr>
+	{% for tax in taxes %}<tr><td>{{ tax.label }}</td><td class="r nowrap">{{ tax.amount }}</td></tr>{% endfor %}
+	<tr class="grand"><td>{{ grossLabel }}</td><td class="r nowrap">{{ grossTotal }}</td></tr>
+</table>
+
+{% if exemptions %}
+<div class="notes">
+	{% for e in exemptions %}<p>{{ e }}</p>{% endfor %}
+</div>
+{% endif %}
+
+{% if paymentDetails %}
+<table class="pay"><tr>
+	<td class="text">
+		<h2>{{ t.payment_heading }}</h2>
+		<table class="cols"><tr>
+			<td><table class="kv">
+				<tr><td class="l">{{ t.pay_amount }}</td><td class="v">{{ paymentDetails.amount }}</td></tr>
+				<tr><td class="l">{{ t.pay_by }}</td><td class="v">{{ paymentDetails.dueDate }}</td></tr>
+				<tr><td class="l">{{ t.reference }}</td><td class="v">{{ paymentDetails.reference }}</td></tr>
+			</table></td>
+			<td><table class="kv">
+				<tr><td class="l">{{ t.payee }}</td><td class="v">{{ paymentDetails.payee }}</td></tr>
+				<tr><td class="l">IBAN</td><td class="v">{{ paymentDetails.iban }}</td></tr>
+				{% if paymentDetails.bic %}<tr><td class="l">BIC</td><td class="v">{{ paymentDetails.bic }}</td></tr>{% endif %}
+			</table></td>
+		</tr></table>
+	</td>
+	{% if paymentDetails.qr %}<td class="qr"><img src="{{ paymentDetails.qr }}" alt=""><br>{{ t.scan_to_pay }}</td>{% endif %}
+</tr></table>
+{% elseif payment %}
+<div class="notes"><p>{{ payment }}</p></div>
+{% endif %}
+
+{% if outroText %}<div class="notes"><p>{{ outroText|nl2br }}</p></div>{% endif %}

@@ -1,0 +1,172 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<template>
+	<div class="company-settings">
+		<h2>{{ isNew ? t('faktura', 'Set up your own company') : t('faktura', 'Company settings') }}</h2>
+		<p v-if="isNew" class="company-settings__intro">
+			{{ t('faktura', 'Enter your own company here, the one that issues the invoices. Customers are added later under Customers.') }}
+			{{ t('faktura', 'These details appear on every invoice. You can change them later; issued invoices keep the data they were issued with.') }}
+		</p>
+		<nav v-if="!isNew" class="company-settings__tabs" :aria-label="t('faktura', 'Company settings')">
+			<a
+				v-for="tab in tabs"
+				:key="tab.value"
+				:href="'#/settings/' + tab.value"
+				class="company-settings__tab"
+				:class="{ 'company-settings__tab--active': activeTab === tab.value }"
+				:aria-current="activeTab === tab.value ? 'page' : undefined">
+				{{ tab.label }}
+			</a>
+		</nav>
+		<template v-if="isNew || activeTab === 'company'">
+			<NcNoteCard v-if="!isNew && !canEdit" type="info" :text="t('faktura', 'Only owners can change the company settings.')" />
+			<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
+			<form @submit.prevent="save">
+				<fieldset :disabled="!canEdit || saving">
+					<EntityForm v-model="form" :fields="fields" :errors="errors" />
+				</fieldset>
+				<div class="company-settings__actions">
+					<NcButton type="submit" variant="primary" :disabled="!canEdit || saving">
+						{{ isNew ? t('faktura', 'Create own company') : t('faktura', 'Save') }}
+					</NcButton>
+				</div>
+			</form>
+		</template>
+		<DesignSettings v-else-if="activeTab === 'design'" :companyId="company.id" :canEdit="canEdit" />
+		<DunningSettings v-else-if="activeTab === 'dunning'" :companyId="company.id" :canEdit="canEdit" />
+		<MemberSettings v-else-if="activeTab === 'members'" :companyId="company.id" :canEdit="canEdit" />
+	</div>
+</template>
+
+<script setup>
+import { t } from '@nextcloud/l10n'
+import { computed, ref, watch } from 'vue'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import EntityForm from '../components/EntityForm.vue'
+import DunningSettings from '../dunning/DunningSettings.vue'
+import DesignSettings from './DesignSettings.vue'
+import MemberSettings from './MemberSettings.vue'
+import { api } from '../api.js'
+import { companyFields } from '../fields.js'
+import { selectCompany, upsertCompany } from '../store.js'
+
+const props = defineProps({
+	/** null to create a new company */
+	company: { type: Object, default: null },
+	/** Section: company, design, dunning or members */
+	tab: { type: String, default: 'company' },
+})
+
+const emit = defineEmits(['saved'])
+
+const tabs = [
+	{ value: 'company', label: t('faktura', 'Company') },
+	{ value: 'design', label: t('faktura', 'Invoice design') },
+	{ value: 'dunning', label: t('faktura', 'Payment reminders') },
+	{ value: 'members', label: t('faktura', 'Members') },
+]
+
+const fields = companyFields()
+const form = ref({})
+const errors = ref({})
+const saving = ref(false)
+const message = ref(null)
+
+const isNew = computed(() => props.company === null)
+const activeTab = computed(() => (tabs.some((tab) => tab.value === props.tab) ? props.tab : 'company'))
+const canEdit = computed(() => isNew.value || props.company.role === 'owner')
+
+watch(() => props.company, (company) => {
+	form.value = company ? { ...company } : { countryCode: 'AT', currency: 'EUR', smallBusiness: false }
+	errors.value = {}
+	message.value = null
+}, { immediate: true })
+
+/**
+ *
+ */
+async function save() {
+	errors.value = Object.fromEntries(fields
+		.filter((f) => f.required && f.type !== 'select' && !String(form.value[f.key] ?? '').trim())
+		.map((f) => [f.key, 'Required']))
+	message.value = null
+	if (Object.keys(errors.value).length) {
+		message.value = { type: 'error', text: t('faktura', 'Please check the highlighted fields.') }
+		return
+	}
+	saving.value = true
+	try {
+		const saved = isNew.value
+			? await api.companies.create(form.value)
+			: await api.companies.update(props.company.id, form.value)
+		// Emit first: a new company replaces this form, and an unmounted component cannot emit
+		emit('saved', saved)
+		upsertCompany({ ...saved, role: props.company?.role ?? 'owner' })
+		await selectCompany(saved.id)
+		message.value = { type: 'success', text: t('faktura', 'Saved') }
+	} catch (error) {
+		errors.value = error.fields ?? {}
+		message.value = { type: 'error', text: Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : error.message }
+	} finally {
+		saving.value = false
+	}
+}
+</script>
+
+<style scoped>
+.company-settings {
+	max-width: 1200px;
+	/* leave room for the navigation toggle button in the top left corner */
+	padding: 16px 24px 48px 56px;
+}
+
+.company-settings__tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	border-bottom: 1px solid var(--color-border);
+	margin-bottom: 16px;
+}
+
+.company-settings__tab {
+	padding: 8px 14px;
+	border-bottom: 3px solid transparent;
+	color: var(--color-text-maxcontrast);
+}
+
+.company-settings__tab:hover {
+	color: var(--color-main-text);
+}
+
+.company-settings__tab--active {
+	border-bottom-color: var(--color-primary-element);
+	color: var(--color-main-text);
+	font-weight: bold;
+}
+
+/* the tab already names the section */
+.company-settings > :deep(section > h3:first-child) {
+	display: none;
+}
+
+.company-settings__intro {
+	color: var(--color-text-maxcontrast);
+	margin-bottom: 16px;
+}
+
+fieldset {
+	border: none;
+	padding: 0;
+	margin: 0;
+}
+
+.company-settings__actions {
+	margin-top: 24px;
+	display: flex;
+	gap: 8px;
+}
+</style>

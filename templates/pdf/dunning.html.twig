@@ -1,0 +1,30 @@
+{# Payment reminder in the company's layout. Values arrive pre-formatted from InvoicePdfRenderer::dunningViewModel(). #}
+{% extends 'invoice-' ~ design.layout ~ '.html.twig' %}
+{% block meta %}
+<table class="meta">
+	<tr><td class="l">{{ t.issue_date }}</td><td>{{ issueDate }}</td></tr>
+	<tr><td class="l">{{ d.invoice }}</td><td>{{ invoiceNumber }}</td></tr>
+	<tr><td class="l">{{ d.invoice_date }}</td><td>{{ invoiceDate }}</td></tr>
+	{% if buyer.customer_number|default(null) %}<tr><td class="l">{{ t.customer_number }}</td><td>{{ buyer.customer_number }}</td></tr>{% endif %}
+</table>
+{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<p>{{ d.greeting }}</p>
+<div class="intro">{{ letter|nl2br }}</div>
+
+<table class="totals" style="width: 100mm;">
+	<tr><td>{{ d.invoice }} {{ invoiceNumber }} · {{ d.due_date }} {{ dueDate }}</td><td class="r nowrap">{{ invoiceTotal }}</td></tr>
+	{% if paid %}<tr><td>– {{ paidLabel }}</td><td class="r nowrap">{{ paid }}</td></tr>{% endif %}
+	<tr><td>{{ d.open }}</td><td class="r nowrap">{{ open }}</td></tr>
+	{% if fees %}<tr><td>{{ d.fees }}</td><td class="r nowrap">{{ fees }}</td></tr>{% endif %}
+	{% if interest %}<tr><td>{{ interestLabel }}</td><td class="r nowrap">{{ interest }}</td></tr>{% endif %}
+	<tr class="grand"><td>{{ d.total }}</td><td class="r nowrap">{{ total }}</td></tr>
+	<tr><td>{{ d.deadline }}</td><td class="r nowrap">{{ deadline }}</td></tr>
+</table>
+
+<div class="notes">
+	{% if payment %}<p>{{ payment }}</p>{% endif %}
+	<p>{{ d.closing }}<br>{{ seller.name }}</p>
+</div>
+{% endblock %}

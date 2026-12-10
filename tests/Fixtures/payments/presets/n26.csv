@@ -1,0 +1,3 @@
+"Booking Date","Value Date","Partner Name","Partner Iban",Type,"Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"
+2026-12-08,2026-12-08,"Müller GmbH",DE02100100100006820101,Credit Transfer,"RE-2026-0012","Main Account",1200.00,,,
+2026-12-07,2026-12-07,"BILLA",,Presentment,"","Main Account",-45.32,-45.32,EUR,1.0

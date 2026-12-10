@@ -1,0 +1,98 @@
+# Local development environment.
+#
+#   docker compose -f docker-compose.dev.yml run --rm php composer install
+#   docker compose -f docker-compose.dev.yml run --rm php composer test:unit
+#   docker compose -f docker-compose.dev.yml up -d nextcloud   # http://localhost:8088 (NC_PORT) (admin/admin)
+#
+# The app folder is mounted into Nextcloud as custom app "faktura".
+# Ports are bound to 127.0.0.1 only (on a remote dev server use SSH port
+# forwarding, e.g. ssh -L 8088:127.0.0.1:8088). Set BIND_ADDRESS=0.0.0.0 to
+# expose them on all interfaces.
+services:
+  php:
+    build:
+      context: docker
+      dockerfile: Dockerfile.php
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      COMPOSER_HOME: /tmp/composer
+    volumes:
+      - .:/app
+
+  nextcloud:
+    image: nextcloud:34-apache
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${NC_PORT:-8088}:80"
+    environment:
+      SQLITE_DATABASE: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
+      NEXTCLOUD_TRUSTED_DOMAINS: localhost
+      # Outgoing mail is caught by Mailpit, web UI on http://localhost:8025 (MAILPIT_PORT)
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAIL_FROM_ADDRESS: nextcloud
+      MAIL_DOMAIN: faktura.test
+    volumes:
+      - nextcloud:/var/www/html
+      - .:/var/www/html/custom_apps/faktura
+
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${MAILPIT_PORT:-8025}:8025"
+
+  # Additional Nextcloud instances for testing on all supported databases:
+  #   docker compose -f docker-compose.dev.yml --profile multidb up -d
+  pgsql:
+    image: postgres:17
+    profiles: [multidb]
+    environment:
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: nextcloud
+
+  mariadb:
+    image: mariadb:11.4
+    profiles: [multidb]
+    environment:
+      MARIADB_DATABASE: nextcloud
+      MARIADB_USER: nextcloud
+      MARIADB_PASSWORD: nextcloud
+      MARIADB_ROOT_PASSWORD: root
+
+  nextcloud-pgsql:
+    image: nextcloud:34-apache
+    profiles: [multidb]
+    depends_on: [pgsql]
+    environment:
+      POSTGRES_HOST: pgsql
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
+    volumes:
+      - nextcloud-pgsql:/var/www/html
+      - .:/var/www/html/custom_apps/faktura
+
+  nextcloud-mysql:
+    image: nextcloud:34-apache
+    profiles: [multidb]
+    depends_on: [mariadb]
+    environment:
+      MYSQL_HOST: mariadb
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
+    volumes:
+      - nextcloud-mysql:/var/www/html
+      - .:/var/www/html/custom_apps/faktura
+
+volumes:
+  nextcloud:
+  nextcloud-pgsql:
+  nextcloud-mysql:

@@ -1,0 +1,246 @@
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import axios from '@nextcloud/axios'
+import { generateOcsUrl, generateUrl } from '@nextcloud/router'
+
+/**
+ * Thin wrapper around the app's JSON API. @nextcloud/axios adds the CSRF
+ * request token automatically.
+ *
+ * Errors are normalised to ApiError with the server's field messages, so
+ * forms can show them next to the inputs.
+ */
+export class ApiError extends Error {
+	constructor(message, status, code, fields = {}, missing = [], body = {}) {
+		super(message)
+		this.status = status
+		this.code = code
+		this.fields = fields
+		this.missing = missing
+		/** full error response, for errors that carry extra data */
+		this.body = body
+	}
+}
+
+const url = (path) => generateUrl('/apps/faktura/api' + path)
+
+/**
+ *
+ * @param method
+ * @param path
+ * @param data
+ * @param params
+ */
+async function request(method, path, data, params) {
+	try {
+		const response = await axios.request({ method, url: url(path), data, params })
+		return response.data
+	} catch (error) {
+		const body = error.response?.data ?? {}
+		throw new ApiError(body.message ?? error.message, error.response?.status ?? 0, body.error ?? 'network', body.fields ?? {}, body.missing ?? [], body)
+	}
+}
+
+/**
+ * Form data of a statement upload.
+ *
+ * @param {File} file statement file
+ * @param {object|null} mapping CSV column mapping
+ * @param {number|null} bankAccountId own account
+ * @return {FormData}
+ */
+function statementForm(file, mapping, bankAccountId) {
+	const form = new FormData()
+	form.append('file', file)
+	if (bankAccountId) {
+		form.append('bankAccountId', String(bankAccountId))
+	}
+	if (mapping) {
+		form.append('mapping', JSON.stringify(mapping))
+	}
+	return form
+}
+
+export const api = {
+	companies: {
+		list: () => request('get', '/companies'),
+		create: (data) => request('post', '/companies', data),
+		update: (id, data) => request('put', `/companies/${id}`, data),
+		design: (id) => request('get', `/companies/${id}/design`),
+		updateDesign: (id, data) => request('put', `/companies/${id}/design`, data),
+		setLogo: (id, path) => request('post', `/companies/${id}/design/logo`, { path }),
+		removeLogo: (id) => request('delete', `/companies/${id}/design/logo`),
+		logoUrl: (id) => url(`/companies/${id}/design/logo`),
+		/**
+		 * URL of a PDF sample invoice with the given (unsaved) settings
+		 *
+		 * @param {number} id company
+		 * @param {object} data design settings
+		 */
+		storeDesignPreview: (id, data) => request('post', `/companies/${id}/design/preview`, data),
+		designPreviewUrl: (id, data) => url(`/companies/${id}/design/preview`) + '?' + new URLSearchParams(data),
+		smallBusiness: (id) => request('get', `/companies/${id}/small-business`),
+		options: (id, language) => request('get', `/companies/${id}/options`, undefined, { language }),
+	},
+	customers: {
+		list: (companyId, q, archived = false) => request('get', `/companies/${companyId}/customers`, undefined, { q, archived }),
+		create: (companyId, data) => request('post', `/companies/${companyId}/customers`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/customers/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/customers/${id}`),
+		vies: (companyId, id) => request('post', `/companies/${companyId}/customers/${id}/vies`),
+	},
+	documents: {
+		list: (companyId, type, status) => request('get', `/companies/${companyId}/documents`, undefined, { type, status }),
+		get: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}`),
+		create: (companyId, data) => request('post', `/companies/${companyId}/documents`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/documents/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/documents/${id}`),
+		finalize: (companyId, id) => request('post', `/companies/${companyId}/documents/${id}/finalize`),
+		check: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/check`),
+		setStatus: (companyId, id, status) => request('post', `/companies/${companyId}/documents/${id}/status`, { status }),
+		derive: (companyId, id, type) => request('post', `/companies/${companyId}/documents/${id}/derive`, { type }),
+		pdfUrl: (companyId, id, download = false) => url(`/companies/${companyId}/documents/${id}/pdf`) + (download ? '?download=1' : ''),
+		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/mail`),
+		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/documents/${id}/mail`, data),
+		xmlUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/xml`),
+		ebInterfaceUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/ebinterface`),
+		ublUrl: (companyId, id, profile = 'peppol') => url(`/companies/${companyId}/documents/${id}/ubl`) + `?profile=${profile}`,
+		ublCheck: (companyId, id, profile = 'peppol') => request('get', `/companies/${companyId}/documents/${id}/ubl`, undefined, { profile, check: 1 }),
+	},
+	members: {
+		list: (companyId) => request('get', `/companies/${companyId}/members`),
+		add: (companyId, userId, role) => request('post', `/companies/${companyId}/members`, { userId, role }),
+		setRole: (companyId, userId, role) => request('put', `/companies/${companyId}/members/${encodeURIComponent(userId)}`, { role }),
+		setArchive: (companyId, userId) => request('put', `/companies/${companyId}/members/${encodeURIComponent(userId)}`, { archive: true }),
+		remove: (companyId, userId) => request('delete', `/companies/${companyId}/members/${encodeURIComponent(userId)}`),
+		/**
+		 * Nextcloud users matching the search (core autocomplete, respects the sharing settings)
+		 *
+		 * @param {string} search part of the name
+		 */
+		searchUsers: async (search) => {
+			const response = await axios.get(generateOcsUrl('core/autocomplete/get'), {
+				params: { search, itemType: ' ', itemId: ' ', shareTypes: [0], limit: 10 },
+			})
+			return response.data.ocs.data.map((u) => ({ id: u.id, label: u.label }))
+		},
+	},
+	payments: {
+		list: (companyId, documentId) => request('get', `/companies/${companyId}/documents/${documentId}/payments`),
+		create: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/payments`, data),
+		remove: (companyId, documentId, id) => request('delete', `/companies/${companyId}/documents/${documentId}/payments/${id}`),
+	},
+	dunning: {
+		overdue: (companyId) => request('get', `/companies/${companyId}/dunning`),
+		settings: (companyId) => request('get', `/companies/${companyId}/dunning/settings`),
+		updateSettings: (companyId, data) => request('put', `/companies/${companyId}/dunning/settings`, data),
+		history: (companyId, documentId) => request('get', `/companies/${companyId}/documents/${documentId}/dunnings`),
+		create: (companyId, documentId) => request('post', `/companies/${companyId}/documents/${documentId}/dunnings`),
+		pdfUrl: (companyId, id) => url(`/companies/${companyId}/dunnings/${id}/pdf`),
+		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/dunnings/${id}/mail`),
+		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/dunnings/${id}/mail`, data),
+	},
+	bank: {
+		/**
+		 * @param {number} companyId company
+		 * @param {File} file statement file
+		 * @param {object|null} mapping CSV column mapping (null: stored one)
+		 * @param {boolean} saveMapping store the mapping for next time
+		 * @param {number|null} bankAccountId own account of the statement (null: by IBAN or the only one)
+		 * @param {number[]} skip indexes of transactions (from the preview) not to import
+		 */
+		upload: (companyId, file, mapping = null, saveMapping = false, bankAccountId = null, skip = []) => {
+			const form = statementForm(file, mapping, bankAccountId)
+			if (mapping) {
+				form.append('saveMapping', saveMapping ? '1' : '0')
+			}
+			if (skip.length) {
+				form.append('skip', JSON.stringify(skip))
+			}
+			return request('post', `/companies/${companyId}/bank/imports`, form)
+		},
+		/**
+		 * Dry run: what the upload would import (new / already imported / possibly imported).
+		 *
+		 * @param {number} companyId company
+		 * @param {File} file statement file
+		 * @param {object|null} mapping CSV column mapping (null: stored one)
+		 * @param {number|null} bankAccountId own account of the statement
+		 */
+		preview: (companyId, file, mapping = null, bankAccountId = null) => request('post', `/companies/${companyId}/bank/imports/preview`, statementForm(file, mapping, bankAccountId)),
+		history: (companyId) => request('get', `/companies/${companyId}/bank/imports`),
+		entries: (companyId, status) => request('get', `/companies/${companyId}/bank/entries`, undefined, { status }),
+		openDocuments: (companyId) => request('get', `/companies/${companyId}/bank/open-documents`),
+		confirm: (companyId, id, allocations) => request('post', `/companies/${companyId}/bank/entries/${id}/confirm`, { allocations }),
+		ignore: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/ignore`),
+		reopen: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/reopen`),
+		csvMapping: (companyId, bankAccountId = null) => request('get', `/companies/${companyId}/bank/csv-mapping`, undefined, bankAccountId ? { bankAccountId } : undefined),
+		saveCsvMapping: (companyId, mapping) => request('put', `/companies/${companyId}/bank/csv-mapping`, mapping),
+		accounts: (companyId) => request('get', `/companies/${companyId}/bank/accounts`),
+		createAccount: (companyId, data) => request('post', `/companies/${companyId}/bank/accounts`, data),
+		updateAccount: (companyId, id, data) => request('put', `/companies/${companyId}/bank/accounts/${id}`, data),
+	},
+	sepa: {
+		mandates: (companyId, customerId) => request('get', `/companies/${companyId}/sepa/mandates`, undefined, { customerId }),
+		createMandate: (companyId, data) => request('post', `/companies/${companyId}/sepa/mandates`, data),
+		updateMandate: (companyId, id, data) => request('put', `/companies/${companyId}/sepa/mandates/${id}`, data),
+		revokeMandate: (companyId, id) => request('post', `/companies/${companyId}/sepa/mandates/${id}/revoke`),
+		removeMandate: (companyId, id) => request('delete', `/companies/${companyId}/sepa/mandates/${id}`),
+		candidates: (companyId, collectionDate) => request('get', `/companies/${companyId}/sepa/candidates`, undefined, { collectionDate }),
+		runs: (companyId) => request('get', `/companies/${companyId}/sepa/runs`),
+		createRun: (companyId, data) => request('post', `/companies/${companyId}/sepa/runs`, data),
+		cancelRun: (companyId, id) => request('post', `/companies/${companyId}/sepa/runs/${id}/cancel`),
+		markRunPaid: (companyId, id, paidOn) => request('post', `/companies/${companyId}/sepa/runs/${id}/paid`, { paidOn }),
+		xmlUrl: (companyId, id) => url(`/companies/${companyId}/sepa/runs/${id}/xml`),
+	},
+	recurring: {
+		list: (companyId) => request('get', `/companies/${companyId}/recurring`),
+		create: (companyId, data) => request('post', `/companies/${companyId}/recurring`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/recurring/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/recurring/${id}`),
+	},
+	articles: {
+		list: (companyId, q, archived = false) => request('get', `/companies/${companyId}/articles`, undefined, { q, archived }),
+		create: (companyId, data) => request('post', `/companies/${companyId}/articles`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/articles/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/articles/${id}`),
+	},
+	expenses: {
+		list: (companyId, params) => request('get', `/companies/${companyId}/expenses`, undefined, params),
+		categories: (companyId) => request('get', `/companies/${companyId}/expense-categories`),
+		get: (companyId, id) => request('get', `/companies/${companyId}/expenses/${id}`),
+		create: (companyId, data) => request('post', `/companies/${companyId}/expenses`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/expenses/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/expenses/${id}`),
+		book: (companyId, id) => request('post', `/companies/${companyId}/expenses/${id}/book`),
+		reverse: (companyId, id, date) => request('post', `/companies/${companyId}/expenses/${id}/reverse`, { date }),
+		fileUrl: (companyId, id) => url(`/companies/${companyId}/expenses/${id}/file`),
+		travelAllowance: (companyId, data) => request('post', `/companies/${companyId}/travel-allowance`, data),
+		importPaths: (companyId, paths) => request('post', `/companies/${companyId}/expense-import`, { paths }),
+		/**
+		 * @param {number} companyId company
+		 * @param {File} file receipt to store in the inbox folder
+		 */
+		upload: (companyId, file) => {
+			const form = new FormData()
+			form.append('file', file)
+			return request('post', `/companies/${companyId}/expense-upload`, form)
+		},
+		scan: (companyId, filePath) => request('post', `/companies/${companyId}/receipt-scan`, { filePath }),
+		scanResult: (companyId, taskId) => request('get', `/companies/${companyId}/receipt-scan/${taskId}`),
+	},
+	vatReturn: (companyId, year, period) => request('get', `/companies/${companyId}/vat-return/${year}/${period}`),
+	cashBasis: {
+		year: (companyId, year) => request('get', `/companies/${companyId}/cash-basis/${year}`),
+		csvUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/csv`),
+	},
+	accounting: {
+		settings: (companyId) => request('get', `/companies/${companyId}/accounting-settings`),
+		saveSettings: (companyId, data) => request('put', `/companies/${companyId}/accounting-settings`, data),
+		creditors: (companyId) => request('get', `/companies/${companyId}/accounting-creditors`),
+		updateCreditor: (companyId, id, account) => request('put', `/companies/${companyId}/accounting-creditors/${id}`, { account }),
+		preview: (companyId, format, year, period) => request('get', `/companies/${companyId}/accounting-export/${format}/${year}/${period}/preview`),
+		downloadUrl: (companyId, format, year, period, receipts = false) => url(`/companies/${companyId}/accounting-export/${format}/${year}/${period}`) + (receipts ? '?receipts=1' : ''),
+	},
+}

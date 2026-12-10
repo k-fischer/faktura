@@ -1,0 +1,10 @@
+
+"Umsätze Girokonto";"Zeitraum: 01.12.2026 - 09.12.2026";
+"Neuer Kontostand";"2.146,00 EUR";
+
+"Buchungstag";"Wertstellung (Valuta)";"Vorgang";"Buchungstext";"Umsatz in EUR";
+"offen";"--";"Kartenverfügung";"Buchungstext: BILLA DANKT 2026-12-09T10:00:00";"-12,00";
+"08.12.2026";"08.12.2026";"Übertrag / Überweisung";"Auftraggeber: Müller GmbH Buchungstext: RE-2026-0012 Ref. E2E-4711";"1.200,00";
+"07.12.2026";"07.12.2026";"Lastschrift / Belastung";"Auftraggeber: Telekom Deutschland GmbH Buchungstext: Rechnung 12/2026";"-54,10";
+
+"Alter Kontostand";"1.000,00 EUR";

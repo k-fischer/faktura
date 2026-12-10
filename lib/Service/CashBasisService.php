@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Service;
+
+use OCA\Faktura\Country\CountryRegistry;
+use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\ExpenseLineMapper;
+use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\PaymentMapper;
+use OCA\Faktura\Expense\ExpenseCalculator;
+use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
+use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
+
+/**
+ * Yearly cash-basis summary (AT: Einnahmen-Ausgaben-Rechnung, DE: EÜR):
+ * income from payments received, expenses from booked receipts by payment
+ * date. All amounts in cents. Not a tax return; the result has to be
+ * checked by the user or a tax advisor.
+ */
+class CashBasisService {
+	public function __construct(
+		private CompanyAccess $access,
+		private CompanyMapper $companies,
+		private PaymentMapper $payments,
+		private ExpenseMapper $expenses,
+		private ExpenseLineMapper $lines,
+		private CountryRegistry $countries,
+	) {
+	}
+
+	/**
+	 * @return array{
+	 *   year: int, currency: string, vatMethod: string,
+	 *   income: array{field: string, net: int, tax: int, gross: int, count: int},
+	 *   vat: array{incomeField: string, received: int, inputTaxField: string, inputTax: int},
+	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
+	 *   expenseTotal: int, profit: int,
+	 *   entries: list<array{date: string, kind: string, reference: string, category: string, field: string, net: int, tax: int, amount: int}>
+	 * }
+	 */
+	public function year(string $userId, int $companyId, int $year): array {
+		$this->access->requireMember($userId, $companyId);
+		$company = $this->companies->find($companyId);
+		$country = $this->countries->get($company->getCountryCode());
+		$rules = $country->getCashBasisRules((bool)$company->getSmallBusiness());
+		$fields = $country->getExpenseFormFields();
+		$gross = $rules['vatMethod'] === 'gross';
+		$entries = [];
+
+		$income = ['field' => $rules['incomeField'], 'net' => 0, 'tax' => 0, 'gross' => 0, 'count' => 0];
+		foreach ($this->payments->findPaidInWithDocument($companyId, $year) as $p) {
+			$sign = $p['type'] === 'credit_note' ? -1 : 1;
+			$amount = $sign * $p['amount'];
+			$tax = self::taxShare($amount, $p['tax_total'], $p['gross_total']);
+			$income['net'] += $amount - $tax;
+			$income['tax'] += $tax;
+			$income['gross'] += $amount;
+			$income['count']++;
+			$entries[] = ['date' => $p['paid_on'], 'kind' => 'income', 'reference' => (string)$p['number'], 'category' => '',
+				'field' => $rules['incomeField'], 'net' => $amount - $tax, 'tax' => $tax, 'amount' => $gross ? $amount : $amount - $tax];
+		}
+
+		$booked = $this->expenses->findBookedPaidIn($companyId, $year);
+		$linesByExpense = $this->lines->findByExpenses($companyId, array_map(static fn ($e): int => (int)$e->getId(), $booked));
+		$categories = [];
+		$inputTax = 0;
+		foreach ($booked as $expense) {
+			$deductibleExpense = $expense->getDeductibleTax() !== 0;
+			foreach ($linesByExpense[$expense->getId()] ?? [] as $line) {
+				$private = $line->getPrivatePercentE6();
+				$deductible = $deductibleExpense
+					? ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $private, false)
+					: 0;
+				// Business share of the gross amount without the deductible input tax
+				$amount = ExpenseCalculator::businessShare($line->getNet() + $line->getTax(), $private) - $deductible;
+				$inputTax += $deductible;
+				$key = $line->getCategory();
+				$categories[$key] ??= ['category' => $key, 'label' => ExpenseCategories::label($key), 'field' => $fields[$key] ?? '', 'amount' => 0, 'count' => 0];
+				$categories[$key]['amount'] += $amount;
+				$categories[$key]['count']++;
+				$entries[] = ['date' => substr((string)$expense->getPaidOn(), 0, 10), 'kind' => 'expense',
+					'reference' => trim($expense->getNumber() . ' ' . $expense->getSupplierName()), 'category' => $key,
+					'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => $deductible, 'amount' => $gross ? $amount + $deductible : $amount];
+			}
+		}
+		$order = array_flip(array_keys(ExpenseCategories::LABELS));
+		uasort($categories, static fn (array $a, array $b): int => ($order[$a['category']] ?? 99) <=> ($order[$b['category']] ?? 99));
+		$expenseTotal = array_sum(array_column($categories, 'amount'));
+		usort($entries, static fn (array $a, array $b): int => [$a['date'], $a['kind']] <=> [$b['date'], $b['kind']]);
+
+		$profit = $income['net'] - $expenseTotal;
+		if ($gross) {
+			// Gross method: received VAT is income, paid input tax an expense.
+			// VAT paid to or refunded by the tax office is not tracked yet.
+			$profit += $income['tax'] - $inputTax;
+		}
+		return [
+			'year' => $year,
+			'currency' => $company->getCurrency() ?: 'EUR',
+			'vatMethod' => $rules['vatMethod'],
+			'income' => $income,
+			'vat' => ['incomeField' => $rules['vatIncomeField'], 'received' => $income['tax'], 'inputTaxField' => $rules['inputTaxField'], 'inputTax' => $inputTax],
+			'expenses' => array_values($categories),
+			'expenseTotal' => $expenseTotal,
+			'profit' => $profit,
+			'entries' => $entries,
+		];
+	}
+
+	/** CSV (semicolon, decimal comma) of the single entries for the tax advisor. */
+	public function csv(string $userId, int $companyId, int $year): string {
+		$report = $this->year($userId, $companyId, $year);
+		$out = fopen('php://temp', 'r+');
+		fputcsv($out, ['Datum', 'Art', 'Beleg', 'Kategorie', 'Formularfeld', 'Netto', 'USt/Vorsteuer', 'Betrag'], ';', '"', '');
+		foreach ($report['entries'] as $e) {
+			fputcsv($out, [
+				$e['date'], $e['kind'] === 'income' ? 'Einnahme' : 'Ausgabe', self::cell($e['reference']),
+				$e['category'] !== '' ? ExpenseCategories::label($e['category']) : '', $e['field'],
+				self::money($e['net']), self::money($e['tax']), self::money($e['amount']),
+			], ';', '"', '');
+		}
+		rewind($out);
+		$csv = (string)stream_get_contents($out);
+		fclose($out);
+		return "\u{FEFF}" . $csv;
+	}
+
+	/** VAT part of a payment, in the ratio of the document. */
+	public static function taxShare(int $amount, int $docTax, int $docGross): int {
+		if ($docGross === 0 || $docTax === 0) {
+			return 0;
+		}
+		return BigDecimal::of($amount)->multipliedBy($docTax)->dividedBy($docGross, 0, RoundingMode::HALF_UP)->toInt();
+	}
+
+	private static function money(int $cents): string {
+		return ($cents < 0 ? '-' : '') . intdiv(abs($cents), 100) . ',' . str_pad((string)(abs($cents) % 100), 2, '0', STR_PAD_LEFT);
+	}
+
+	/** Prevents formula injection in spreadsheet programs. */
+	private static function cell(string $value): string {
+		return preg_match('/^[=+\-@\t\r]/', $value) === 1 ? "'" . $value : $value;
+	}
+}

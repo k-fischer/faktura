@@ -1,0 +1,126 @@
+{# Klar (default): typographic letterhead, DIN 5008 form B address field, quiet table,
+   payment box with EPC QR code, four footer columns. Values arrive pre-formatted
+   from InvoicePdfRenderer::viewModel(). #}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} {{ number|default('') }}</title>
+<style>
+	{{ fontFaces|raw }}
+	@page { margin: 15mm 20mm 30mm 25mm; }
+	body { font-family: {{ fontFamily|raw }}; font-size: 9pt; color: {{ design.text }}; line-height: 1.4; }
+	table { border-collapse: collapse; }
+	.marks div { position: fixed; left: -25mm; width: 4mm; border-top: 0.4pt solid #b0b0b0; }
+	.watermark { position: fixed; top: 105mm; left: 5mm; font-size: 90pt; font-weight: bold; color: #eeeeee; transform: rotate(-35deg); }
+
+	/* 30 mm letterhead, so the address field starts at 45 mm (DIN 5008 form B) */
+	.letterhead { width: 100%; height: 30mm; }
+	.letterhead td { vertical-align: top; }
+	.wordmark { font-size: 17pt; font-weight: bold; color: {{ design.accent }}; line-height: 1.1; }
+	.tagline { font-size: 8pt; color: {{ design.muted }}; margin-top: 1mm; }
+	.logo img { max-height: 20mm; max-width: 70mm; }
+	.contact { font-size: 7.5pt; color: {{ design.muted }}; line-height: 1.5; }
+	.right { text-align: right; }
+
+	.head { width: 100%; }
+	.head td { vertical-align: top; }
+	.address { width: 85mm; height: 40mm; padding-top: 5mm; }
+	.sender-line { font-size: 6.5pt; color: {{ design.muted }}; margin-bottom: 3mm; }
+	.recipient { font-size: 10pt; line-height: 1.3; }
+	.buyer-vat { font-size: 7.5pt; color: {{ design.muted }}; margin-top: 2mm; }
+	.meta { width: 100%; margin-top: 5mm; }
+	.meta td { padding: 0.8mm 0; font-size: 8.5pt; }
+	.meta td.l { color: {{ design.muted }}; padding-right: 4mm; }
+	.meta td.v { text-align: right; }
+
+	h1 { font-size: 20pt; font-weight: bold; margin: 0; }
+	h1 .no { color: {{ design.muted }}; font-weight: normal; }
+	.corrects { margin-top: 1.5mm; color: {{ design.muted }}; }
+	.intro { margin: 4mm 0 0; }
+
+	table.lines { width: 100%; margin-top: 5mm; }
+	table.lines th { text-align: left; font-size: 7pt; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5pt; color: {{ design.muted }}; padding: 0 1.5mm 2mm; border-bottom: 0.6pt solid {{ design.text }}; }
+	table.lines td { padding: 1.8mm 1.5mm; border-bottom: 0.3pt solid #e2e2e2; vertical-align: top; }
+	table.lines td.pos { color: {{ design.muted }}; width: 7mm; }
+	table.lines .name { font-weight: bold; }
+	table.lines .desc { color: {{ design.muted }}; font-size: 8pt; margin-top: 0.5mm; }
+	.r, table.lines th.r { text-align: right; }
+	.nowrap { white-space: nowrap; }
+
+	table.totals { width: 82mm; margin-left: auto; margin-top: 3mm; }
+	table.totals td { padding: 1.2mm 1.5mm; }
+	table.totals tr.grand td { background: {{ design.accentTint }}; color: {{ design.accent }}; font-weight: bold; font-size: 11.5pt; padding: 2.5mm 1.5mm; }
+
+	.notes { margin-top: 4mm; }
+	.notes p { margin: 0 0 1.5mm; }
+
+	.pay { margin-top: 4mm; width: 100%; border: 0.6pt solid #dcdcdc; page-break-inside: avoid; }
+	.pay td.text, .pay td.qr { vertical-align: top; padding: 3mm 4mm; }
+	.pay h2 { font-size: 7pt; text-transform: uppercase; letter-spacing: 0.5pt; color: {{ design.muted }}; margin: 0 0 2mm; }
+	.pay table.cols td { padding: 0 6mm 0 0; vertical-align: top; }
+	.pay table.kv td { padding: 0.3mm 3mm 0.3mm 0; line-height: 1.3; }
+	.pay table.kv td.l { color: {{ design.muted }}; }
+	.pay table.kv td.v { font-weight: bold; white-space: nowrap; }
+	.pay td.qr { width: 27mm; text-align: center; font-size: 6.5pt; color: {{ design.muted }}; border-left: 0.6pt solid #dcdcdc; }
+	.pay .qr img { width: 21mm; height: 21mm; }
+
+	footer { position: fixed; bottom: -24mm; left: 0; right: 0; font-size: 7pt; color: {{ design.muted }}; line-height: 1.45; }
+	footer table.footer-cols { width: 100%; border-top: 0.6pt solid {{ design.accent }}; }
+	footer td { vertical-align: top; padding: 2mm 3mm 0 0; width: 25%; }
+	footer b { color: {{ design.text }}; }
+	.footer-text { margin-top: 1mm; }
+</style>
+</head>
+<body>
+{% if design.foldMarks %}<div class="marks"><div style="top: 90mm;"></div><div style="top: 133.5mm; width: 6mm;"></div><div style="top: 195mm;"></div></div>{% endif %}
+{% if draft|default(false) %}<div class="watermark">{{ t.draft }}</div>{% endif %}
+
+<footer>{% include '_letter-footer.html.twig' %}</footer>
+
+{% set brand %}
+	{% if design.logo %}<div class="logo"><img src="{{ design.logo }}" alt=""></div>
+	{% else %}<div class="wordmark">{{ seller.name }}</div>{% endif %}
+	{% if design.tagline %}<div class="tagline">{{ design.tagline }}</div>{% endif %}
+{% endset %}
+{% set contact %}
+	{{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}<br>
+	{% if seller.phone|default(null) %}{{ seller.phone }}<br>{% endif %}
+	{% if seller.email|default(null) %}{{ seller.email }}<br>{% endif %}
+	{% if seller.website|default(null) %}{{ seller.website }}{% endif %}
+{% endset %}
+<table class="letterhead"><tr>
+	{% if design.logo and design.logoPosition == 'right' %}
+	<td class="contact">{{ contact }}</td>
+	<td class="right">{{ brand }}</td>
+	{% else %}
+	<td>{{ brand }}</td>
+	<td class="contact right">{{ contact }}</td>
+	{% endif %}
+</tr></table>
+
+<table class="head"><tr>
+	<td class="address">{% include '_letter-address.html.twig' %}</td>
+	<td style="width: 10mm;"></td>
+	<td>
+		{% block meta %}
+		<table class="meta">
+			<tr><td class="l">{{ t.number }}</td><td class="v">{{ number }}</td></tr>
+			<tr><td class="l">{{ t.issue_date }}</td><td class="v">{{ issueDate }}</td></tr>
+			<tr><td class="l">{{ serviceDate.label }}</td><td class="v">{{ serviceDate.value }}</td></tr>
+			{% if dueDate %}<tr><td class="l">{{ t.due_date }}</td><td class="v">{{ dueDate }}</td></tr>{% endif %}
+			{% if buyer.customer_number|default(null) %}<tr><td class="l">{{ t.customer_number }}</td><td class="v">{{ buyer.customer_number }}</td></tr>{% endif %}
+			{% if buyerReference %}<tr><td class="l">{{ t.buyer_reference }}</td><td class="v">{{ buyerReference }}</td></tr>{% endif %}
+		</table>
+		{% endblock %}
+	</td>
+</tr></table>
+
+{% block content %}
+<h1>{{ title }}{% if not draft %} <span class="no">{{ number }}</span>{% endif %}</h1>
+{% if corrects %}<div class="corrects">{{ corrects }}</div>{% endif %}
+
+{% include '_letter-items.html.twig' %}
+{% endblock %}
+</body>
+</html>

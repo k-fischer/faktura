@@ -1,0 +1,114 @@
+# Booking export for the tax advisor (DATEV, RZL)
+
+Faktura writes the bookings of a period into a file that the tax advisor
+imports into their accounting software. Menu: **Accounting export**.
+
+| Country | Format | File |
+|---|---|---|
+| DE | DATEV Buchungsstapel, EXTF version 700, format version 13 | `EXTF_Buchungsstapel_<year>-<period>.csv` |
+| AT | RZL "Datenimport Buchungen, Euro-Version mit Trennzeichen" | `RZL_Buchungen_<year>-<period>.txt` |
+| AT | BMD | postponed, needs the import specification |
+
+Period: one month, one quarter or the whole year. Every download is written
+to the audit log with its SHA-256.
+
+## What is exported
+
+| Source | Booking |
+|---|---|
+| Finalized invoice | debtors (Soll) to the revenue account of each VAT line (rate or VAT case) |
+| Finalized credit note | the same, Haben on the debtor side |
+| Booked expense | expense account of the category to bank or cash; net plus deductible input tax, non-deductible tax stays in the expense; private share to the private account; reversals with the opposite sign |
+| Payment received | bank or cash to debtors (credit-note refunds the other way round); payments with a bank account (bank import, chosen on a manual payment, or the account a direct debit file collects to) use the G/L account of that bank account if one is set (Bank → Bank accounts) |
+
+Dates: invoices by issue date, expenses by receipt date (reversals by their
+date), payments by payment date, the same as the VAT return.
+
+Customers are booked on **one collective debtor account** by default. With
+"Personal debtor account per customer" each customer is booked on their own
+account (customer field "Debtor account"). Customers without one get the next
+free number from "First debtor account" on the next real export; the
+numbers are saved (and audited) so they never change, the preview only
+announces them. DATEV expects personal accounts with one digit more than the
+G/L account length (e.g. 10000–69999 for length 4); other lengths are
+reported as a warning. The accounts are not created in DATEV or RZL by the
+booking file: the tax advisor creates them or takes them from a customer list
+(a master data export is not built yet, its DATEV format specification is not
+publicly available).
+
+Expenses are booked **directly against bank or cash** by default. With
+"Personal creditor account per supplier" each supplier gets a creditor
+account. Expenses have no supplier master data, so a supplier is recognised
+by its VAT ID, otherwise by its name (case and spacing ignored); the accounts
+are listed in the settings, where their numbers can be changed. New
+suppliers get the next free number from "First creditor account" (default
+70001 for DATEV, 33001 for RZL) on the next real export, the preview only
+announces them. The expense is then booked against the creditor on the
+receipt date, and its payment as creditor against bank or cash on the
+payment date (RZL: open item number of the expense, special code 99). A
+reversal takes back both on its date.
+
+The open item of a
+payment is linked through the invoice number (DATEV Belegfeld 1, RZL OP
+number = digits of the invoice number).
+
+## Accounts
+
+The settings hold the chart (SKR03 or SKR04 in Germany, EKR in Austria) and
+one account per key: money accounts, revenue per rate and per VAT case
+(intra-community supply, export, EU services, domestic reverse charge, small
+business, exempt, not taxable) and one expense account per category.
+Switching the chart resets the accounts to its defaults. Only owners can
+change the settings.
+
+**The defaults are a suggestion and have to be agreed with the tax advisor.**
+
+## DATEV
+
+- Header with consultant number, client number, start of the fiscal year,
+  G/L account length, period and chart (SKR 03/04). Consultant and client
+  number are required; the period must lie within one fiscal year.
+- Windows-1252, `;`, texts in quotes, 125 columns, Belegdatum as TTMM.
+- Revenue accounts are expected to be automatic accounts, so revenue lines
+  carry no BU-Schlüssel. Expense lines with input tax get the configured key
+  (default 9 for 19 %, 8 for 7 %).
+- EU VAT ID of the buyer in column "EU-Mitgliedstaat u. UStID" for
+  intra-community supplies and EU services.
+- Batches are not locked (Festschreibung 0).
+
+## RZL
+
+- 41 fields, Windows-1252, `;`, no quotes, dates TTMMJJJJ, decimal comma.
+- One line per account side (Buchungsart 1); invoices with several VAT lines
+  are split bookings (4 on the debtor, 3 on each revenue account).
+- VAT keys: rate with USt-Code 2 (output) or 1 (input); 01 export, 02
+  intra-community supply, 03 EU services; special codes 14 (domestic reverse
+  charge), 22 (small business), 13 (exempt); 99 clears the open item on
+  payments. Belegkreise AR (invoices), ER (expenses), BA (payments).
+
+## Open questions
+
+See ROADMAP.md, "Open tax / legal questions": accounts and keys to be agreed
+with the tax advisor; both formats still have to be tested with a real import.
+
+## Receipt images (DATEV)
+
+"Download with receipt images" returns a ZIP with two files:
+
+- `EXTF_Buchungsstapel_<period>.csv`: the booking file as usual, with the
+  column "Beleglink" (`BEDI "<GUID>"`) on every invoice and expense booking
+  that has a receipt
+- `Belegbilder_<period>.zip`: the receipt archive in the format of the
+  "DATEV XML-Schnittstelle online" (`document.xml`, version 5.0, namespace
+  `http://xml.datev.de/bedi/tps/document/v05.0`) with the invoice PDFs
+  (Belegkreis 2, rendered now if they never were) and the archived expense
+  receipts (Belegkreis 1)
+
+The tax advisor (or the client) uploads `Belegbilder_<period>.zip`
+**unchanged** with DATEV Belegtransfer to DATEV Unternehmen online and
+imports the booking file; DATEV keeps the GUIDs, so the bookings show their
+receipts. The GUID is derived from the company, the document and the file
+content, so a repeated export uses the same GUIDs. Expenses without a
+receipt file are reported as a warning (`receipt_missing`). One archive
+holds at most 4999 receipts. `document.xml` was checked against DATEV's
+`Document_v050.xsd`; an import into DATEV itself has not been tested yet.

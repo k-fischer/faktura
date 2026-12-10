@@ -1,0 +1,168 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Db;
+
+use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\IDBConnection;
+
+/**
+ * @extends CompanyScopedMapper<Expense>
+ */
+class ExpenseMapper extends CompanyScopedMapper {
+	public function __construct(IDBConnection $db) {
+		parent::__construct($db, 'faktura_expenses', Expense::class);
+	}
+
+	/** @return list<Expense> newest first */
+	public function search(int $companyId, ?string $status, ?int $year, int $limit = 500): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		if ($status !== null) {
+			$qb->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($status)));
+		}
+		if ($year !== null) {
+			$qb->andWhere($qb->expr()->orX(
+				$qb->expr()->andX(
+					$qb->expr()->gte('paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year))),
+					$qb->expr()->lt('paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))),
+				),
+				$qb->expr()->isNull('paid_on'),
+			));
+		}
+		$qb->orderBy('id', 'DESC')->setMaxResults($limit);
+		return $this->findEntities($qb);
+	}
+
+	/** @return list<Expense> booked expenses paid in the year */
+	public function findBookedPaidIn(int $companyId, int $year): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('booked')))
+			->andWhere($qb->expr()->gte('paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
+			->andWhere($qb->expr()->lt('paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))))
+			->orderBy('paid_on', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Booked expenses whose input tax falls into [from, to): originals by
+	 * receipt date, reversals by their date.
+	 *
+	 * @return list<Expense>
+	 */
+	public function findForInputTax(int $companyId, string $from, string $to): array {
+		$qb = $this->db->getQueryBuilder();
+		$e = $qb->expr();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($e->eq('status', $qb->createNamedParameter('booked')))
+			->andWhere($e->orX(
+				$e->andX($e->isNull('reverses_id'), $e->gte('receipt_date', $qb->createNamedParameter($from)), $e->lt('receipt_date', $qb->createNamedParameter($to))),
+				$e->andX($e->isNotNull('reverses_id'), $e->gte('paid_on', $qb->createNamedParameter($from)), $e->lt('paid_on', $qb->createNamedParameter($to))),
+			))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Booked expenses for the booking export: originals by receipt date,
+	 * reversals by their date (paid_on), like the VAT return.
+	 *
+	 * @return list<Expense>
+	 */
+	public function findForExport(int $companyId, string $from, string $to): array {
+		return $this->findForInputTax($companyId, $from, $to);
+	}
+
+	/**
+	 * Booked original expenses paid in the period, for the payment bookings
+	 * against personal creditor accounts.
+	 *
+	 * @return list<Expense>
+	 */
+	public function findPaidForExport(int $companyId, string $from, string $to): array {
+		$qb = $this->db->getQueryBuilder();
+		$e = $qb->expr();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($e->eq('status', $qb->createNamedParameter('booked')))
+			->andWhere($e->isNull('reverses_id'))
+			->andWhere($e->gte('paid_on', $qb->createNamedParameter($from)))
+			->andWhere($e->lt('paid_on', $qb->createNamedParameter($to)))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	public function countReversals(int $companyId, int $expenseId): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('*', 'n'))
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('reverses_id', $qb->createNamedParameter($expenseId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$n = (int)$result->fetchOne();
+		$result->closeCursor();
+		return $n;
+	}
+
+	/**
+	 * Which of the given files already are the source of an expense.
+	 *
+	 * @param list<int> $fileIds
+	 * @return list<int>
+	 */
+	public function findUsedSourceFiles(int $companyId, array $fileIds): array {
+		$used = [];
+		foreach (array_chunk($fileIds, 500) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('source_file_id')
+				->from($this->getTableName())
+				->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->in('source_file_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)));
+			$result = $qb->executeQuery();
+			while (($id = $result->fetchOne()) !== false) {
+				$used[] = (int)$id;
+			}
+			$result->closeCursor();
+		}
+		return $used;
+	}
+
+	/** Whether an expense with this supplier receipt number exists (same VAT ID or name). */
+	public function existsReceipt(int $companyId, string $receiptNumber, ?string $supplierVatId, ?string $supplierName): bool {
+		$qb = $this->db->getQueryBuilder();
+		$e = $qb->expr();
+		$supplier = [];
+		if ($supplierVatId !== null && $supplierVatId !== '') {
+			$supplier[] = $e->eq('supplier_vat_id', $qb->createNamedParameter($supplierVatId));
+		}
+		if ($supplierName !== null && $supplierName !== '') {
+			$supplier[] = $e->eq('supplier_name', $qb->createNamedParameter($supplierName));
+		}
+		if ($supplier === []) {
+			return false;
+		}
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($e->eq('receipt_number', $qb->createNamedParameter($receiptNumber)))
+			->andWhere($e->isNull('reverses_id'))
+			->andWhere($e->orX(...$supplier))
+			->setMaxResults(1);
+		$result = $qb->executeQuery();
+		$found = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $found;
+	}
+}

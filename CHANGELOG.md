@@ -1,0 +1,125 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.4.0] - 2026-12-10
+
+### Added
+- Invoice layout "Klar" (new default) and "Akzent": letterhead with company name or logo, address field after DIN 5008 form B, payment box with IBAN, due date, reference and an EPC QR code for banking apps ("GiroCode"), four footer columns (address, contact, bank, tax and register details)
+- Design settings for font (Lato embedded, or DejaVu Sans), tagline under the company name, QR code and fold/punch marks
+- Page numbers on documents with more than one page
+- Draft previews show "ENTWURF" as a watermark instead of a number
+- Navigation grouped into Sales, Payments, Bookkeeping and Master data, with icons, "New invoice" as main action at the top and badges for overdue invoices and bank transactions to assign
+- Invoice list with due date, open amount, one combined status ("Open · due in 14 days", "Overdue · 3 days", "Paid"), search, status chips, year filter, totals (open, overdue, invoiced) and a menu per row (open PDF, mark as paid today, delete draft)
+- Empty lists show an icon, a short explanation and a button for the first document
+- Document editor: customer address under the customer selection, with a dialog to edit the customer in place; Ctrl+S saves
+- Finalized invoices and sent quotes open as a document view: the PDF on the left, on the right the open amount and status, send button, a timeline (created, finalized, sent, paid), the files (PDF, XML, ebInterface, Peppol) and payments with reminders
+- Overview as start page: open and overdue amounts, turnover of the month and year, bank transactions to assign, net turnover of the last six months, overdue invoices, drafts, quotes awaiting an answer and recently issued invoices
+- Company settings split into tabs (Company, Invoice design, Payment reminders, Members), each with its own save button, linkable as #/settings/design etc.
+- "Finalize and send" in the finalize confirmation opens the e-mail right after finalizing
+- Before the "Finalize?" confirmation, the document is checked; missing company or customer data is shown with buttons that lead to the fix (and back to the document)
+
+### Changed
+- The navigation is hidden during the first setup until a company has been created, so only the setup form is shown
+- Street, postal code and city of the own company are required, because every invoice needs them
+- New documents start with one empty line and the cursor in the customer field; title, buyer reference, payment and document language are under "More details"
+- The setup form now says it is about the user's own company (the one issuing the invoices), not a customer
+- Credit notes show their amounts with a minus sign on the PDF; the e-invoice XML keeps positive amounts with type 381
+- Units are printed in the singular for a quantity of 1 ("1 Monat" instead of "1 Monate")
+- Companies without a saved design get the "Klar" layout; saved designs keep their layout
+
+### Fixed
+- Unsaved changes in a draft were lost when leaving it with "Back" or the navigation; they are now saved, and a failed save keeps the editor open
+- "New invoice" followed by "Back" left an empty draft in the list
+- After creating the own company, the app now opens the customer list as intended
+- The label of the first field in dialogs (e.g. "Name" in "New customer") was cut off at the top
+
+## [0.3.0] - 2026-12-10
+
+First beta, installable from the release tarball.
+
+### Added
+- Release tarball (`build-tools/release.sh`), published by GitHub Actions for every version tag after an install test on Nextcloud 35 and 34 and an update test from the previous release
+- App skeleton for Nextcloud 34–35 with Vue 3 frontend
+- Docker based development environment
+- `Money` value object (integer cents, commercial rounding) and EN 16931 VAT breakdown
+- Country modules for Austria and Germany (VAT rates with validity dates, small business note, retention period)
+- Database schema for Phase 1: companies, company users, customers, articles, number ranges, documents, document lines, VAT breakdown, audit log
+- Entities and company-scoped mappers
+- `ScaledDecimal` for exact storage of quantities, prices and rates as integers
+- Runtime dependencies are prefixed via php-scoper to avoid clashes with Nextcloud core
+- Docker profile with PostgreSQL and MariaDB Nextcloud instances, integration tests
+- Gapless number ranges with configurable patterns and yearly reset
+- Finalization of invoices and credit notes in one transaction (totals, snapshots, number, content hash)
+- Hash-chained audit log with verification
+- Credit notes are stored with positive amounts (type 381); negative totals are rejected
+- E-invoice export of finalized documents: CII XML (ZUGFeRD / Factur-X EN 16931, XRechnung 3 for public sector buyers), schema-checked at runtime
+- PDF layout with AT/DE mandatory fields (German and English), rendered with Twig and dompdf, merged into a deterministic PDF/A-3 with embedded XML
+- Generated PDF and XML are stored in the user's Nextcloud files (`<receipts folder>/Rechnungen/<year>/`), never overwritten, linked to the document and recorded with their SHA-256 in the audit log
+- The VAT exemption text (small business) is frozen at finalization
+- REST API for companies, customers and articles with per-company access checks, input validation (VAT ID format, IBAN checksum, BIC) and audited changes
+- Customers are numbered automatically (`K-00001`) and archived instead of deleted when they appear on documents
+- UI: company setup and settings, customer and article lists with search and edit dialogs
+- German translation (interim, until Transifex)
+- Expenses: drafts with receipt file from Nextcloud Files, lines with category, VAT rate, private share and input tax deduction; booking with receipt number, archived receipt copy and audit entry; reversal
+- Yearly cash-basis summary (Einnahmen-Ausgaben-Rechnung / EÜR) with E 1a Kennzahlen and Anlage EÜR labels, CSV export
+- Edit, send and delete actions are hidden for read-only members
+- Advance VAT return figures (AT U 30 / DE UStVA) per month or quarter; new company setting for VAT on payments received (Ist-Besteuerung)
+- Incoming e-invoices (ZUGFeRD/Factur-X PDF, XRechnung CII or UBL) prefill the expense draft when chosen as receipt file; reverse charge, credit notes, foreign currency and total mismatches are pointed out
+- Receipt suggestions from the text of PDFs and, with an OCR provider app, from scans and photos; bulk import of receipts by upload, drag and drop or from a folder (one draft per file, already imported files are skipped, duplicates are pointed out)
+- Booking export for the tax advisor: DATEV Buchungsstapel (EXTF, Germany) and RZL booking import (Austria) of invoices, credit notes, booked expenses and payments, per month, quarter or year, with a preview of the number of bookings, warnings and editable default accounts (SKR03, SKR04, EKR)
+- Bank import accepts ZIP archives with several CAMT statements; transactions that occur in overlapping statements are imported once
+- Several bank accounts per company: statements are assigned by their IBAN or the account chosen on upload, each account keeps its own CSV mapping and can have its own G/L account for the booking export; existing companies get their first account from the company's bank data
+- Payment means per invoice: automatic, bank transfer or SEPA direct debit; direct debit invoices without a usable mandate cannot be finalized, transfer invoices are not offered for direct debit runs
+- SEPA mandate amendments also cover a new mandate reference (OrgnlMndtId) and a new creditor identifier of the company (OrgnlCdtrSchmeId), each reported once with the next direct debit
+- Return debits with a final reason (MD01, AC04, AC06, AG01, MD07) offer to revoke the mandate
+- SEPA mandate amendments: a new IBAN of a used mandate is reported to the banks with the next direct debit (original IBAN or SMNDA); cancelling the file keeps the amendment pending
+- ebInterface for e-rechnung.gv.at: supplier number per customer (`Biller/InvoiceRecipientsBillerID`) and optional order position per line (`InvoiceRecipientsOrderReference/OrderPositionNumber`)
+- Bank account for manual payments and direct debit files; the file collects to the chosen account and the booked payments keep it
+- Return debits show their reason code (MD06, AM04, …); the return fee is saved as a draft expense
+- Bank import preview before booking: new, already imported, or possibly imported in another format (e.g. the same period as CAMT and CSV); possible duplicates are left out unless ticked
+- Booking export: optional personal debtor account per customer (assigned automatically on the first export, DATEV length check)
+- Booking export: optional personal creditor account per supplier; expenses are booked against it on the receipt date and the payment on the payment date
+- DATEV export with receipt images: ZIP with the booking file, whose bookings link to their receipts (Beleglink), and the receipt archive for DATEV Belegtransfer (invoice PDFs and expense receipts)
+- UBL export of finalized invoices and corrections: Peppol BIS Billing 3.0 (download button in the editor) and XRechnung in UBL syntax, checked with the KoSIT validator in CI; Peppol ID for the company and customers (derived from the VAT ID for AT, DE, BE, NL, FR, LU when empty)
+- German companies confirm foreign EU VAT IDs with the BZSt (eVatR, qualified confirmation with name and address); result kept as evidence in the audit log
+- Own invoice template (Twig, sandboxed: limited tags, filters and functions, no includes or object access), also used for reminders
+- CI validates the XML samples with the KoSIT validator (XRechnung configuration)
+- Business trips: per diem and mileage allowance (AT/DE) calculated from departure, return and kilometres and added to an expense
+- Quote and invoice editor: customers and articles, line items with discount and VAT rate, live totals calculated exactly like the server, PDF preview of drafts
+- Finalization from the editor with a pre-check of all data the e-invoice needs; finalized documents are read-only, PDF and XML can be opened or downloaded
+- Quotes get their number when marked as sent and can be turned into invoices; finalized invoices can be corrected with a credit note ("Rechnungskorrektur")
+- Due date from the customer's payment terms (default 14 days)
+- Reverse charge, intra-Community supplies and exports as 0 % VAT choices: the required note is printed and frozen at finalization, the e-invoice carries the VATEX code, and finalization requires both VAT IDs for reverse charge and intra-Community supplies
+- Recurring invoices: any invoice or quote can be repeated weekly to yearly; a background job creates a draft, a finalized invoice or a finalized and e-mailed invoice for each period, with the service period set and placeholders such as {month} filled in
+- Invoice design per company: three layouts (classic, modern, compact), accent colour, logo from the Nextcloud files, extra footer line, live preview of a sample invoice in the settings
+- VIES check of a customer's VAT ID from the customer list; the answer (with consultation number when the company's own VAT ID is accepted) is stored on the customer and in the audit log. Only on request, as the check sends both VAT IDs to the European Commission; respects `has_internet_connection`
+- Audit log anchoring: a daily background job writes the latest audit hash of each company into its archive (`Audit/<year>/`); `occ faktura:audit:verify [company-id] [--anchor]` checks the hash chain and all anchor files
+- CI validates the generated sample PDFs and XML with Mustang (PDF/A-3, EN 16931, XRechnung)
+- CI runs the integration tests in the official Nextcloud image against SQLite, PostgreSQL and MariaDB
+- Austria: invoices above EUR 10,000 gross with Austrian VAT to a business customer cannot be finalized without the customer's VAT ID (§ 11 Abs. 1 Z 2 UStG)
+- Small businesses see their turnover of the year against the limit of the scheme (AT EUR 55,000 + 10 % tolerance, DE EUR 25,000 / 100,000) above the invoice list; an invoice that would cross the limit cannot be finalized without VAT
+- A user's second and further companies get their own archive folder (`Faktura/<company name>`)
+- Read-only role for company members (e.g. the tax advisor): sees lists, documents, PDFs, payments and reminders, cannot change anything
+- Company members: owners add other Nextcloud users as owner or member (they get a Nextcloud notification), change roles and remove members; members can leave. A company always keeps an owner. Archived files of all members go to one archive user's files, which owners can hand over; memberships of deleted Nextcloud users are removed
+- Payments: record payments on an invoice (amount, date, method, reference); the invoice shows paid, partly paid or open, and a finalized correction counts as settlement of the invoice it corrects
+- Dunning: list of overdue invoices with the next reminder level; up to five levels with waiting days, fee, payment deadline and letter text, optional interest rate; each reminder is stored with a snapshot, archived as PDF in the user's files (`Mahnungen/<year>/`), recorded in the audit log and can be e-mailed together with the invoice
+- Sending invoices, credit notes and quotes by e-mail through Nextcloud's mail server: suggested text in the document's language, the archived PDF (plus the XRechnung file for public sector buyers) as attachment, company address as Reply-To, optional copy to the company; every sending is recorded in the audit log with recipients and attachment hashes
+- ebInterface 6.1 export (Austria) for finalized invoices and credit notes, including small business scheme, line discounts and XSD validation; download button in the document view
+- Bank statement import: CAMT.052/053/054 (versions .02 to .13, batch bookings split), generic CSV with stored column mapping, PayPal activity CSV (German/English)
+- SEPA direct debits: mandate management per customer (automatic mandate reference, B2B only for businesses, used mandates can only be revoked), SEPA creditor ID in the company settings, direct debit files (pain.008.001.08 or .02) from open invoices with a usable mandate, FRST/RCUR handled automatically, files can be downloaded again, cancelled (resets the mandates) or booked as paid
+- Invoices of customers with a usable SEPA mandate announce the direct debit (pre-notification with amount, collection date on the due date, masked IBAN, mandate reference and creditor ID) in the PDF, in ZUGFeRD/XRechnung (payment means 59) and in ebInterface; direct debit files never collect before the announced date, and collection dates must be TARGET2 business days
+- Return debits in imported bank statements are recognised and booked automatically: the invoice is open again (negative payment) and can be collected in a new file
+- Payment matching with confidence score (document number, amount, IBAN, name, combined payments); automatic only when unambiguous
+- SEPA direct debit mandates (table `faktura_sepa_mandates`, 36-month expiry, FRST/RCUR/OOFF) and pain.008.001.08 generator (.02 optional), validated against the ISO 20022 XSD
+- IBAN, BIC and creditor identifier validation; SEPA character set transliteration (adapted from Vereinsbuchhaltung, AGPL-3.0)
+- Bank view: import CAMT, bank CSV and PayPal files in the app; unknown CSV layouts are assigned once in a dialog (header row, columns, date and number format are guessed) and remembered per company
+- Imported transactions are stored once (duplicate check by fingerprint); certain matches are booked as payments automatically, the rest is listed with ranked suggestions to confirm, assign by hand (also to several documents), ignore or undo
+- Payer IBANs of booked transactions and active SEPA mandates improve later suggestions
+- Bank CSV presets ("Vorlage" in the column dialog) for George (Erste Bank / Sparkassen AT), Raiffeisen ELBA, BAWAG / easybank, Sparkasse DE (CSV-CAMT, CSV-MT940), Volksbank / Raiffeisenbank DE, Deutsche Bank, Postbank, Commerzbank, DKB (current and before 2023), ING, N26 (current and before 2023) and comdirect; such exports are recognised from their column titles (or row shape) and import without the dialog, a company's own stored mapping still takes precedence when it fits the file
+- CSV import: separate payer / payee name columns chosen by direction, statuses to skip (pending bookings, balance lines), UTF-16 files, zero-amount information lines are ignored
+- Import warnings and errors are shown in the user's language (German translation added); stored warnings keep template and parameters

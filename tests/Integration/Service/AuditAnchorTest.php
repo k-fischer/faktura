@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Integration\Service;
+
+use OCA\Faktura\Service\AuditAnchorService;
+use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\CustomerService;
+use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+
+final class AuditAnchorTest extends TestCase {
+	private const USER = 'faktura-anchor-test';
+	private int $companyId;
+
+	protected function setUp(): void {
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists(self::USER)) {
+			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
+		}
+		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
+			'name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678',
+		])->getId();
+	}
+
+	protected function tearDown(): void {
+		$db = Server::get(IDBConnection::class);
+		foreach (['faktura_customers', 'faktura_audit_log', 'faktura_company_users'] as $table) {
+			$qb = $db->getQueryBuilder();
+			$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		}
+		$qb = $db->getQueryBuilder();
+		$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		if ($folder->nodeExists('Faktura')) {
+			$folder->get('Faktura')->delete();
+		}
+	}
+
+	public function testAnchorsDetectARewrittenChain(): void {
+		$anchors = Server::get(AuditAnchorService::class);
+		$file = $anchors->anchor($this->companyId);
+		self::assertNotNull($file);
+		self::assertStringStartsWith('Faktura/Audit/', ltrim(Server::get(IRootFolder::class)->getUserFolder(self::USER)->getRelativePath($file->getPath()), '/'));
+		// nothing new: no second file
+		self::assertNull($anchors->anchor($this->companyId));
+
+		Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => 'AT']);
+		self::assertNotNull($anchors->anchor($this->companyId));
+		self::assertSame(['brokenEntry' => null, 'anchors' => 2, 'mismatches' => []], $anchors->verify($this->companyId));
+
+		// Rewrite the anchored entry's hash, as someone with database access could
+		$db = Server::get(IDBConnection::class);
+		$qb = $db->getQueryBuilder();
+		$qb->update('faktura_audit_log')->set('hash', $qb->createNamedParameter(str_repeat('0', 64)))
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		$result = $anchors->verify($this->companyId);
+		self::assertNotNull($result['brokenEntry']);
+		self::assertCount(2, $result['mismatches']);
+	}
+}

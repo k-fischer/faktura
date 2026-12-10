@@ -1,0 +1,168 @@
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { n, t } from '@nextcloud/l10n'
+
+/**
+ * Value ×10^6 as a short decimal string, e.g. 20000000 → "20".
+ *
+ * @param {number} e6 scaled integer
+ */
+export function e6ToDecimal(e6) {
+	const value = BigInt(e6 ?? 0)
+	const negative = value < 0n
+	const abs = negative ? -value : value
+	const frac = (abs % 1000000n).toString().padStart(6, '0').replace(/0+$/, '')
+	return (negative ? '-' : '') + (abs / 1000000n).toString() + (frac ? '.' + frac : '')
+}
+
+/** @param {string} status draft|booked */
+export function expenseStatusLabel(status) {
+	return { draft: t('faktura', 'Draft'), booked: t('faktura', 'Booked') }[status] ?? status
+}
+
+/** @return {object} empty expense line for the editor */
+export function emptyExpenseLine() {
+	return { category: 'other', description: '', amount: '', vatRate: '20', privatePercent: '0', deductible: true }
+}
+
+/**
+ * @param {bigint} a dividend
+ * @param {bigint} b positive divisor
+ */
+function divRound(a, b) {
+	const negative = a < 0n
+	const abs = negative ? -a : a
+	const q = (abs * 2n + b) / (2n * b)
+	return negative ? -q : q
+}
+
+/**
+ * Live preview of an expense line (the server recalculates on save).
+ *
+ * @param {bigint|null} amountE6 entered amount ×10^6
+ * @param {bigint|null} rateE6 VAT rate ×10^6
+ * @param {boolean} gross whether the amount includes VAT
+ * @return {{net: bigint, tax: bigint, gross: bigint}|null} cents
+ */
+export function splitLine(amountE6, rateE6, gross) {
+	if (amountE6 === null || rateE6 === null) {
+		return null
+	}
+	const cents = divRound(amountE6, 10000n)
+	if (gross) {
+		const net = divRound(cents * 100000000n, 100000000n + rateE6)
+		return { net, tax: cents - net, gross: cents }
+	}
+	const tax = divRound(cents * rateE6, 100000000n)
+	return { net: cents, tax, gross: cents + tax }
+}
+
+/** @param {string[]} keys missing fields reported by the server */
+export function missingExpenseText(keys) {
+	const labels = {
+		supplierName: t('faktura', 'supplier'),
+		receiptDate: t('faktura', 'receipt date'),
+		paidOn: t('faktura', 'payment date'),
+		lines: t('faktura', 'at least one amount'),
+	}
+	return t('faktura', 'Before booking, please add: {list}.', { list: keys.map((k) => labels[k] ?? k).join(', ') })
+}
+
+/**
+ * Prefills an expense form from a receipt scan (e-invoice or text). Only empty fields are
+ * filled; the lines are replaced only while the form has no amounts yet.
+ *
+ * @param {object} form editor form (changed in place)
+ * @param {object} invoice suggestion of the receipt-scan endpoint
+ * @return {boolean} whether the lines were taken over
+ */
+export function applyScan(form, invoice) {
+	form.supplierName ||= invoice.supplierName ?? ''
+	form.supplierVatId ||= invoice.supplierVatId ?? ''
+	form.supplierCountry ||= invoice.supplierCountry ?? ''
+	form.receiptNumber ||= invoice.invoiceNumber ?? ''
+	form.receiptDate ||= invoice.issueDate ?? ''
+	const empty = form.lines.every((l) => String(l.amount).trim() === '')
+	if (!empty || invoice.lines.length === 0) {
+		return false
+	}
+	form.lines = invoice.lines.map((l) => ({ ...emptyExpenseLine(), ...l }))
+	form.amountsAreGross = !!invoice.amountsAreGross
+	if (invoice.paymentMethod) {
+		form.paymentMethod = invoice.paymentMethod
+	}
+	return true
+}
+
+/**
+ * @param {object} invoice suggestion of the receipt-scan endpoint
+ * @param {boolean} linesTaken whether applyScan took over the lines
+ * @return {string} message for the editor
+ */
+export function scanText(invoice, linesTaken) {
+	const format = { zugferd: 'ZUGFeRD/Factur-X', cii: 'XRechnung (CII)', ubl: 'XRechnung (UBL)' }[invoice.format]
+	let lead
+	if (format) {
+		lead = linesTaken
+			? t('faktura', 'E-invoice ({format}) read. Please check the suggested values before saving.', { format })
+			: t('faktura', 'E-invoice ({format}) read. Existing amounts were kept; only empty fields were filled.', { format })
+	} else {
+		lead = invoice.format === 'ocr'
+			? t('faktura', 'Text recognised in the image. The values are guesses: please check every field.')
+			: t('faktura', 'Values taken from the text of the PDF. They are guesses: please check every field.')
+		if (!linesTaken && invoice.lines.length > 0) {
+			lead += ' ' + t('faktura', 'Existing amounts were kept.')
+		}
+	}
+	const parts = [lead]
+	const texts = {
+		reverse_charge: t('faktura', 'Reverse charge or intra-community acquisition: you may owe the VAT yourself. This is not booked automatically, please check with your tax advisor.'),
+		total_mismatch: t('faktura', 'The invoice total does not match its VAT breakdown.'),
+		currency: t('faktura', 'The invoice is not in euros ({currency}). Convert the amounts before booking.', { currency: invoice.currency }),
+		credit_note: t('faktura', 'This is a credit note; the amounts are negative.'),
+		no_breakdown: t('faktura', 'The invoice has no VAT breakdown; please enter the amounts.'),
+		own_invoice: t('faktura', 'The seller is your own company. Is this really an incoming invoice?'),
+		several_rates: t('faktura', 'The receipt has several VAT rates; split the amount into one line per rate.'),
+		no_total: t('faktura', 'No total found; please enter the amounts.'),
+		duplicate: t('faktura', 'An expense with this supplier and receipt number already exists.'),
+	}
+	for (const w of invoice.warnings) {
+		if (texts[w]) {
+			parts.push(texts[w])
+		}
+	}
+	return parts.join(' ')
+}
+
+/**
+ * @param {{created: Array, skipped: Array}} result expense import result
+ * @return {{type: string, text: string}} note for the expense list
+ */
+export function importSummary(result) {
+	const reasons = {
+		already_imported: t('faktura', 'already imported'),
+		type: t('faktura', 'file type not supported'),
+		limit: t('faktura', 'too many files at once'),
+		not_found: t('faktura', 'not found'),
+	}
+	const parts = []
+	if (result.created.length > 0) {
+		const read = result.created.filter((c) => c.format).length
+		parts.push(n('faktura', '%n draft created', '%n drafts created', result.created.length)
+			+ (read > 0 ? ' ' + n('faktura', '(%n prefilled from the file, please check)', '(%n prefilled from the files, please check)', read) : '') + '.')
+	}
+	if (result.skipped.length > 0) {
+		parts.push(t('faktura', 'Skipped: {list}', {
+			list: result.skipped.map((s) => `${s.name} (${s.message ?? reasons[s.reason] ?? s.reason})`).join(', '),
+		}, undefined, { escape: false }))
+	}
+	const duplicates = result.created.filter((c) => c.warnings?.includes('duplicate')).map((c) => c.name)
+	if (duplicates.length > 0) {
+		parts.push(t('faktura', 'Possible duplicates: {list}', { list: duplicates.join(', ') }, undefined, { escape: false }))
+	}
+	if (parts.length === 0) {
+		parts.push(t('faktura', 'No new receipt files found.'))
+	}
+	return { type: result.skipped.length > 0 || duplicates.length > 0 ? 'warning' : 'success', text: parts.join(' ') }
+}

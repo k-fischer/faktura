@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Unit\Country;
+
+use DateTimeImmutable;
+use InvalidArgumentException;
+use OCA\Faktura\Country\At\AtCountryModule;
+use OCA\Faktura\Country\CountryRegistry;
+use OCA\Faktura\Country\De\DeCountryModule;
+use OCA\Faktura\Country\VatRate;
+use OCA\Faktura\Money\Money;
+use OCA\Faktura\Tests\Unit\EInvoice\InvoiceFixtures;
+use PHPUnit\Framework\TestCase;
+
+final class CountryModuleTest extends TestCase {
+	/** Domestic (standard category) rates only */
+	private static function rates(array $rates): array {
+		$domestic = array_filter($rates, static fn (VatRate $r): bool => $r->category === 'S');
+		return array_values(array_map(static fn (VatRate $r): string => $r->rate, $domestic));
+	}
+
+	public function testAustrianRatesBeforeStapleFoodReduction(): void {
+		$rates = (new AtCountryModule())->getVatRates(new DateTimeImmutable('2026-06-30'));
+		self::assertSame(['20', '13', '10'], self::rates($rates));
+	}
+
+	public function testAustrianRatesFromJuly2026(): void {
+		$rates = (new AtCountryModule())->getVatRates(new DateTimeImmutable('2026-07-01'));
+		self::assertSame(['20', '13', '10', '4.9'], self::rates($rates));
+	}
+
+	public function testGermanRates(): void {
+		$rates = (new DeCountryModule())->getVatRates(new DateTimeImmutable('2026-12-09'));
+		self::assertSame(['19', '7'], self::rates($rates));
+	}
+
+	public function testCrossBorderRatesAreAppendedWithZeroRate(): void {
+		foreach ([new AtCountryModule(), new DeCountryModule()] as $module) {
+			$rates = $module->getVatRates(new DateTimeImmutable('2026-12-09'));
+			$crossBorder = array_values(array_filter($rates, static fn (VatRate $r): bool => $r->category !== 'S'));
+			self::assertSame(['AE', 'K', 'G'], array_map(static fn (VatRate $r): string => $r->category, $crossBorder));
+			self::assertSame(['reverse_charge', 'intra_community', 'export'], array_map(static fn (VatRate $r): string => $r->key, $crossBorder));
+			foreach ($crossBorder as $rate) {
+				self::assertSame('0', $rate->rate);
+			}
+		}
+	}
+
+	public function testExemptionNotes(): void {
+		$at = new AtCountryModule();
+		$de = new DeCountryModule();
+		self::assertStringContainsString('Übergang der Steuerschuld', $at->getExemptionNote('AE'));
+		self::assertStringContainsString('Steuerschuldnerschaft des Leistungsempfängers', $de->getExemptionNote('AE'));
+		self::assertStringContainsString('innergemeinschaftliche', $de->getExemptionNote('K'));
+		self::assertStringContainsString('Ausfuhr', $at->getExemptionNote('G'));
+		self::assertStringContainsString('reverse', strtolower($de->getExemptionNote('AE', 'en')));
+		self::assertSame($at->getSmallBusinessNote(), $at->getExemptionNote('E'));
+		self::assertNull($at->getExemptionNote('S'));
+	}
+
+	public function testRetentionYears(): void {
+		self::assertSame(7, (new AtCountryModule())->getRetentionYears());
+		self::assertSame(10, (new DeCountryModule())->getRetentionYears());
+	}
+
+	public function testSmallBusinessNotesReferToCorrectLaw(): void {
+		self::assertStringContainsString('§ 6 Abs. 1 Z 27 UStG', (new AtCountryModule())->getSmallBusinessNote());
+		self::assertStringContainsString('§ 19 UStG', (new DeCountryModule())->getSmallBusinessNote());
+		self::assertStringContainsString('§ 19', (new DeCountryModule())->getSmallBusinessNote('en'));
+	}
+
+	public function testRegistry(): void {
+		$registry = new CountryRegistry([new AtCountryModule(), new DeCountryModule()]);
+		self::assertSame(['AT', 'DE'], $registry->getCodes());
+		self::assertSame('AT', $registry->get('at')->getCode());
+		self::assertFalse($registry->has('CH'));
+
+		$this->expectException(InvalidArgumentException::class);
+		$registry->get('CH');
+	}
+
+	public function testAustrianBuyerVatIdAboveTenThousand(): void {
+		$at = new AtCountryModule();
+		$big = ['grossTotal' => Money::of('10000.01'), 'buyer' => InvoiceFixtures::buyer(['vat_id' => null, 'kind' => 'business'])];
+		self::assertSame(['buyer.vat_id'], array_keys($at->checkInvoice(InvoiceFixtures::invoice('invoice', $big))));
+		// exactly 10,000 is not "above"
+		self::assertSame([], $at->checkInvoice(InvoiceFixtures::invoice('invoice', ['grossTotal' => Money::of('10000.00')] + $big)));
+		// consumers have no UID
+		self::assertSame([], $at->checkInvoice(InvoiceFixtures::invoice('invoice', ['buyer' => InvoiceFixtures::buyer(['vat_id' => null, 'kind' => 'consumer'])] + $big)));
+		// with UID
+		self::assertSame([], $at->checkInvoice(InvoiceFixtures::invoice('invoice', ['buyer' => InvoiceFixtures::buyer(['vat_id' => 'ATU87654321'])] + $big)));
+		// no Austrian VAT charged (e.g. reverse charge): not this rule
+		self::assertSame([], $at->checkInvoice(InvoiceFixtures::crossBorder('G', $big)));
+		self::assertSame([], (new DeCountryModule())->checkInvoice(InvoiceFixtures::invoice('invoice', $big)));
+	}
+}

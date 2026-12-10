@@ -1,0 +1,140 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<template>
+	<NcDialog
+		:name="t('faktura', 'Send by e-mail')"
+		size="normal"
+		:buttons="buttons"
+		@update:open="(open) => { if (!open) $emit('close') }">
+		<NcLoadingIcon v-if="!form" :size="32" />
+		<form v-else class="send-mail" @submit.prevent="send">
+			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcTextField
+				v-model="form.to"
+				:label="t('faktura', 'To') + ' *'"
+				:error="!!fieldErrors.to"
+				:helperText="fieldErrors.to ? t('faktura', fieldErrors.to) : t('faktura', 'Several addresses separated by commas')" />
+			<NcTextField
+				v-model="form.cc"
+				:label="t('faktura', 'Cc')"
+				:error="!!fieldErrors.cc"
+				:helperText="fieldErrors.cc ? t('faktura', fieldErrors.cc) : ''" />
+			<NcTextField
+				v-model="form.subject"
+				:label="t('faktura', 'Subject') + ' *'"
+				:error="!!fieldErrors.subject"
+				:helperText="fieldErrors.subject ? t('faktura', fieldErrors.subject) : ''" />
+			<NcTextArea
+				v-model="form.body"
+				:label="t('faktura', 'Message') + ' *'"
+				rows="12"
+				resize="vertical"
+				:error="!!fieldErrors.body" />
+			<NcCheckboxRadioSwitch v-if="form.replyTo" v-model="form.copyToCompany">
+				{{ t('faktura', 'Send a copy to {email}', { email: form.replyTo }) }}
+			</NcCheckboxRadioSwitch>
+			<p class="send-mail__attachments">
+				{{ t('faktura', 'Attachments') }}: {{ form.attachments.join(', ') }}
+			</p>
+			<p v-if="form.replyTo" class="send-mail__hint">
+				{{ t('faktura', 'Replies go to {email}.', { email: form.replyTo }) }}
+			</p>
+			<p v-else class="send-mail__hint">
+				{{ t('faktura', 'Your company has no e-mail address, so replies go to the address of this Nextcloud.') }}
+			</p>
+		</form>
+	</NcDialog>
+</template>
+
+<script setup>
+import { t } from '@nextcloud/l10n'
+import { computed, onMounted, ref } from 'vue'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcTextArea from '@nextcloud/vue/components/NcTextArea'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
+import { api } from '../api.js'
+
+const props = defineProps({
+	companyId: { type: Number, required: true },
+	documentId: { type: Number, default: null },
+	/** Send a payment reminder instead of the document itself */
+	dunningId: { type: Number, default: null },
+})
+const emit = defineEmits(['close', 'sent'])
+
+const form = ref(null)
+const busy = ref(false)
+const error = ref('')
+const fieldErrors = ref({})
+
+const buttons = computed(() => [
+	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{
+		label: busy.value ? t('faktura', 'Sending …') : t('faktura', 'Send'),
+		variant: 'primary',
+		disabled: !form.value || busy.value,
+		callback: () => {
+			send()
+			// keep the dialog open until the server has answered
+			return false
+		},
+	},
+])
+
+onMounted(async () => {
+	try {
+		const suggestion = props.dunningId
+			? await api.dunning.mailSuggestion(props.companyId, props.dunningId)
+			: await api.documents.mailSuggestion(props.companyId, props.documentId)
+		form.value = { ...suggestion, copyToCompany: false }
+	} catch (e) {
+		form.value = { to: '', cc: '', subject: '', body: '', attachments: [], replyTo: null, copyToCompany: false }
+		error.value = e.message
+	}
+})
+
+/** Sends the e-mail; the dialog stays open on errors. */
+async function send() {
+	if (busy.value) {
+		return
+	}
+	busy.value = true
+	error.value = ''
+	fieldErrors.value = {}
+	try {
+		const { to, cc, subject, body, copyToCompany } = form.value
+		const data = { to, cc, subject, body, copyToCompany }
+		const result = props.dunningId
+			? await api.dunning.sendMail(props.companyId, props.dunningId, data)
+			: await api.documents.sendMail(props.companyId, props.documentId, data)
+		emit('sent', result)
+	} catch (e) {
+		fieldErrors.value = e.fields ?? {}
+		error.value = e.fields ? '' : e.message
+	} finally {
+		busy.value = false
+	}
+}
+</script>
+
+<style scoped>
+.send-mail {
+	/* room for the floating label of a first input; the dialog content clips at its top edge */
+	padding-top: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding-bottom: 8px;
+}
+
+.send-mail__attachments,
+.send-mail__hint {
+	color: var(--color-text-maxcontrast);
+}
+</style>

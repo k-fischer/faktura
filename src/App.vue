@@ -1,0 +1,461 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<template>
+	<NcContent appName="faktura">
+		<!-- Until a company exists there is nothing to navigate to: show only the setup form -->
+		<NcAppNavigation v-if="currentCompany">
+			<NcAppNavigationNew
+				v-if="canEdit"
+				:text="t('faktura', 'New invoice')"
+				@click="newInvoice">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiPlus" />
+				</template>
+			</NcAppNavigationNew>
+			<template #list>
+				<template v-for="group in navigation" :key="group.caption">
+					<NcAppNavigationCaption v-if="group.caption" :name="group.caption" />
+					<NcAppNavigationItem
+						v-for="item in group.items"
+						:key="item.view"
+						:name="item.name"
+						:active="view === item.view"
+						:href="'#/' + item.view"
+						@click.prevent="go(item.view)">
+						<template #icon>
+							<NcIconSvgWrapper :path="item.icon" />
+						</template>
+						<template v-if="counters[item.view]" #counter>
+							<NcCounterBubble :count="counters[item.view]" :type="item.view === 'dunning' ? 'highlighted' : ''" />
+						</template>
+					</NcAppNavigationItem>
+				</template>
+			</template>
+			<template #footer>
+				<div class="faktura-nav-footer">
+					<NcSelect
+						v-if="state.companies.length > 1"
+						:inputLabel="t('faktura', 'Company')"
+						:options="state.companies"
+						:modelValue="currentCompany"
+						label="name"
+						:clearable="false"
+						@update:modelValue="(c) => selectCompany(c.id)" />
+					<NcAppNavigationItem
+						:name="t('faktura', 'Company settings')"
+						:active="view === 'settings'"
+						href="#/settings"
+						@click.prevent="go('settings')">
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiCogOutline" />
+						</template>
+					</NcAppNavigationItem>
+				</div>
+			</template>
+		</NcAppNavigation>
+		<NcAppContent>
+			<NcNoteCard
+				v-if="currentCompany?.role === 'viewer' && !state.loading"
+				type="info"
+				class="faktura-readonly"
+				:text="t('faktura', 'You have read-only access to this company.')" />
+			<NcLoadingIcon v-if="state.loading" :size="44" class="faktura-loading" />
+			<NcNoteCard v-else-if="loadError" type="error" :text="loadError" />
+			<CompanySettings v-else-if="!currentCompany" :company="null" @saved="go('customers')" />
+			<CompanySettings
+				v-else-if="view === 'settings'"
+				:company="currentCompany"
+				:tab="subView"
+				@saved="afterSettingsSaved" />
+			<OverviewView
+				v-else-if="view === 'overview'"
+				:key="'overview-' + state.companyId"
+				:companyId="state.companyId"
+				@go="go" />
+			<MasterDataView
+				v-else-if="view === 'customers'"
+				:key="'customers-' + state.companyId"
+				:title="t('faktura', 'Customers')"
+				:newLabel="t('faktura', 'New customer')"
+				:editTitle="t('faktura', 'Edit customer')"
+				:emptyText="t('faktura', 'No customers yet')"
+				:columns="customerColumns"
+				:fields="customerFields()"
+				:defaults="{ kind: 'business', countryCode: currentCompany.countryCode }"
+				:service="customerService"
+				:rowActions="customerActions" />
+			<MasterDataView
+				v-else-if="view === 'articles'"
+				:key="'articles-' + state.companyId"
+				:title="t('faktura', 'Articles')"
+				:newLabel="t('faktura', 'New article')"
+				:editTitle="t('faktura', 'Edit article')"
+				:emptyText="t('faktura', 'No articles yet')"
+				:columns="articleColumns"
+				:fields="articleFields(state.options)"
+				:defaults="{ unitCode: 'C62', vatRateKey: 'standard', unitPrice: '' }"
+				:service="articleService" />
+			<ExpenseEditor
+				v-else-if="view === 'expenses' && documentId"
+				:id="documentId"
+				:key="'expense-' + documentId"
+				:companyId="state.companyId"
+				:viewer="!canEdit"
+				:smallBusiness="!!currentCompany.smallBusiness"
+				:currency="currentCompany.currency || 'EUR'"
+				@close="go('expenses')"
+				@open="(id) => go('expenses', id)" />
+			<ExpenseList
+				v-else-if="view === 'expenses'"
+				:key="'expenses-' + state.companyId"
+				:companyId="state.companyId"
+				:viewer="!canEdit"
+				:currency="currentCompany.currency || 'EUR'"
+				@open="(id) => go('expenses', id)" />
+			<VatReturnReport
+				v-else-if="view === 'vat-return'"
+				:key="'vat-return-' + state.companyId"
+				:companyId="state.companyId" />
+			<AccountingExport
+				v-else-if="view === 'accounting'"
+				:key="'accounting-' + state.companyId"
+				:companyId="state.companyId"
+				:owner="currentCompany.role === 'owner'" />
+			<CashBasisReport
+				v-else-if="view === 'cash-basis'"
+				:key="'cash-basis-' + state.companyId"
+				:companyId="state.companyId" />
+			<DocumentEditor
+				v-else-if="documentId"
+				:id="documentId"
+				:key="'doc-' + documentId"
+				:companyId="state.companyId"
+				:options="state.options"
+				:smallBusiness="!!currentCompany.smallBusiness"
+				@close="go(view)"
+				@open="(id) => go(view, id)" />
+			<RecurringList
+				v-else-if="view === 'recurring'"
+				:key="'recurring-' + state.companyId"
+				:companyId="state.companyId"
+				@open="(id) => go('recurring', id)"
+				@openInvoice="(id) => go('invoices', id)" />
+			<DunningList
+				v-else-if="view === 'dunning'"
+				:key="'dunning-' + state.companyId"
+				:companyId="state.companyId"
+				@open="(id) => go('dunning', id)" />
+			<BankImport
+				v-else-if="view === 'bank'"
+				:key="'bank-' + state.companyId"
+				:companyId="state.companyId"
+				:viewer="!canEdit"
+				:owner="currentCompany.role === 'owner'"
+				@openDocument="(id) => go('invoices', id)" />
+			<DirectDebits
+				v-else-if="view === 'sepa'"
+				:key="'sepa-' + state.companyId"
+				:companyId="state.companyId"
+				:viewer="!canEdit"
+				@openDocument="(id) => go('invoices', id)"
+				@openSettings="go('settings')" />
+			<DocumentList
+				v-else
+				:companyId="state.companyId"
+				:kind="view === 'quotes' ? 'quotes' : 'invoices'"
+				@open="(id) => go(view, id)" />
+		</NcAppContent>
+	</NcContent>
+</template>
+
+<script setup>
+import {
+	mdiAccountMultipleOutline,
+	mdiAlertCircleOutline,
+	mdiAutorenew,
+	mdiBankOutline,
+	mdiBankTransferIn,
+	mdiChartBoxOutline,
+	mdiCogOutline,
+	mdiExport,
+	mdiFileDocumentEditOutline,
+	mdiFileDocumentOutline,
+	mdiPackageVariantClosed,
+	mdiPercentBoxOutline,
+	mdiPlus,
+	mdiReceiptTextOutline,
+	mdiViewDashboardOutline,
+} from '@mdi/js'
+import { showError, showSuccess } from '@nextcloud/dialogs'
+import { t } from '@nextcloud/l10n'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import NcAppContent from '@nextcloud/vue/components/NcAppContent'
+import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
+import NcAppNavigationCaption from '@nextcloud/vue/components/NcAppNavigationCaption'
+import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
+import NcAppNavigationNew from '@nextcloud/vue/components/NcAppNavigationNew'
+import NcContent from '@nextcloud/vue/components/NcContent'
+import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+import BankImport from './bank/BankImport.vue'
+import DocumentEditor from './documents/DocumentEditor.vue'
+import DocumentList from './documents/DocumentList.vue'
+import DunningList from './dunning/DunningList.vue'
+import AccountingExport from './expenses/AccountingExport.vue'
+import CashBasisReport from './expenses/CashBasisReport.vue'
+import ExpenseEditor from './expenses/ExpenseEditor.vue'
+import ExpenseList from './expenses/ExpenseList.vue'
+import VatReturnReport from './expenses/VatReturnReport.vue'
+import RecurringList from './recurring/RecurringList.vue'
+import DirectDebits from './sepa/DirectDebits.vue'
+import CompanySettings from './views/CompanySettings.vue'
+import MasterDataView from './views/MasterDataView.vue'
+import OverviewView from './views/OverviewView.vue'
+import { api } from './api.js'
+import { articleFields, customerFields } from './fields.js'
+import { formatDecimal } from './format.js'
+import { canLeave, currentCompany, loadCompanies, returnTo, selectCompany, state } from './store.js'
+
+const navigation = [
+	{ caption: '', items: [{ view: 'overview', name: t('faktura', 'Overview'), icon: mdiViewDashboardOutline }] },
+	{
+		caption: t('faktura', 'Sales'),
+		items: [
+			{ view: 'invoices', name: t('faktura', 'Invoices'), icon: mdiFileDocumentOutline },
+			{ view: 'quotes', name: t('faktura', 'Quotes'), icon: mdiFileDocumentEditOutline },
+			{ view: 'recurring', name: t('faktura', 'Recurring'), icon: mdiAutorenew },
+			{ view: 'dunning', name: t('faktura', 'Overdue'), icon: mdiAlertCircleOutline },
+		],
+	},
+	{
+		caption: t('faktura', 'Payments'),
+		items: [
+			{ view: 'bank', name: t('faktura', 'Bank'), icon: mdiBankOutline },
+			{ view: 'sepa', name: t('faktura', 'Direct debits'), icon: mdiBankTransferIn },
+		],
+	},
+	{
+		caption: t('faktura', 'Bookkeeping'),
+		items: [
+			{ view: 'expenses', name: t('faktura', 'Expenses'), icon: mdiReceiptTextOutline },
+			{ view: 'cash-basis', name: t('faktura', 'Cash-basis summary'), icon: mdiChartBoxOutline },
+			{ view: 'vat-return', name: t('faktura', 'VAT return'), icon: mdiPercentBoxOutline },
+			{ view: 'accounting', name: t('faktura', 'Accounting export'), icon: mdiExport },
+		],
+	},
+	{
+		caption: t('faktura', 'Master data'),
+		items: [
+			{ view: 'customers', name: t('faktura', 'Customers'), icon: mdiAccountMultipleOutline },
+			{ view: 'articles', name: t('faktura', 'Articles'), icon: mdiPackageVariantClosed },
+		],
+	},
+]
+
+/** Badges in the navigation: things waiting for the user */
+const counters = reactive({ dunning: 0, bank: 0 })
+
+/**
+ * Refreshes the navigation badges; failures only hide them
+ */
+async function loadCounters() {
+	const id = state.companyId
+	if (!id) {
+		return
+	}
+	const [overdue, open] = await Promise.allSettled([api.dunning.overdue(id), api.bank.entries(id, 'open')])
+	counters.dunning = overdue.status === 'fulfilled' ? overdue.value.length : 0
+	counters.bank = open.status === 'fulfilled' ? open.value.length : 0
+}
+
+const view = ref('overview')
+const subView = ref('')
+const canEdit = computed(() => currentCompany.value?.role !== 'viewer')
+const documentId = ref(null)
+const loadError = ref('')
+
+/**
+ *
+ */
+function fromHash() {
+	const [name, id] = window.location.hash.replace(/^#\/?/, '').split('/')
+	view.value = name || 'overview'
+	// Settings have sections (#/settings/design), all other views document ids
+	subView.value = name === 'settings' ? (id ?? 'company') : ''
+	documentId.value = name !== 'settings' && id ? (id === 'new' ? 'new' : Number(id)) : null
+}
+
+/**
+ * Navigates within the app, after the current view had the chance to save
+ *
+ * @param {string} name view name
+ * @param {number|string|null} id document id
+ */
+async function go(name, id = null) {
+	if (!(await canLeave())) {
+		return
+	}
+	window.location.hash = '/' + name + (id ? '/' + id : '')
+	view.value = name
+	subView.value = name === 'settings' ? (id ?? 'company') : ''
+	documentId.value = name === 'settings' ? null : id
+	loadCounters()
+}
+
+/**
+ * Creates an invoice draft and opens it (main action of the navigation)
+ */
+async function newInvoice() {
+	if (!(await canLeave())) {
+		return
+	}
+	try {
+		const doc = await api.documents.create(state.companyId, { type: 'invoice', lines: [] })
+		go('invoices', doc.id)
+	} catch (e) {
+		showError(e.message)
+	}
+}
+
+/**
+ * Company saved: return to where the user came from, e.g. the invoice that needed the address
+ */
+function afterSettingsSaved() {
+	if (returnTo.hash) {
+		const [name, id] = returnTo.hash.split('/')
+		returnTo.hash = null
+		go(name, id ? Number(id) : null)
+	}
+}
+
+watch(() => state.companyId, loadCounters)
+
+onMounted(async () => {
+	fromHash()
+	window.addEventListener('hashchange', fromHash)
+	try {
+		await loadCompanies()
+	} catch (error) {
+		loadError.value = error.message
+	}
+})
+onUnmounted(() => window.removeEventListener('hashchange', fromHash))
+
+const customerService = computed(() => {
+	const id = state.companyId
+	return {
+		list: (q, archived) => api.customers.list(id, q, archived),
+		create: (data) => api.customers.create(id, data),
+		update: (rowId, data) => api.customers.update(id, rowId, data),
+		remove: (rowId) => api.customers.remove(id, rowId),
+	}
+})
+
+const articleService = computed(() => {
+	const id = state.companyId
+	return {
+		list: (q, archived) => api.articles.list(id, q, archived),
+		create: (data) => api.articles.create(id, data),
+		update: (rowId, data) => api.articles.update(id, rowId, data),
+		remove: (rowId) => api.articles.remove(id, rowId),
+	}
+})
+
+const customerColumns = [
+	{ key: 'customerNumber', label: t('faktura', 'No.') },
+	{ key: 'name', label: t('faktura', 'Name') },
+	{ key: 'city', label: t('faktura', 'City'), format: (r) => [r.postalCode, r.city].filter(Boolean).join(' ') },
+	{ key: 'countryCode', label: t('faktura', 'Country') },
+	{ key: 'email', label: t('faktura', 'E-mail') },
+	{ key: 'vatId', label: t('faktura', 'VAT ID'), format: (r) => [r.vatId, viesLabel(r)].filter(Boolean).join(' · ') },
+]
+
+/**
+ * Short state of the last VIES check
+ *
+ * @param {object} row customer
+ */
+function viesLabel(row) {
+	const vies = row.viesResult ? JSON.parse(row.viesResult) : null
+	if (!vies || vies.vatId !== row.vatId) {
+		return ''
+	}
+	const date = new Date(vies.checkedAt * 1000).toLocaleDateString()
+	if (vies.source === 'evatr') {
+		return vies.valid ? t('faktura', 'valid (BZSt {date})', { date }) : t('faktura', 'INVALID (BZSt {date})', { date })
+	}
+	return vies.valid ? t('faktura', 'valid (VIES {date})', { date }) : t('faktura', 'INVALID (VIES {date})', { date })
+}
+
+/**
+ * Result of the qualified confirmation (A = matches, B = differs, D = not provided)
+ *
+ * @param {object} q codes per field
+ */
+function qualifiedText(q) {
+	if (!q) {
+		return ''
+	}
+	const labels = { name: t('faktura', 'name'), street: t('faktura', 'street'), postalCode: t('faktura', 'postal code'), city: t('faktura', 'city') }
+	const differs = Object.keys(labels).filter((k) => q[k] === 'B').map((k) => labels[k])
+	const matches = Object.keys(labels).filter((k) => q[k] === 'A').map((k) => labels[k])
+	if (differs.length) {
+		return t('faktura', 'Differs from the registered data: {fields}.', { fields: differs.join(', ') })
+	}
+	return matches.length ? t('faktura', 'Matches the registered data: {fields}.', { fields: matches.join(', ') }) : ''
+}
+
+const customerActions = [{
+	label: t('faktura', 'Check VAT ID (VIES / BZSt)'),
+	visible: (row) => !!row.vatId && !row.vatId.toUpperCase().startsWith('CH'),
+	run: async (row) => {
+		try {
+			const checked = await api.customers.vies(state.companyId, row.id)
+			const vies = JSON.parse(checked.viesResult)
+			if (vies.source === 'evatr') {
+				const text = qualifiedText(vies.qualified)
+				if (vies.valid) {
+					showSuccess(t('faktura', 'VAT ID {vatId} is valid (BZSt confirmation).', { vatId: vies.vatId }) + (text ? ' ' + text : ''))
+				} else {
+					showError(t('faktura', 'VAT ID {vatId} is not valid according to the BZSt.', { vatId: vies.vatId }))
+				}
+			} else if (vies.valid) {
+				showSuccess(t('faktura', 'VAT ID {vatId} is valid: {name}', { vatId: vies.vatId, name: vies.name ?? '–' })
+					+ (vies.requesterRejected ? ' ' + t('faktura', 'Your own VAT ID was not accepted by VIES, so there is no consultation number.') : ''))
+			} else {
+				showError(t('faktura', 'VAT ID {vatId} is not valid according to VIES.', { vatId: vies.vatId }))
+			}
+		} catch (e) {
+			showError(e.message)
+		}
+	},
+}]
+
+const articleColumns = computed(() => [
+	{ key: 'articleNumber', label: t('faktura', 'No.') },
+	{ key: 'name', label: t('faktura', 'Name') },
+	{ key: 'unitCode', label: t('faktura', 'Unit'), format: (r) => state.options.units[r.unitCode] ?? r.unitCode },
+	{ key: 'unitPrice', label: t('faktura', 'Net price'), numeric: true, format: (r) => formatDecimal(r.unitPrice) + ' ' + (currentCompany.value?.currency ?? '') },
+	{ key: 'vatRateKey', label: t('faktura', 'VAT'), format: (r) => state.options.vatRates.find((v) => v.key === r.vatRateKey)?.label ?? r.vatRateKey },
+])
+</script>
+
+<style scoped>
+.faktura-loading {
+	margin-top: 30vh;
+}
+
+.faktura-readonly {
+	margin: 12px 24px 0 56px;
+}
+
+.faktura-nav-footer {
+	padding: 8px;
+}
+</style>

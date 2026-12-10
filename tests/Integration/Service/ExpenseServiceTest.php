@@ -1,0 +1,219 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Integration\Service;
+
+use OCA\Faktura\Db\AuditLogEntryMapper;
+use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\DocumentExportService;
+use OCA\Faktura\Service\ExpenseImportService;
+use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\ReceiptScanService;
+use OCA\Faktura\Vendor\Dompdf\Dompdf;
+use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+
+final class ExpenseServiceTest extends TestCase {
+	private const TABLES = ['faktura_expense_lines', 'faktura_expenses', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
+	private const USER = 'faktura-expense-test';
+
+	private ExpenseService $expenses;
+	private int $companyId;
+
+	protected function setUp(): void {
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists(self::USER)) {
+			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
+		}
+		$this->expenses = Server::get(ExpenseService::class);
+		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
+			'name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678', 'iban' => 'AT611904300234573201',
+			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
+		])->getId();
+	}
+
+	protected function tearDown(): void {
+		$db = Server::get(IDBConnection::class);
+		foreach (self::TABLES as $table) {
+			$qb = $db->getQueryBuilder();
+			$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		}
+		$qb = $db->getQueryBuilder();
+		$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		foreach (['Faktura', 'receipt-test.pdf', 'einvoice-test.xml', 'Belege-Import'] as $name) {
+			if ($folder->nodeExists($name)) {
+				$folder->get($name)->delete();
+			}
+		}
+	}
+
+	/** @return array<string, mixed> */
+	private function input(array $override = []): array {
+		return $override + [
+			'supplierName' => 'Büro & Co GmbH', 'receiptNumber' => 'R-77', 'receiptDate' => '2026-03-02', 'paidOn' => '2026-03-05',
+			'paymentMethod' => 'card', 'amountsAreGross' => true,
+			'lines' => [
+				['category' => 'office', 'description' => 'Papier', 'amount' => '120.00', 'vatRate' => '20'],
+				['category' => 'telecom', 'description' => 'Handy', 'amount' => '60.00', 'vatRate' => '20', 'privatePercent' => '50'],
+			],
+		];
+	}
+
+	public function testDraftTotalsAndUpdate(): void {
+		$expense = $this->expenses->create(self::USER, $this->companyId, $this->input());
+		$this->assertSame('draft', $expense->getStatus());
+		$this->assertSame(15000, $expense->getNetTotal());
+		$this->assertSame(3000, $expense->getTaxTotal());
+		$this->assertSame(18000, $expense->getGrossTotal());
+		// 20.00 + 50 % of 10.00
+		$this->assertSame(2500, $expense->getDeductibleTax());
+
+		$updated = $this->expenses->update(self::USER, $this->companyId, $expense->getId(), $this->input(['amountsAreGross' => false,
+			'lines' => [['category' => 'goods', 'amount' => '100', 'vatRate' => '10']]]));
+		$this->assertSame(11000, $updated->getGrossTotal());
+		$this->assertCount(1, $this->expenses->get(self::USER, $this->companyId, $expense->getId())['lines']);
+	}
+
+	public function testValidation(): void {
+		try {
+			$this->expenses->create(self::USER, $this->companyId, $this->input(['paidOn' => '2026-02-30',
+				'lines' => [['category' => 'nonsense', 'amount' => '1.234']]]));
+			$this->fail('Expected validation error');
+		} catch (ValidationException $e) {
+			$this->assertArrayHasKey('paidOn', $e->errors);
+			$this->assertArrayHasKey('lines.0.category', $e->errors);
+			$this->assertArrayHasKey('lines.0.amount', $e->errors);
+		}
+	}
+
+	public function testScanReceipt(): void {
+		$scans = Server::get(ReceiptScanService::class);
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		$folder->newFile('einvoice-test.xml', (string)file_get_contents(dirname(__DIR__, 2) . '/Fixtures/einvoice/ubl-invoice.xml'));
+		$result = $scans->scan(self::USER, $this->companyId, '/einvoice-test.xml');
+		$this->assertSame('done', $result['status']);
+		$this->assertSame('2026-4711', $result['suggestion']['invoiceNumber'] ?? null);
+		$this->assertCount(2, $result['suggestion']['lines'] ?? []);
+
+		// PDF with a text layer: heuristic suggestion
+		$dompdf = new Dompdf();
+		$dompdf->loadHtml('<p>Elektro Huber GmbH</p><p>UID ATU87654321</p><p>Rechnung Nr. 2026/0815 vom 03.11.2026</p><p>USt 20 %: 211,47</p><p>Gesamtbetrag EUR 1.268,80</p>');
+		$dompdf->render();
+		$folder->newFile('receipt-test.pdf', (string)$dompdf->output());
+		$result = $scans->scan(self::USER, $this->companyId, '/receipt-test.pdf');
+		$this->assertSame('done', $result['status']);
+		$this->assertSame('pdf_text', $result['suggestion']['format'] ?? null);
+		$this->assertSame('1268.80', $result['suggestion']['total'] ?? null);
+		$this->assertSame('20', $result['suggestion']['lines'][0]['vatRate'] ?? null);
+
+		$folder->newFile('einvoice-test.txt', 'nothing here');
+		$this->assertSame('none', $scans->scan(self::USER, $this->companyId, '/einvoice-test.txt')['status']);
+		$folder->get('einvoice-test.txt')->delete();
+
+		$this->expectException(ValidationException::class);
+		$scans->scan(self::USER, $this->companyId, '/missing.xml');
+	}
+
+	public function testImportFolderAndUpload(): void {
+		$imports = Server::get(ExpenseImportService::class);
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFolder('Belege-Import');
+		$folder->newFile('a-einvoice.xml', (string)file_get_contents(dirname(__DIR__, 2) . '/Fixtures/einvoice/ubl-invoice.xml'));
+		$folder->newFile('b-scan.png', "\x89PNG\r\n\x1a\n");
+		$folder->newFile('c-notes.txt', 'not a receipt');
+
+		$result = $imports->importPaths(self::USER, $this->companyId, ['/Belege-Import']);
+		$this->assertSame(['a-einvoice.xml', 'b-scan.png'], array_column($result['created'], 'name'));
+		$this->assertSame('ubl', $result['created'][0]['format']);
+		$this->assertSame(20613, $result['created'][0]['grossTotal']);
+		$this->assertSame('Bürobedarf Nord GmbH', $result['created'][0]['supplierName']);
+		$draft = $this->expenses->get(self::USER, $this->companyId, $result['created'][0]['id']);
+		$this->assertSame('2026-4711', $draft['expense']->getReceiptNumber());
+		$this->assertSame('a-einvoice.xml', $draft['fileName']);
+
+		// Second run: nothing new
+		$again = $imports->importPaths(self::USER, $this->companyId, ['/Belege-Import']);
+		$this->assertSame([], $again['created']);
+		$this->assertSame(['already_imported', 'already_imported'], array_column($again['skipped'], 'reason'));
+
+		// Same invoice under another name: imported, but flagged
+		$folder->newFile('d-copy.xml', (string)file_get_contents(dirname(__DIR__, 2) . '/Fixtures/einvoice/ubl-invoice.xml'));
+		$copy = $imports->importPaths(self::USER, $this->companyId, ['/Belege-Import/d-copy.xml']);
+		$this->assertSame(['duplicate'], $copy['created'][0]['warnings']);
+
+		$upload = $imports->upload(self::USER, $this->companyId, '../evil/Rechnung.xml', (string)file_get_contents(dirname(__DIR__, 2) . '/Fixtures/einvoice/ubl-invoice.xml'));
+		$this->assertSame('Rechnung.xml', $upload['created'][0]['name']);
+		$this->assertTrue(Server::get(IRootFolder::class)->getUserFolder(self::USER)->nodeExists('Faktura/Eingang/Rechnung.xml'));
+	}
+
+	public function testBookArchivesReceiptAndFreezes(): void {
+		$userFolder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		$userFolder->newFile('receipt-test.pdf', '%PDF-1.4 receipt');
+		$expense = $this->expenses->create(self::USER, $this->companyId, $this->input(['filePath' => '/receipt-test.pdf']));
+
+		$booked = $this->expenses->book(self::USER, $this->companyId, $expense->getId());
+		$this->assertSame('booked', $booked->getStatus());
+		$this->assertMatchesRegularExpression('/^AB-\d{4}-0001$/', (string)$booked->getNumber());
+		$this->assertSame(64, strlen((string)$booked->getContentHash()));
+
+		$archived = Server::get(DocumentExportService::class)->archivedFile($this->companyId, $booked->getFileId());
+		$this->assertNotNull($archived, 'receipt copied into the archive');
+		$this->assertSame('%PDF-1.4 receipt', $archived->getContent());
+		$this->assertStringContainsString('/Belege/', $archived->getPath());
+
+		$actions = array_map(fn ($e) => $e->getAction(), Server::get(AuditLogEntryMapper::class)->findByEntity($this->companyId, 'expense', $expense->getId()));
+		$this->assertContains('book', $actions);
+
+		$this->expectException(FinalizationException::class);
+		$this->expenses->update(self::USER, $this->companyId, $expense->getId(), $this->input());
+	}
+
+	public function testBookRequiresData(): void {
+		$expense = $this->expenses->create(self::USER, $this->companyId, ['supplierName' => '', 'lines' => []]);
+		try {
+			$this->expenses->book(self::USER, $this->companyId, $expense->getId());
+			$this->fail('Expected missing data');
+		} catch (FinalizationException $e) {
+			$this->assertSame(['supplierName', 'receiptDate', 'paidOn', 'lines'], $e->fields);
+		}
+	}
+
+	public function testReverse(): void {
+		$expense = $this->expenses->create(self::USER, $this->companyId, $this->input());
+		$this->expenses->book(self::USER, $this->companyId, $expense->getId());
+		$reversal = $this->expenses->reverse(self::USER, $this->companyId, $expense->getId(), '2026-04-01');
+		$this->assertSame(-18000, $reversal->getGrossTotal());
+		$this->assertSame(-2500, $reversal->getDeductibleTax());
+		$this->assertSame('2026-04-01', substr((string)$reversal->getPaidOn(), 0, 10));
+		$this->assertSame($expense->getId(), $reversal->getReversesId());
+		$this->assertCount(2, $this->expenses->get(self::USER, $this->companyId, $reversal->getId())['lines']);
+
+		$this->expectException(FinalizationException::class);
+		$this->expenses->reverse(self::USER, $this->companyId, $expense->getId());
+	}
+
+	public function testCategoriesCarryFormField(): void {
+		$categories = array_column($this->expenses->categories(self::USER, $this->companyId), 'formField', 'key');
+		$this->assertStringStartsWith('9230', $categories['office']);
+		$this->assertStringStartsWith('9160', $categories['travel']);
+	}
+
+	public function testTravelAllowanceLines(): void {
+		$result = $this->expenses->travelAllowance(self::USER, $this->companyId, '2026-12-01T07:30', '2026-12-01T16:45', 370, 'Wien – Linz – Wien', 'Kunde');
+		$this->assertSame(['185.00', '25.00'], array_column($result['lines'], 'amount'));
+		$this->assertSame('travel', $result['lines'][0]['category']);
+		$this->assertStringContainsString('370 km × 0,50', $result['lines'][0]['description']);
+
+		$this->expectException(ValidationException::class);
+		$this->expenses->travelAllowance(self::USER, $this->companyId, '2026-12-02T07:30', '2026-12-01T16:45', 0, '', '');
+	}
+}

@@ -1,0 +1,391 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Service;
+
+use DateTimeImmutable;
+use OCA\Faktura\Db\Company;
+use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\CustomerMapper;
+use OCA\Faktura\Db\Document;
+use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\Dunning;
+use OCA\Faktura\Db\DunningMapper;
+use OCA\Faktura\Dunning\DunningTexts;
+use OCA\Faktura\Dunning\Interest;
+use OCA\Faktura\EInvoice\Formatter;
+use OCA\Faktura\EInvoice\InvoicePdfRenderer;
+use OCA\Faktura\EInvoice\PdfTexts;
+use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Money\Money;
+use OCA\Faktura\Money\ScaledDecimal;
+use OCA\Faktura\Validation\Validator;
+use OCP\AppFramework\Db\TTransactional;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\IDBConnection;
+
+/**
+ * Payment reminders for overdue invoices.
+ *
+ * Levels (name, waiting days, fee, payment deadline, text) and an optional
+ * interest rate are set per company. A reminder is a letter, not an
+ * invoice: fees and interest are damages and carry no VAT (AT and DE).
+ * Every reminder is stored with a snapshot of what it says, archived as PDF
+ * in the user's files and recorded in the audit log.
+ */
+class DunningService {
+	use TTransactional;
+
+	public const MAX_LEVELS = 5;
+
+	public function __construct(
+		private DunningMapper $dunnings,
+		private DocumentMapper $documents,
+		private CompanyMapper $companies,
+		private CustomerMapper $customers,
+		private CompanyAccess $access,
+		private DesignService $design,
+		private InvoicePdfRenderer $renderer,
+		private DocumentExportService $export,
+		private DocumentMailService $mail,
+		private AuditLogService $audit,
+		private ITimeFactory $time,
+		private IDBConnection $db,
+	) {
+	}
+
+	/** @return array{levels: list<array<string, mixed>>, interestRate: ?string} */
+	public function settings(string $userId, int $companyId): array {
+		$this->access->requireMember($userId, $companyId);
+		return self::settingsOf($this->companies->find($companyId));
+	}
+
+	/** @param array<string, mixed> $input levels, interestRate */
+	public function updateSettings(string $userId, int $companyId, array $input): array {
+		$this->access->requireOwner($userId, $companyId);
+		$settings = self::validateSettings($input);
+		$this->atomic(function () use ($userId, $companyId, $settings): void {
+			$company = $this->companies->find($companyId);
+			$company->setDunningSettings(json_encode($settings, JSON_THROW_ON_ERROR));
+			$company->setUpdatedAt($this->time->getTime());
+			$this->companies->update($company);
+			$this->audit->record($companyId, $userId, 'company', $companyId, 'dunning_settings', $settings);
+		}, $this->db);
+		return $settings;
+	}
+
+	/**
+	 * Overdue invoices with the reminder that would be next.
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	public function overdue(string $userId, int $companyId): array {
+		$this->access->requireMember($userId, $companyId);
+		$today = $this->today();
+		$settings = self::settingsOf($this->companies->find($companyId));
+		$rows = [];
+		foreach ($this->documents->findOverdue($companyId, $today->format('Y-m-d')) as $document) {
+			$history = $this->dunnings->findByDocument($companyId, (int)$document->getId());
+			$last = $history === [] ? null : $history[count($history) - 1];
+			$nextLevel = min(count($settings['levels']), ($last?->getLevel() ?? 0) + 1);
+			$level = $settings['levels'][$nextLevel - 1];
+			// Level 1 is due some days after the due date, later levels some days after the previous reminder
+			$since = $last !== null ? substr($last->getIssueDate(), 0, 10) : substr((string)$document->getDueDate(), 0, 10);
+			$dueOn = (new DateTimeImmutable($since))->modify(sprintf('+%d days', $level['days']));
+			$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
+			$rows[] = [
+				'documentId' => $document->getId(),
+				'number' => $document->getNumber(),
+				'customerName' => $snapshot['name'] ?? '',
+				'customerEmail' => $snapshot['email'] ?? null,
+				'dueDate' => substr((string)$document->getDueDate(), 0, 10),
+				'daysOverdue' => Interest::days(new DateTimeImmutable(substr((string)$document->getDueDate(), 0, 10)), $today),
+				'grossTotal' => $document->getGrossTotal(),
+				'openAmount' => PaymentService::openAmount($document),
+				'currency' => $document->getCurrency(),
+				'level' => $last?->getLevel() ?? 0,
+				'lastReminder' => $last?->jsonSerialize(),
+				'nextLevel' => $nextLevel,
+				'nextLevelName' => $level['name'],
+				'nextDueOn' => $dueOn->format('Y-m-d'),
+				'reminderDue' => $dueOn <= $today && ($last === null || $last->getLevel() < count($settings['levels'])),
+				'history' => array_map(static fn (Dunning $d): array => $d->jsonSerialize(), $history),
+			];
+		}
+		return $rows;
+	}
+
+	/** @return list<Dunning> */
+	public function history(string $userId, int $companyId, int $documentId): array {
+		$this->access->requireMember($userId, $companyId);
+		return $this->dunnings->findByDocument($companyId, $documentId);
+	}
+
+	/**
+	 * Issues the next reminder for an invoice and archives its PDF.
+	 */
+	public function create(string $userId, int $companyId, int $documentId): Dunning {
+		$this->access->requireEditor($userId, $companyId);
+		$company = $this->companies->find($companyId);
+		$settings = self::settingsOf($company);
+		$today = $this->today();
+
+		$dunning = $this->atomic(function () use ($userId, $companyId, $documentId, $company, $settings, $today): Dunning {
+			/** @var Document $document */
+			$document = $this->documents->findInCompany($companyId, $documentId);
+			if ($document->getType() !== 'invoice' || $document->getStatus() !== 'final') {
+				throw new FinalizationException('dunning', 'Reminders can only be created for issued invoices.');
+			}
+			$openCents = PaymentService::openAmount($document);
+			if ($openCents <= 0) {
+				throw new FinalizationException('dunning', 'The invoice is paid.');
+			}
+			$history = $this->dunnings->findByDocument($companyId, $documentId);
+			$level = min(count($settings['levels']), count($history) === 0 ? 1 : $history[count($history) - 1]->getLevel() + 1);
+			$config = $settings['levels'][$level - 1];
+
+			$currency = $document->getCurrency();
+			$open = Money::ofMinor($openCents, $currency);
+			$fee = Money::of($config['fee'], $currency);
+			$previousFees = array_sum(array_map(static fn (Dunning $d): int => $d->getFee(), $history));
+			$rateE6 = $settings['interestRate'] !== null ? ScaledDecimal::toInt($settings['interestRate']) : 0;
+			$due = new DateTimeImmutable(substr((string)$document->getDueDate(), 0, 10));
+			$days = Interest::days($due, $today);
+			$interest = Interest::amount($open, $rateE6, $days);
+			$deadline = $today->modify(sprintf('+%d days', $config['deadlineDays']));
+
+			$snapshot = $this->letter($company, $document, $level, $config, $open, Money::ofMinor($previousFees + $fee->getMinor(), $currency), $interest, $rateE6, $days, $today, $deadline);
+
+			$dunning = new Dunning();
+			$dunning->setCompanyId($companyId);
+			$dunning->setDocumentId($documentId);
+			$dunning->setLevel($level);
+			$dunning->setIssueDate($today->format('Y-m-d'));
+			$dunning->setDeadline($deadline->format('Y-m-d'));
+			$dunning->setOpenAmount($openCents);
+			$dunning->setFee($fee->getMinor());
+			$dunning->setInterest($interest->getMinor());
+			$dunning->setInterestRateE6($rateE6);
+			$dunning->setSnapshot(json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+			$dunning->setCreatedBy($userId);
+			$dunning->setCreatedAt($this->time->getTime());
+			$dunning = $this->dunnings->insert($dunning);
+
+			$document->setDunningLevel(max($document->getDunningLevel(), $level));
+			$this->documents->update($document);
+			$this->audit->record($companyId, $userId, 'document', $documentId, 'dunning', [
+				'dunning_id' => $dunning->getId(), 'level' => $level, 'open' => $openCents,
+				'fee' => $fee->getMinor(), 'interest' => $interest->getMinor(), 'deadline' => $deadline->format('Y-m-d'),
+			]);
+			return $dunning;
+		}, $this->db);
+
+		$this->archive($userId, $companyId, $dunning);
+		return $dunning;
+	}
+
+	/** @return array{pdf: string, filename: string} */
+	public function pdf(string $userId, int $companyId, int $dunningId): array {
+		$this->access->requireMember($userId, $companyId);
+		/** @var Dunning $dunning */
+		$dunning = $this->dunnings->findInCompany($companyId, $dunningId);
+		$file = $this->export->archivedFile($companyId, $dunning->getPdfFileId());
+		if ($file !== null) {
+			return ['pdf' => $file->getContent(), 'filename' => $file->getName()];
+		}
+		return ['pdf' => $this->render($companyId, $dunning), 'filename' => $this->fileName($dunning)];
+	}
+
+	/** @return array{to: string, cc: string, subject: string, body: string, attachments: list<string>, replyTo: ?string} */
+	public function mailSuggestion(string $userId, int $companyId, int $dunningId): array {
+		$this->access->requireMember($userId, $companyId);
+		/** @var Dunning $dunning */
+		$dunning = $this->dunnings->findInCompany($companyId, $dunningId);
+		$snapshot = json_decode($dunning->getSnapshot(), true);
+		$company = $this->companies->find($companyId);
+		$d = DunningTexts::texts($snapshot['lang']);
+		return [
+			'to' => (string)($snapshot['buyer']['email'] ?? ''),
+			'cc' => '',
+			'subject' => sprintf($d['subject'], $snapshot['title'], $snapshot['invoiceNumber']) . ' – ' . $company->getName(),
+			'body' => $d['greeting'] . "\n\n" . $snapshot['letter'] . "\n\n" . $d['closing'] . "\n" . $company->getName(),
+			'attachments' => [$this->fileName($dunning), DocumentExportService::fileBase((string)$snapshot['invoiceNumber']) . '.pdf'],
+			'replyTo' => $company->getEmail(),
+		];
+	}
+
+	/** Sends the reminder with the invoice attached. */
+	public function send(string $userId, int $companyId, int $dunningId, array $input): Dunning {
+		$this->access->requireEditor($userId, $companyId);
+		[$to, $cc] = $this->mail->recipients($input['to'] ?? null, $input['cc'] ?? null);
+		$v = new Validator($input);
+		$subject = (string)$v->string('subject', true, 255);
+		$body = (string)$v->string('body', true, 20000);
+		$copy = $v->bool('copyToCompany', false);
+		$v->throwIfInvalid();
+
+		/** @var Dunning $dunning */
+		$dunning = $this->dunnings->findInCompany($companyId, $dunningId);
+		$letter = $this->pdf($userId, $companyId, $dunningId);
+		$invoice = $this->export->export($companyId, $dunning->getDocumentId(), $userId)['pdf'];
+		$attachments = [
+			['name' => $letter['filename'], 'content' => $letter['pdf'], 'mime' => 'application/pdf'],
+			['name' => $invoice->getName(), 'content' => $invoice->getContent(), 'mime' => 'application/pdf'],
+		];
+		$this->mail->deliver($this->companies->find($companyId), $to, $cc, $subject, $body, $copy, $attachments, $dunning->getDocumentId());
+
+		return $this->atomic(function () use ($userId, $companyId, $dunningId, $to, $attachments): Dunning {
+			/** @var Dunning $dunning */
+			$dunning = $this->dunnings->findInCompany($companyId, $dunningId);
+			$dunning->setSentAt($this->time->getTime());
+			$this->dunnings->update($dunning);
+			$this->audit->record($companyId, $userId, 'document', $dunning->getDocumentId(), 'dunning_send', [
+				'dunning_id' => $dunningId, 'to' => $to,
+				'attachments' => array_map(static fn (array $a): array => ['name' => $a['name'], 'sha256' => hash('sha256', $a['content'])], $attachments),
+			]);
+			return $dunning;
+		}, $this->db);
+	}
+
+	private function archive(string $userId, int $companyId, Dunning $dunning): void {
+		$pdf = $this->render($companyId, $dunning);
+		$file = $this->export->storeNew($companyId, 'Mahnungen', substr($dunning->getIssueDate(), 0, 4), $this->fileName($dunning), $pdf);
+		$this->atomic(function () use ($userId, $companyId, $dunning, $file, $pdf): void {
+			$dunning->setPdfFileId($file->getId());
+			$this->dunnings->update($dunning);
+			$this->audit->record($companyId, $userId, 'document', $dunning->getDocumentId(), 'dunning_export', [
+				'dunning_id' => $dunning->getId(), 'pdf_file_id' => $file->getId(), 'pdf_sha256' => hash('sha256', $pdf),
+			]);
+		}, $this->db);
+	}
+
+	private function render(int $companyId, Dunning $dunning): string {
+		$vm = json_decode($dunning->getSnapshot(), true);
+		return $this->renderer->renderDunning($vm, $this->design->renderOptions($companyId));
+	}
+
+	private function fileName(Dunning $dunning): string {
+		$snapshot = json_decode($dunning->getSnapshot(), true);
+		return DocumentExportService::fileBase((string)$snapshot['invoiceNumber']) . '-Mahnstufe-' . $dunning->getLevel() . '.pdf';
+	}
+
+	/**
+	 * Everything printed on the letter, pre-formatted (stored as snapshot).
+	 *
+	 * @param array{name: string, days: int, fee: string, deadlineDays: int, text: ?string} $config
+	 * @return array<string, mixed>
+	 */
+	private function letter(Company $company, Document $document, int $level, array $config, Money $open, Money $fees, Money $interest, int $rateE6, int $days, DateTimeImmutable $today, DateTimeImmutable $deadline): array {
+		$language = $document->getLanguage() === 'en' ? 'en' : 'de';
+		$f = new Formatter($language);
+		$d = DunningTexts::texts($language);
+		$seller = json_decode((string)$document->getCompanySnapshot(), true) ?: DocumentFinalizer::companySnapshot($company);
+		$buyer = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
+		$currency = $document->getCurrency();
+		$gross = Money::ofMinor($document->getGrossTotal(), $currency);
+		$paid = Money::ofMinor($document->getPaidTotal(), $currency);
+		$total = $open->plus($fees)->plus($interest);
+		$name = $config['name'];
+		if ($language === 'en') {
+			$name = self::englishName($level, $name);
+		}
+		$invoiceDate = $f->date(new DateTimeImmutable(substr((string)$document->getIssueDate(), 0, 10)));
+		$text = DunningTexts::fill($config['text'] ?? DunningTexts::letter($level, $language), [
+			'number' => (string)$document->getNumber(),
+			'date' => $invoiceDate,
+			'amount' => $f->money($gross),
+			'open' => $f->money($open),
+			'total' => $f->money($total),
+			'deadline' => $f->date($deadline),
+		]);
+		$iban = (string)($seller['iban'] ?? '');
+		return [
+			't' => PdfTexts::texts($language),
+			'd' => $d,
+			'lang' => $language,
+			'title' => $name,
+			'number' => '',
+			'seller' => $seller + ['vat_id' => null, 'tax_number' => null, 'iban' => null, 'iban_formatted' => trim(chunk_split(strtoupper(str_replace(' ', '', $iban)), 4, ' '))],
+			'buyer' => $buyer + ['street' => null, 'postal_code' => null, 'city' => null, 'vat_id' => null, 'country_code' => ''],
+			'buyerCountry' => PdfTexts::country((string)($buyer['country_code'] ?? ''), $language),
+			'issueDate' => $f->date($today),
+			'invoiceNumber' => (string)$document->getNumber(),
+			'invoiceDate' => $invoiceDate,
+			'dueDate' => $f->date(new DateTimeImmutable(substr((string)$document->getDueDate(), 0, 10))),
+			'invoiceTotal' => $f->money($gross),
+			'paid' => $paid->getMinor() > 0 ? $f->money($paid) : null,
+			'paidLabel' => $language === 'en' ? 'Paid / credited' : 'Bezahlt bzw. gutgeschrieben',
+			'open' => $f->money($open),
+			'fees' => $fees->getMinor() > 0 ? $f->money($fees) : null,
+			'interest' => $interest->getMinor() > 0 ? $f->money($interest) : null,
+			'interestLabel' => sprintf($d['interest'], $f->number(ScaledDecimal::toString($rateE6), 0, 4), $days),
+			'total' => $f->money($total),
+			'deadline' => $f->date($deadline),
+			'letter' => $text,
+			'payment' => $iban !== '' ? sprintf($d['payment'], $document->getNumber()) : null,
+		];
+	}
+
+	private static function englishName(int $level, string $name): string {
+		$german = array_column(DunningTexts::defaultLevels(), 'name');
+		$english = ['Payment reminder', 'First reminder', 'Final reminder'];
+		$index = array_search($name, $german, true);
+		return $index === false ? $name : $english[$index];
+	}
+
+	/** @return array{levels: list<array{name: string, days: int, fee: string, deadlineDays: int, text: ?string}>, interestRate: ?string} */
+	public static function settingsOf(Company $company): array {
+		$stored = json_decode((string)$company->getDunningSettings(), true);
+		if (!is_array($stored) || !is_array($stored['levels'] ?? null) || $stored['levels'] === []) {
+			return ['levels' => DunningTexts::defaultLevels(), 'interestRate' => null];
+		}
+		return ['levels' => $stored['levels'], 'interestRate' => $stored['interestRate'] ?? null];
+	}
+
+	/** @return array{levels: list<array{name: string, days: int, fee: string, deadlineDays: int, text: ?string}>, interestRate: ?string} */
+	private static function validateSettings(array $input): array {
+		$errors = [];
+		$levels = [];
+		$rawLevels = is_array($input['levels'] ?? null) ? array_values($input['levels']) : [];
+		if ($rawLevels === [] || count($rawLevels) > self::MAX_LEVELS) {
+			$errors['levels'] = sprintf('Between 1 and %d levels', self::MAX_LEVELS);
+		}
+		foreach (array_slice($rawLevels, 0, self::MAX_LEVELS) as $i => $raw) {
+			$v = new Validator(is_array($raw) ? $raw : []);
+			$name = $v->string('name', true, 64);
+			$days = $v->int('days', 0, 365);
+			$deadlineDays = $v->int('deadlineDays', 1, 90);
+			$fee = $v->decimalE6('fee');
+			if ($fee !== null && $fee % 10000 !== 0) {
+				$v->addError('fee', 'At most 2 decimal places');
+			}
+			$text = $v->string('text', false, 4000);
+			foreach ($v->errors() as $field => $message) {
+				$errors['levels.' . $i . '.' . $field] = $message;
+			}
+			$levels[] = [
+				'name' => (string)$name, 'days' => $days ?? 0, 'fee' => ScaledDecimal::toString($fee ?? 0),
+				'deadlineDays' => $deadlineDays ?? 7, 'text' => $text,
+			];
+		}
+		$v = new Validator($input);
+		$rate = $v->decimalE6('interestRate');
+		if ($rate !== null && ($rate < 0 || $rate > 30_000_000)) {
+			$v->addError('interestRate', 'Out of range');
+		}
+		$errors += $v->errors();
+		if ($errors !== []) {
+			throw new ValidationException($errors);
+		}
+		return ['levels' => $levels, 'interestRate' => $rate === null || $rate === 0 ? null : ScaledDecimal::toString($rate)];
+	}
+
+	private function today(): DateTimeImmutable {
+		return new DateTimeImmutable('@' . $this->time->getTime());
+	}
+}

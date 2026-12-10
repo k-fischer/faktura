@@ -1,0 +1,8 @@
+﻿"Girokonto";"DE89370400440532013000"
+""
+"Kontostand vom 09.12.2026:";"2.146,00 €"
+""
+"Buchungsdatum";"Wertstellung";"Status";"Zahlungspflichtige*r";"Zahlungsempfänger*in";"Verwendungszweck";"Umsatztyp";"IBAN";"Betrag (€)";"Gläubiger-ID";"Mandatsreferenz";"Kundenreferenz"
+"09.12.26";"09.12.26";"Vorgemerkt";"Muster IT GmbH";"Online-Shop GmbH";"Abo";"Ausgang";"DE02120300000000202051";"-9,99";"";"";""
+"08.12.26";"08.12.26";"Gebucht";"Müller GmbH";"Muster IT GmbH";"RE-2026-0012";"Eingang";"DE02100100100006820101";"1.200";"";"";"E2E-4711"
+"05.12.26";"05.12.26";"Gebucht";"Muster IT GmbH";"Telekom Deutschland GmbH";"Rechnung 12/2026";"Ausgang";"DE02300500000000000000";"-54,1";"DE1234567890";"M-1";""

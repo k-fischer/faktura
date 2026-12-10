@@ -1,0 +1,382 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<!--
+  Start page: what is open, what needs attention, how the year is going.
+  Built from the existing list endpoints, no extra API.
+-->
+<template>
+	<div class="overview">
+		<h2>{{ t('faktura', 'Overview') }}</h2>
+		<NcNoteCard v-if="error" type="error" :text="error" />
+		<NcLoadingIcon v-else-if="loading" :size="32" />
+		<template v-else>
+			<div class="overview__kpis">
+				<a class="kpi" href="#/invoices" @click.prevent="$emit('go', 'invoices')">
+					<span>{{ t('faktura', 'Open') }}</span>
+					<strong>{{ money(stats.open) }}</strong>
+					<small>{{ n('faktura', '%n invoice', '%n invoices', stats.openCount) }}</small>
+				</a>
+				<a
+					class="kpi"
+					:class="{ 'kpi--alert': stats.overdue > 0 }"
+					href="#/dunning"
+					@click.prevent="$emit('go', 'dunning')">
+					<span>{{ t('faktura', 'Past due') }}</span>
+					<strong>{{ money(stats.overdue) }}</strong>
+					<small>{{ n('faktura', '%n invoice', '%n invoices', overdue.length) }}</small>
+				</a>
+				<div class="kpi">
+					<span>{{ t('faktura', 'Invoiced in {month} (net)', { month: monthName }) }}</span>
+					<strong>{{ money(stats.month) }}</strong>
+					<small>{{ t('faktura', '{amount} this year', { amount: money(stats.year) }) }}</small>
+				</div>
+				<a
+					class="kpi"
+					:class="{ 'kpi--todo': bankOpen > 0 }"
+					href="#/bank"
+					@click.prevent="$emit('go', 'bank')">
+					<span>{{ t('faktura', 'Bank transactions to assign') }}</span>
+					<strong>{{ bankOpen }}</strong>
+					<small>{{ bankOpen ? t('faktura', 'Assign now') : t('faktura', 'All assigned') }}</small>
+				</a>
+			</div>
+
+			<section class="overview__chart" :aria-label="t('faktura', 'Invoiced per month (net)')">
+				<h3>{{ t('faktura', 'Invoiced per month (net)') }}</h3>
+				<div class="bars">
+					<div v-for="m in months" :key="m.key" class="bars__col">
+						<span class="bars__value">{{ m.cents ? short(m.cents) : '' }}</span>
+						<div class="bars__track">
+							<div class="bars__bar" :class="{ 'bars__bar--current': m.current }" :style="{ height: m.share + '%' }" />
+						</div>
+						<span class="bars__label">{{ m.label }}</span>
+					</div>
+				</div>
+			</section>
+
+			<div class="overview__lists">
+				<section>
+					<h3>{{ t('faktura', 'Past due') }}</h3>
+					<ul v-if="overdue.length" class="list">
+						<li v-for="o in overdue.slice(0, 5)" :key="o.documentId">
+							<a :href="'#/invoices/' + o.documentId" @click.prevent="$emit('go', 'invoices', o.documentId)">{{ o.number }}</a>
+							<span>{{ o.customerName }}</span>
+							<span class="list__amount">{{ money(o.openAmount, o.currency) }}</span>
+							<span class="list__meta list__meta--alert">{{ n('faktura', '%n day overdue', '%n days overdue', o.daysOverdue) }}</span>
+						</li>
+					</ul>
+					<p v-else class="muted">
+						{{ t('faktura', 'Nothing overdue.') }}
+					</p>
+				</section>
+				<section>
+					<h3>{{ t('faktura', 'Drafts') }}</h3>
+					<ul v-if="drafts.length" class="list">
+						<li v-for="d in drafts.slice(0, 5)" :key="d.id">
+							<a :href="'#/' + (d.type === 'quote' ? 'quotes' : 'invoices') + '/' + d.id" @click.prevent="$emit('go', d.type === 'quote' ? 'quotes' : 'invoices', d.id)">{{ typeLabel(d.type) }}</a>
+							<span>{{ d.customerName ?? '–' }}</span>
+							<span class="list__amount">{{ money(d.grossTotal, d.currency) }}</span>
+						</li>
+					</ul>
+					<p v-else class="muted">
+						{{ t('faktura', 'No drafts.') }}
+					</p>
+				</section>
+				<section>
+					<h3>{{ t('faktura', 'Quotes awaiting an answer') }}</h3>
+					<ul v-if="pendingQuotes.length" class="list">
+						<li v-for="q in pendingQuotes.slice(0, 5)" :key="q.id">
+							<a :href="'#/quotes/' + q.id" @click.prevent="$emit('go', 'quotes', q.id)">{{ q.number }}</a>
+							<span>{{ q.customerName }}</span>
+							<span class="list__amount">{{ money(q.grossTotal, q.currency) }}</span>
+							<span class="list__meta">{{ formatDate(q.issueDate) }}</span>
+						</li>
+					</ul>
+					<p v-else class="muted">
+						{{ t('faktura', 'No open quotes.') }}
+					</p>
+				</section>
+				<section>
+					<h3>{{ t('faktura', 'Recently issued') }}</h3>
+					<ul v-if="recent.length" class="list">
+						<li v-for="r in recent" :key="r.id">
+							<a :href="'#/invoices/' + r.id" @click.prevent="$emit('go', 'invoices', r.id)">{{ r.number }}</a>
+							<span>{{ r.customerName }}</span>
+							<span class="list__amount">{{ money(r.grossTotal, r.currency) }}</span>
+							<span class="list__meta">{{ listStatus(r, today).label }}</span>
+						</li>
+					</ul>
+					<p v-else class="muted">
+						{{ t('faktura', 'No invoices yet') }}
+					</p>
+				</section>
+			</div>
+		</template>
+	</div>
+</template>
+
+<script setup>
+import { getCanonicalLocale, n, t } from '@nextcloud/l10n'
+import { computed, onMounted, ref } from 'vue'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import { api } from '../api.js'
+import { formatDate, listStatus, localToday, openCents, typeLabel } from '../documents.js'
+import { formatDecimal } from '../format.js'
+import { centsToDecimal } from '../money.js'
+import { currentCompany } from '../store.js'
+
+const props = defineProps({
+	companyId: { type: Number, required: true },
+})
+
+defineEmits(['go'])
+
+const loading = ref(true)
+const error = ref('')
+const invoices = ref([])
+const quotes = ref([])
+const overdue = ref([])
+const bankOpen = ref(0)
+const today = localToday()
+
+const monthName = new Intl.DateTimeFormat(getCanonicalLocale(), { month: 'long' }).format(new Date())
+
+/**
+ * Net amount a final document adds to the turnover (credit notes subtract)
+ *
+ * @param d
+ */
+const netOf = (d) => (d.type === 'credit_note' ? -1 : 1) * (d.netTotal ?? 0)
+
+const issued = computed(() => invoices.value.filter((d) => d.status === 'final'))
+
+const stats = computed(() => {
+	const open = issued.value.filter((d) => openCents(d) > 0)
+	return {
+		open: open.reduce((s, d) => s + openCents(d), 0),
+		openCount: open.length,
+		overdue: overdue.value.reduce((s, o) => s + o.openAmount, 0),
+		month: issued.value.filter((d) => (d.issueDate ?? '').slice(0, 7) === today.slice(0, 7)).reduce((s, d) => s + netOf(d), 0),
+		year: issued.value.filter((d) => (d.issueDate ?? '').slice(0, 4) === today.slice(0, 4)).reduce((s, d) => s + netOf(d), 0),
+	}
+})
+
+/** The last six months with their net turnover, scaled to the largest */
+const months = computed(() => {
+	const [y, m] = today.split('-').map(Number)
+	const list = []
+	for (let i = 5; i >= 0; i--) {
+		const date = new Date(Date.UTC(y, m - 1 - i, 1))
+		const key = date.toISOString().slice(0, 7)
+		const cents = issued.value.filter((d) => (d.issueDate ?? '').slice(0, 7) === key).reduce((s, d) => s + netOf(d), 0)
+		list.push({
+			key,
+			cents: Math.max(0, cents),
+			current: i === 0,
+			label: new Intl.DateTimeFormat(getCanonicalLocale(), { month: 'short', timeZone: 'UTC' }).format(date),
+		})
+	}
+	const max = Math.max(1, ...list.map((x) => x.cents))
+	return list.map((x) => ({ ...x, share: Math.round((x.cents / max) * 100) }))
+})
+
+const drafts = computed(() => [...invoices.value, ...quotes.value].filter((d) => d.status === 'draft'))
+const pendingQuotes = computed(() => quotes.value.filter((q) => q.status === 'sent'))
+const recent = computed(() => issued.value
+	.filter((d) => d.type === 'invoice')
+	.sort((a, b) => (b.finalizedAt ?? 0) - (a.finalizedAt ?? 0))
+	.slice(0, 5))
+
+/**
+ * @param {number} cents amount in minor units
+ * @param {string} [currency] ISO code
+ */
+function money(cents, currency) {
+	return formatDecimal(centsToDecimal(cents)) + ' ' + (currency ?? currentCompany.value?.currency ?? 'EUR')
+}
+
+/** @param {number} cents amount for a bar label, e.g. "12k" */
+function short(cents) {
+	const euros = cents / 100
+	return euros >= 1000 ? formatDecimal(String(Math.round(euros / 100) / 10), 0) + 'k' : formatDecimal(String(Math.round(euros)), 0)
+}
+
+onMounted(async () => {
+	try {
+		const [inv, quo, due, bank] = await Promise.allSettled([
+			api.documents.list(props.companyId, 'invoice,credit_note'),
+			api.documents.list(props.companyId, 'quote'),
+			api.dunning.overdue(props.companyId),
+			api.bank.entries(props.companyId, 'open'),
+		])
+		if (inv.status === 'rejected') {
+			throw inv.reason
+		}
+		invoices.value = inv.value
+		quotes.value = quo.status === 'fulfilled' ? quo.value : []
+		overdue.value = due.status === 'fulfilled' ? due.value : []
+		bankOpen.value = bank.status === 'fulfilled' ? bank.value.length : 0
+	} catch (e) {
+		error.value = e.message
+	} finally {
+		loading.value = false
+	}
+})
+</script>
+
+<style scoped>
+.overview {
+	/* leave room for the navigation toggle button in the top left corner */
+	padding: 16px 24px 48px 56px;
+	max-width: 1200px;
+}
+
+.overview h2 {
+	margin: 0 0 16px;
+}
+
+.overview h3 {
+	font-size: 1.05em;
+	margin: 0 0 8px;
+}
+
+.overview__kpis {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	gap: 12px;
+	margin-bottom: 24px;
+}
+
+.kpi {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	background-color: var(--color-background-hover);
+	border-radius: var(--border-radius-large);
+	padding: 12px 16px;
+	color: var(--color-main-text);
+}
+
+a.kpi:hover {
+	background-color: var(--color-background-dark);
+}
+
+.kpi span,
+.kpi small {
+	color: var(--color-text-maxcontrast);
+}
+
+.kpi strong {
+	font-size: 1.6em;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.kpi--alert strong {
+	color: var(--color-error-text, var(--color-error));
+}
+
+.kpi--todo strong {
+	color: var(--color-primary-element);
+}
+
+.overview__chart {
+	margin-bottom: 24px;
+}
+
+.bars {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: 12px;
+	height: 180px;
+}
+
+.bars__col {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 4px;
+	min-width: 0;
+}
+
+.bars__track {
+	flex: 1;
+	display: flex;
+	align-items: flex-end;
+	border-bottom: 1px solid var(--color-border-dark);
+}
+
+.bars__bar {
+	width: 100%;
+	min-height: 2px;
+	border-radius: var(--border-radius) var(--border-radius) 0 0;
+	background-color: var(--color-primary-element-light);
+}
+
+.bars__bar--current {
+	background-color: var(--color-primary-element);
+}
+
+.bars__value,
+.bars__label {
+	text-align: center;
+	font-size: 0.9em;
+	color: var(--color-text-maxcontrast);
+	font-variant-numeric: tabular-nums;
+}
+
+.overview__lists {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+	gap: 24px 32px;
+}
+
+.list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.list li {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	gap: 0 12px;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.list li > span:nth-child(2) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.list a {
+	text-decoration: underline;
+	white-space: nowrap;
+}
+
+.list__amount {
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.list__meta {
+	grid-column: 2 / -1;
+	color: var(--color-text-maxcontrast);
+	font-size: 0.9em;
+}
+
+.list__meta--alert {
+	color: var(--color-error-text, var(--color-error));
+}
+
+.muted {
+	color: var(--color-text-maxcontrast);
+}
+</style>

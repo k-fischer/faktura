@@ -1,0 +1,140 @@
+# Roadmap
+
+## Phase 0 – Foundation
+- [x] App skeleton (Nextcloud 34–35, PHP 8.2+, Vue 3, Vite)
+- [x] Docker dev environment (PHP tooling, Nextcloud 34)
+- [x] Money type and EN 16931 VAT breakdown with tests
+- [x] Country module interface with AT and DE (VAT rates, small business note, retention)
+- [x] CI on GitHub Actions (PHPUnit on SQLite/MySQL/PostgreSQL, lint, Vitest, Mustang, KoSIT)
+- [x] Spike: PDF/A-3 from Twig/HTML without mPDF: dompdf + horstoeko, valid in Mustang/veraPDF (branch spike/pdfa3)
+- [ ] Spike: horstoeko/zugferd vs. horstoeko/invoicesuite (UBL support)
+- [x] Scope PHP dependencies (php-scoper) to avoid conflicts with other apps
+
+## Phase 1 – Invoices
+- [x] Migrations, entities and company-scoped mappers for the Phase 1 data model, tested on SQLite, PostgreSQL and MariaDB
+- [x] Integration tests on all three databases in CI (official Nextcloud image, `build-tools/ci-integration.sh`)
+- [x] Company master data, customers, articles (REST API + UI)
+- [x] Company members: add Nextcloud users as owner or member, leave, Nextcloud notification; one archive user per company
+- [x] Read-only role (e.g. tax advisor)
+- [x] Edit buttons are hidden for read-only users
+- [x] Team folder (Group folders app) as archive location: receipts folder path inside a team folder of the archive user (documented, not yet tested with the app)
+- [x] VIES check of VAT IDs on request (with the company's VAT ID as requester for a consultation number; result stored on the customer and in the audit log)
+- [x] DE: qualified confirmation via BZSt (eVatR REST API) for foreign EU VAT IDs; name, street, postal code and city are compared
+- [x] Gapless number ranges, assigned at finalization (tested with parallel requests)
+- [x] Finalization service: totals, snapshots, content hash, audit entry in one transaction
+- [x] Immutability guard: reject updates to finalized documents outside allowed status changes
+- [x] Mandatory field check before finalization (seller address, tax ID, buyer; XRechnung extras)
+- [x] Country-specific extra checks (AT: buyer VAT ID above EUR 10,000 gross for domestic B2B supplies)
+- [x] Quotes, invoices, correction documents (editor, preview, finalize, quote -> invoice, invoice -> credit note)
+- [x] Reverse charge / intra-EU supplies / exports (VAT categories AE, K, G) with the required notes
+- [x] Hash-chained audit log with verification
+- [x] Anchor latest audit hash outside the database (daily file in `Audit/<year>/`, `occ faktura:audit:verify`)
+- [x] Separate archive folders when one user holds the archive of several companies (new companies get `Faktura/<company name>`; existing ones keep their folder)
+- [x] PDF with mandatory fields AT/DE, ZUGFeRD (EN 16931), XRechnung 3 (CII); validated with Mustang (veraPDF + Schematron)
+- [x] REST endpoint and UI button for export/download
+- [x] Mustang validation (veraPDF, EN 16931 and XRechnung Schematron) of the generated samples in CI
+- [x] KoSIT validator in CI in addition (official XRechnung validator configuration, all XML samples accepted)
+- [x] Small business schemes AT (§ 6 Abs. 1 Z 27 UStG) and DE (§ 19 UStG): note on the invoice, turnover display, finalization blocked when an invoice would cross the limit
+- [x] Sending by e-mail (archived files, editable text, audit entry)
+- [x] Recurring invoices (template + schedule, background job, draft / finalize / send, text placeholders)
+- [x] Payments per invoice (manual entry; credit notes settle the corrected invoice), payment status
+- [x] Dunning: overdue list, configurable levels (waiting days, fee, deadline, text), optional interest, archived PDF letter, e-mail with invoice attached
+- [x] Invoice design settings: 3 layouts, accent colour, logo, footer line, live preview
+- [x] New default layout "Klar" and option "Akzent": DIN 5008 letterhead with name or logo, payment box with EPC QR code, four footer columns, embedded Lato font, page numbers, draft watermark; settings for font, tagline, QR code, fold marks
+- [x] Custom Twig templates (sandboxed) for advanced users: extend the base template, checked on save and in the preview
+
+## Phase 2 – Expenses, cash-basis accounting, travel expenses
+- [x] Expense receipts: draft, receipt file from Nextcloud Files, booking (number `AB-YYYY-NNNN`, archived copy under `Belege/<year>`, content hash, audit entry), reversal
+- [x] Categories mapped to Beilage E 1a Kennzahlen (AT) and Anlage EÜR labels (DE); private share and non-deductible input tax per line
+- [x] Yearly cash-basis summary: income from payments (split by the invoice's VAT ratio), expenses by payment date, CSV export
+- [x] Business trips: Kilometergeld / Tagesgeld (AT) and mileage / Verpflegungsmehraufwand (DE) from the country module, added as travel lines to an expense (own receipt)
+- [x] Advance VAT return figures: AT U 30 (UVA) and DE UStVA per month or quarter, accrual or cash basis (company setting)
+- [x] Incoming e-invoices: ZUGFeRD/Factur-X PDF, XRechnung CII and UBL are read when the receipt file is chosen; the editor fills empty fields and takes the lines from the VAT breakdown
+- [x] Suggestions from the PDF text layer and OCR (Nextcloud task processing, needs an OCR provider app); receipt import from a folder, upload and drag and drop, duplicate hint
+- [ ] OCR during bulk import (background job), inbox folder watched automatically
+- [ ] Asset register with depreciation schedules, manual income entries, PDF of the summary
+## Phase 3 – Payments (CSV, CAMT.053, PayPal, SEPA pain.008)
+- [x] CAMT.052/053/054 parser
+- [x] Generic CSV import with column mapping, PayPal CSV import
+- [x] Matching engine with confidence score and manual confirmation
+- [x] SEPA mandates (migration) and pain.008 generator, XSD-validated
+- [x] Persist imported transactions and payments (duplicate check via fingerprint), update document status
+- [x] UI: upload, column mapping editor, review/confirm screen
+- [x] Mapping presets for common AT/DE banks with automatic detection (George, ELBA, BAWAG, Sparkasse, VR, Deutsche Bank, Postbank, Commerzbank, DKB, ING, N26, comdirect)
+- [ ] Presets for Bank Austria and Volksbank AT: on hold until a CSV or CAMT sample file is available (so far only PDF statements are available; PDF parsing is out of scope), old Fiducia/VR layout with S/H column
+- [x] Several bank accounts per company: assigned by the IBAN in CAMT files or chosen on upload, one CSV mapping and an optional G/L account (booking export) per account
+- [x] Bank account per manual payment and per direct debit run (creditor account of the pain.008 file; default: the account with the IBAN on the invoices)
+- [x] Translate import warnings
+- [x] UI for SEPA mandates and creating a direct debit file (view "Direct debits": mandates, collection of open invoices, file history with download, cancel and "book as paid")
+- [x] Collection date checked against the TARGET2 calendar (weekends, 1 Jan, Good Friday, Easter Monday, 1 May, 25/26 Dec), at least one business day ahead
+- [x] Pre-notification on the invoice for customers with a usable mandate: PDF text, ZUGFeRD/XRechnung payment means 59 (BT-89/90/91), ebInterface SEPADirectDebit; the announced date is never undercut by a direct debit file
+- [x] Per-invoice choice between direct debit and transfer (default: direct debit when a usable mandate exists)
+- [x] Return debits (R-transactions) from the bank statement: recognised by EndToEndId (or in the text for CSV), booked as a negative payment so the invoice is open and can be collected again; undo restores it
+- [x] Mandate amendments for a new debtor IBAN (AmdmntInd with original IBAN for the same bank, SMNDA for another bank), reported once with the next collection
+- [x] Return debits: reason codes (MD06, AM04, …) shown in the bank view and the file history, the return fee becomes a draft expense
+- [x] Import preview (new / already imported / possibly imported in another format) before anything is booked
+- [x] Amendments of mandate reference or creditor ID (pain.008 OrgnlMndtId / OrgnlCdtrSchmeId)
+- [x] Revoke suggestion for final return reasons (MD01, AC04, AC06, AG01, MD07)
+- [ ] Amendment of the creditor name (OrgnlCdtrSchmeId/Nm)
+- [x] ZIP archives with several CAMT files (common in AT online banking); overlapping statements are taken once
+## Phase 4 – Exports (BMD, RZL, DATEV), ebInterface, Peppol
+- [x] Booking export for the tax advisor: DATEV Buchungsstapel (EXTF 7.0, DE) and RZL booking import (AT), per month, quarter or year, with editable SKR03/SKR04/EKR default accounts (see docs/accounting-export.md)
+- [ ] BMD booking import (AT): postponed (decision 2026-12-10), needs the BMD import specification
+- [x] Personal debtor accounts per customer (optional, numbers assigned on the first export)
+- [ ] Customer master data export (DATEV Debitoren/Kreditoren, RZL Personenkonten); needs the format specifications
+- [x] Creditor accounts for suppliers (optional, recognised by VAT ID or name, numbers assigned on the first export and editable)
+- [x] Receipt images in the DATEV export: ZIP with booking file (Beleglink) and receipt archive (document.xml 5.0) for DATEV Belegtransfer
+- [ ] DATEV receipt images: test the import with Belegtransfer / DATEV Unternehmen online (needs a DATEV client)
+- [x] ebInterface 6.1 export (AT) for finalized invoices and credit notes, validated against the official XSD (pulled forward, see docs/ebinterface.md)
+- [x] ebInterface: supplier number (Lieferantennummer) and order position numbers for e-rechnung.gv.at
+- [ ] ebInterface: test upload to e-rechnung.gv.at (CreditMemo with positive amounts), check with an official validator
+- [ ] ebInterface 7.0 (EN 16931 syntax binding) once published
+- [x] Peppol evaluation (decision 2026-12-10): no own access point; build the UBL format now, send through a third-party access point only once a customer asks for Peppol (see docs/peppol.md)
+- [x] UBL export: Peppol BIS Billing 3.0 and XRechnung UBL, Peppol ID for company and customers, KoSIT validation in CI
+- [ ] Sending through a Peppol access point provider (pluggable transport, delivery status on the document); waits for a customer that requires Peppol
+- [ ] Receiving Peppol invoices through the same provider into the expense import
+- [ ] UBL: order reference (BT-13) and order line references (BT-132) from the ebInterface fields
+
+## Release
+- [x] Release tarball with install and update test (Nextcloud 34/35), GitHub releases from version tags (0.3.0 first beta)
+- [ ] Nextcloud App Store: register the app, signing certificate (maintainer account), signed releases uploaded by the workflow
+- [ ] Nextcloud 36 once available
+
+## Open tax / legal questions
+- Incoming reverse charge / intra-community acquisitions (VAT category AE or K on a received e-invoice): the expense is taken over with 0 % and a warning. The buyer's own VAT liability and the matching input tax (AT KZ 057/066 or 070/065, DE Kz 46/47, 89/93, 61/67) are not booked yet; needs a decision how to record them.
+- AT/ebInterface: does e-rechnung.gv.at accept `CreditMemo` with positive amounts for corrections; when to use `CancelledOriginalDocument` (see docs/ebinterface.md).
+- AT: invoices without service date: may the date of supply be implied as the invoice date (§ 11 Abs. 1 Z 4 UStG)? Currently no `Delivery` element is exported.
+- AT: 0 % rate for photovoltaic systems (2024/2025) not modelled; verify whether still relevant for invoices issued now.
+- DE: retention for invoices was shortened to 8 years by BEG IV; we keep 10 years as the safe default. Confirm.
+- Small business limits: AT EUR 55,000 gross with 10 % tolerance (EUR 60,500) in the current year, DE previous year EUR 25,000 / current year EUR 100,000 (both since 2025). Sources differ on whether the AT tolerance ends the exemption at year end or only the following year. Turnover is taken from Faktura's invoices by issue date (no cash basis, no turnover from elsewhere, no founding-year rule for DE). To be reviewed.
+- Wording of the small business notes (AT/DE) is common practice, not verbatim law; to be reviewed.
+- E-invoice for small businesses without VAT ID: EN 16931 (BR-CO-26) needs a seller identifier, so the tax number is also written as BT-29. Accepted by the validators; confirm that recipients handle it.
+- Buyer VAT ID is printed whenever stored. AT requires it on invoices above EUR 10,000 gross (§ 11 Abs. 1 Z 2 UStG); checked before finalization when Austrian VAT is charged to a business customer. Not checked: invoices in other currencies; whether "business" customers without UID (e.g. associations) are exempt.
+- Reverse charge, intra-Community supply and export notes (AT/DE) are short standard wordings, not verbatim law; to be reviewed. The same "reverse_charge" rate covers EU services (B2B) and domestic reverse charge (e.g. construction); a separate note per case may be needed.
+- Not yet checked: that the customer is in another EU country for K/AE, that the customer is outside the EU for G, the recapitulative statement (ZM). A VIES check exists but is not required before finalizing K/AE invoices; whether it should be (or warn when older than a period) is open. Proof of export / transport documents are the user's responsibility.
+- Dunning fees ("Mahnspesen") and interest are not subject to VAT (damages, not consideration). Whether they may be charged and how much depends on the contract and the law: AT § 1333 ABGB (costs must be reasonable; B2B flat EUR 40 under § 458 UGB), interest § 1000 ABGB (4 %) / § 456 UGB (B2B, 9.2 points above base rate); DE § 288 BGB (5 / 9 points above base rate, B2B flat EUR 40). Fees default to 0 and no interest; the user enters the rate. To be reviewed; base rates change every six months.
+- Interest is calculated on the open amount from the due date to the reminder date (simple interest, 365 days). Whether interest should start later (e.g. 30 days after receipt, § 286 Abs. 3 BGB for consumers) is left to the user.
+- Cash-basis summary (Phase 2): AT uses the net method, DE the gross method of the Anlage EÜR (VAT received as income, input tax as expense); VAT payments to / refunds from the tax office are not recorded yet, so the DE profit is incomplete. Income is booked when the payment is recorded; payments are split into net and VAT in the ratio of the invoice. Credit-note refunds reduce income.
+- Travel allowances (Phase 2): AT Tagesgeld EUR 30 per 24 h (EUR 26.40 before 2025), above 3 h 1/12 per started hour, Kilometergeld EUR 0.50 (0.42 before 2025); DE EUR 14 (> 8 h, arrival/departure day) / EUR 28 (full day), EUR 0.30/km. Not modelled: AT minimum distance/duration rules for self-employed, Nächtigungsgeld, foreign rates, DE meal deductions and three-month limit. Rates to be reviewed every year.
+- VAT return (Phase 2): output VAT by issue date (accrual; AT strictly by the month of supply / invoice, § 19 Abs. 2 UStG) or by payment (cash basis), input tax by receipt date for both (AT: Ist-Besteuerer above EUR 2 m turnover only deduct when paid, not modelled). Field mapping: AT 022/029/006/124, 017 (K), 011 (G), 021 only for domestic reverse charge, EU services not in the U 30; DE 81/86, 41 (K), 43 (G), 60 (domestic § 13b), 21 (EU services). Not covered: acquisitions (igE), § 13b as recipient, Eigenverbrauch, corrections of earlier periods, ZM. To be reviewed.
+- Entertainment ("Bewirtung") is booked in full; AT allows only 50 % as an expense (§ 20 Abs. 1 Z 3 EStG) and DE 70 % (§ 4 Abs. 5 Nr. 2 EStG), with input tax rules of their own. Not modelled yet, the user has to adjust the private/non-deductible share. To be reviewed.
+- Expense category mapping to E 1a Kennzahlen and Anlage EÜR lines (which change every year) to be reviewed by a tax advisor; low-value assets (GWG) are mapped to depreciation.
+- Invoices with a service period produce an empty delivery element in the XML (warning PEPPOL-EN16931-R008, not an error).
+- Peppol UBL: without a buyer reference from the customer, BT-10 is filled with the contact person, the customer number or the customer name, because Peppol requires BT-10 or an order reference (PEPPOL-EN16931-R003). Check that recipients accept this.
+- Peppol UBL: when no Peppol ID is stored, the endpoint is derived from the VAT ID (AT 9915, DE 9930, BE 9925, NL 9944, FR 9957, LU 9938). Whether the recipient is registered under that ID can only be checked in the Peppol directory; sending is not implemented yet.
+- EU ViDA (e-invoicing and digital reporting for intra-Community supplies, expected from July 2030): timeline and the Austrian implementation are not yet confirmed; track the final rules.
+- Booking export: default first creditor accounts (DATEV 70001, RZL 33001) follow common practice; check against the numbering the client's books already use. With creditor accounts, expenses are booked by receipt date and payments by payment date, while the EÜR / E/A summary in Faktura stays on cash basis; whether DATEV/RZL treat the open items as intended for cash-basis clients is untested.
+- Booking export (Phase 4): the default accounts of SKR03, SKR04 and EKR are a suggestion and have to be agreed with the tax advisor. DATEV BU-Schlüssel are only set for input tax on expense lines (default 9 for 19 %, 8 for 7 %); revenue accounts are expected to be automatic accounts. The DATEV specification shows the BU field as four digits, common usage is one digit: to be confirmed with a DATEV import. RZL VAT codes (USt-Code 1/2, special codes 14/22/13, open item clearing 99) follow the RZL import manual; private shares are written without VAT key. Both formats are untested against a real import.
+
+- SEPA: verify against the current EPC SDD rulebook: pre-notification 14 days default, D-1 for all sequence types, start of the 36-month expiry for never-used mandates (we count from signature).
+- SEPA: which return reasons suggest revoking the mandate (MD01, AC04, AC06, AG01, MD07) is our choice; MS02/MS03/SL01 may also mean the debtor blocked direct debits. A new creditor identifier is reported for all active mandates already presented; check with the bank whether a change of the legal entity needs new mandates instead.
+- SEPA mandate amendment to another bank (SMNDA): the next collection keeps the sequence type of the mandate (RCUR). Since the EPC rulebook 2016 FRST is no longer required after SMNDA; confirm with the creditor bank. Same bank is detected by BIC or the national bank code (AT/DE only).
+- SEPA: whether AT banks (STUZZA) still accept pain.008.001.02; .08 is the default, .02 can be chosen per file.
+- SEPA: invoices of a new (FRST) or one-off mandate are combined into one collection per file; check whether banks accept several FRST transactions of one mandate instead.
+- SEPA: "today" for lead times uses the Europe/Vienna calendar day for both AT and DE. The pre-notification text (amount, date, masked IBAN, mandate reference, creditor ID) follows common practice; to be checked against the bank's or EPC wording. Structured debtor address/BIC requirements for non-EEA debtors.
+- PayPal: column names of the activity export change without notice; only German and English exports are recognised.
+
+## Decisions
+- 2026-12-09: ebInterface credit notes use DocumentType `CreditMemo` with positive amounts and reference the corrected invoice via `RelatedDocument`, not `CancelledOriginalDocument` (open: separate storno flow). Missing VAT ids are written as `ATU00000000`, reduced rates as TaxCategoryCode `AA`.
+- 2026-12-09: Corrections/cancellations are credit notes exported as UNTDID 1001 type 381 with positive amounts and a BG-3 reference to the original invoice; the PDF is titled "Stornorechnung" / "Rechnungskorrektur", never "Gutschrift" (self-billing in AT/DE VAT law). Negative totals are rejected at finalization. Open: whether XRechnung recipients need type 384.
+- 2026-12-10 (Klaus): credit notes show amounts with a minus sign on the PDF (unit price, line amount, totals, VAT); the XML stays type 381 with positive amounts.

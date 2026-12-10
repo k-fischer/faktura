@@ -1,0 +1,17 @@
+/vendor/
+/node_modules/
+/js/
+/css/
+/build/
+/.php-cs-fixer.cache
+/.phpunit.cache/
+/tests/.phpunit.result.cache
+.env
+*.log
+/.playwright-mcp/
+/.claude/
+/lib/Vendor/
+/vendor-scoped/
+/vendor-bin/*/vendor/
+/spike/
+/.gitconfig

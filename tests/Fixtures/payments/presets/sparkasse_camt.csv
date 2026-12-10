@@ -1,0 +1,4 @@
+"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Glaeubiger ID";"Mandatsreferenz";"Kundenreferenz (End-to-End)";"Sammlerreferenz";"Lastschrift Ursprungsbetrag";"Auslagenersatz Ruecklastschrift";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"
+"DE89370400440532013000";"09.12.26";"09.12.26";"FOLGELASTSCHRIFT";"Abo Dezember";"DE94ZZZ00000000001";"MANDAT1";"";"";"";"";"Online-Shop GmbH";"DE02120300000000202051";"BYLADEM1001";"-9,99";"EUR";"Umsatz vorgemerkt"
+"DE89370400440532013000";"08.12.26";"09.12.26";"GUTSCHR. UEBERWEISUNG";"RE-2026-0012";"";"";"E2E-4711";"";"";"";"Müller GmbH";"DE02100100100006820101";"PBNKDEFF";"1200,00";"EUR";"Umsatz gebucht"
+"DE89370400440532013000";"07.12.26";"07.12.26";"ENTGELTABSCHLUSS";"Kontoführung";"";"";"";"";"";"";"Sparkasse";"";"";"-5,95";"EUR";"Umsatz gebucht"

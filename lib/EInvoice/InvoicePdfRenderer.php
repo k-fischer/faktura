@@ -1,0 +1,415 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\EInvoice;
+
+use OCA\Faktura\Payment\Sepa\Iban;
+use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
+use OCA\Faktura\Vendor\Dompdf\Dompdf;
+use OCA\Faktura\Vendor\Dompdf\Options;
+use OCA\Faktura\Vendor\Twig\Environment;
+use OCA\Faktura\Vendor\Twig\Error\Error as TwigError;
+use OCA\Faktura\Vendor\Twig\Extension\SandboxExtension;
+use OCA\Faktura\Vendor\Twig\Loader\ArrayLoader;
+use OCA\Faktura\Vendor\Twig\Loader\ChainLoader;
+use OCA\Faktura\Vendor\Twig\Loader\FilesystemLoader;
+use OCA\Faktura\Vendor\Twig\Sandbox\SecurityPolicy;
+use OCA\Faktura\Vendor\Twig\Sandbox\SourcePolicyInterface;
+use OCA\Faktura\Vendor\Twig\Source;
+
+/**
+ * Renders the human-readable invoice: Twig template -> HTML -> PDF (dompdf).
+ *
+ * The output is a plain PDF. PdfA3Composer turns it into PDF/A-3 and embeds
+ * the XML. All values are pre-formatted here, so templates contain layout
+ * only and never do arithmetic.
+ */
+class InvoicePdfRenderer {
+	public const LAYOUTS = ['klar', 'akzent', 'classic', 'modern', 'compact'];
+	public const FONTS = ['lato', 'dejavu'];
+	/** Layout name of a company's own template (design.customTemplate). */
+	public const CUSTOM = 'custom';
+	public const MAX_CUSTOM_TEMPLATE = 65536;
+	private const CUSTOM_NAME = 'invoice-custom.html.twig';
+
+	/** What a custom template may use; everything else is a security error. */
+	private const SANDBOX_TAGS = ['extends', 'block', 'if', 'for', 'set', 'apply', 'with'];
+	private const SANDBOX_FILTERS = ['escape', 'e', 'nl2br', 'upper', 'lower', 'title', 'capitalize', 'trim', 'default',
+		'length', 'join', 'first', 'last', 'replace', 'format', 'striptags', 'slice', 'split', 'keys', 'abs'];
+	private const SANDBOX_FUNCTIONS = ['parent', 'block', 'cycle'];
+
+	/** Fonts shipped in resources/fonts (SIL Open Font License), embedded into the PDF. */
+	private const FONT_FACES = [
+		'lato' => ['family' => 'Lato', 'files' => ['normal' => 'Lato-Regular.ttf', 'bold' => 'Lato-Bold.ttf']],
+	];
+
+	private Environment $twig;
+	private FilesystemLoader $files;
+	private string $fontDir;
+
+	/**
+	 * @param string $fontCacheDir writable directory for dompdf's font metrics
+	 */
+	public function __construct(
+		private string $fontCacheDir,
+		?string $templateDir = null,
+	) {
+		$this->files = new FilesystemLoader($templateDir ?? dirname(__DIR__, 2) . '/templates/pdf');
+		$this->fontDir = dirname(__DIR__, 2) . '/resources/fonts';
+		$this->twig = new Environment($this->files, self::twigOptions());
+	}
+
+	/** @return array<string, mixed> */
+	private static function twigOptions(): array {
+		return ['autoescape' => 'html', 'strict_variables' => true, 'cache' => false];
+	}
+
+	/**
+	 * Environment for a design: the built-in templates, plus the company's
+	 * own template as "invoice-custom.html.twig". Only that template runs in
+	 * the sandbox (no methods, properties of objects, includes or file
+	 * access; a small list of tags, filters and functions). It usually
+	 * extends "_base.html.twig" and overrides blocks.
+	 *
+	 * @param array<string, ?string> $design normalized design
+	 */
+	private function environment(array $design): Environment {
+		if ($design['layout'] !== self::CUSTOM) {
+			return $this->twig;
+		}
+		$env = new Environment(new ChainLoader([
+			new ArrayLoader([self::CUSTOM_NAME => (string)$design['customTemplate']]),
+			$this->files,
+		]), self::twigOptions());
+		$policy = new SecurityPolicy(self::SANDBOX_TAGS, self::SANDBOX_FILTERS, [], [], self::SANDBOX_FUNCTIONS);
+		$env->addExtension(new SandboxExtension($policy, false, new class implements SourcePolicyInterface {
+			public function enableSandbox(Source $source): bool {
+				return $source->getName() === 'invoice-custom.html.twig';
+			}
+		}));
+		return $env;
+	}
+
+	/**
+	 * Compiles and renders a custom template with the given sample data.
+	 *
+	 * @return ?string error message, null when the template works
+	 */
+	public function checkCustomTemplate(string $source, InvoiceData $sample): ?string {
+		if (strlen($source) > self::MAX_CUSTOM_TEMPLATE) {
+			return 'The template must not be larger than 64 KB';
+		}
+		try {
+			$this->renderHtml($sample, ['layout' => self::CUSTOM, 'customTemplate' => $source]);
+			return null;
+		} catch (TwigError $e) {
+			return $e->getMessage();
+		}
+	}
+
+	/**
+	 * @param array<string, ?string> $design layout, colours, logo (data URI) and
+	 *                                       footer text; see defaultDesign()
+	 */
+	public function renderHtml(InvoiceData $d, array $design = []): string {
+		$design = self::normalizeDesign($design);
+		$vm = $this->viewModel($d);
+		$qr = null;
+		if ($design['qrCode'] && $vm['paymentDetails'] !== null && $vm['paymentDetails']['epc'] !== null) {
+			$qr = EpcQrCode::png($vm['paymentDetails']['epc']);
+		}
+		if ($vm['paymentDetails'] !== null) {
+			$vm['paymentDetails']['qr'] = $qr;
+		}
+		return $this->environment($design)->render('invoice-' . $design['layout'] . '.html.twig', $vm + $this->designVars($design));
+	}
+
+	/**
+	 * Payment reminder in the company's layout.
+	 *
+	 * @param array<string, mixed> $vm pre-formatted values, see DunningService
+	 * @param array<string, ?string> $design
+	 */
+	public function renderDunningHtml(array $vm, array $design = []): string {
+		$design = self::normalizeDesign($design);
+		return $this->environment($design)->render('dunning.html.twig', $vm + $this->designVars($design));
+	}
+
+	/** @param array<string, mixed> $vm */
+	public function renderDunning(array $vm, array $design = []): string {
+		return $this->toPdf($this->renderDunningHtml($vm, $design), (string)$vm['title'], (string)($vm['seller']['name'] ?? ''), $this->pageLabel($vm['t']['page'] ?? 'Seite', $design));
+	}
+
+	/**
+	 * @param array<string, ?string> $design
+	 * @return array<string, ?string>
+	 */
+	private static function normalizeDesign(array $design): array {
+		$design = array_intersect_key($design, self::defaultDesign()) + self::defaultDesign();
+		$custom = $design['layout'] === self::CUSTOM && trim((string)$design['customTemplate']) !== '';
+		if (!$custom && !in_array($design['layout'], self::LAYOUTS, true)) {
+			$design['layout'] = 'classic';
+		}
+		if (!self::isColor((string)$design['accent'])) {
+			$design['accent'] = self::defaultDesign()['accent'];
+		}
+		if ($design['logo'] !== null && preg_match('#^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$#', $design['logo']) !== 1) {
+			$design['logo'] = null;
+		}
+		if (!in_array($design['logoPosition'], ['left', 'right'], true)) {
+			$design['logoPosition'] = 'right';
+		}
+		if (!in_array($design['font'], self::FONTS, true)) {
+			$design['font'] = self::defaultDesign()['font'];
+		}
+		$design['qrCode'] = (bool)$design['qrCode'];
+		$design['foldMarks'] = (bool)$design['foldMarks'];
+		$design['tagline'] = is_string($design['tagline']) && trim($design['tagline']) !== '' ? trim($design['tagline']) : null;
+		return $design;
+	}
+
+	public static function isColor(string $value): bool {
+		return preg_match('/^#[0-9a-fA-F]{6}$/', $value) === 1;
+	}
+
+	/** @param array<string, mixed> $design */
+	public function render(InvoiceData $d, array $design = []): string {
+		return $this->toPdf($this->renderHtml($d, $design), $this->title($d) . ' ' . $d->number, (string)($d->seller['name'] ?? ''),
+			$this->pageLabel(PdfTexts::texts($d->language)['page'], $design));
+	}
+
+	/** @return array{label: string, font: string} */
+	private function pageLabel(string $label, array $design): array {
+		$font = self::normalizeDesign($design)['font'];
+		return ['label' => $label, 'font' => isset(self::FONT_FACES[$font]) ? self::FONT_FACES[$font]['family'] : 'DejaVu Sans'];
+	}
+
+	/**
+	 * Variables every template gets besides the document: the design, a light
+	 * tint of the accent colour and the font CSS.
+	 *
+	 * @param array<string, mixed> $design normalized design
+	 * @return array<string, mixed>
+	 */
+	private function designVars(array $design): array {
+		$faces = '';
+		$family = '"DejaVu Sans", sans-serif';
+		if (isset(self::FONT_FACES[$design['font']])) {
+			$font = self::FONT_FACES[$design['font']];
+			foreach ($font['files'] as $weight => $file) {
+				$faces .= sprintf("@font-face { font-family: '%s'; font-weight: %s; font-style: normal; src: url('%s'); }\n",
+					$font['family'], $weight, $this->fontDir . '/' . $file);
+			}
+			$family = "'" . $font['family'] . "', \"DejaVu Sans\", sans-serif";
+		}
+		return [
+			'design' => self::publicDesign($design) + ['accentTint' => self::tint((string)$design['accent'], 0.09)],
+			'fontFaces' => $faces,
+			'fontFamily' => $family,
+		];
+	}
+
+	/** Mixes a #rrggbb colour with white; $share is the colour's part (0..1). */
+	public static function tint(string $hex, float $share): string {
+		$rgb = array_map('hexdec', str_split(ltrim($hex, '#'), 2));
+		return sprintf('#%02x%02x%02x', ...array_map(static fn (int $c): int => (int)round(255 - (255 - $c) * $share), $rgb));
+	}
+
+	/** @param array{label: string, font: string} $page */
+	private function toPdf(string $html, string $title, string $author, array $page = ['label' => 'Seite', 'font' => 'DejaVu Sans']): string {
+		if (!is_dir($this->fontCacheDir)) {
+			mkdir($this->fontCacheDir, 0770, true);
+		}
+		$options = new Options();
+		// No network and no local files: the template is self-contained
+		$options->setIsRemoteEnabled(false);
+		$options->setIsPhpEnabled(false);
+		$options->setIsJavascriptEnabled(false);
+		$options->setDefaultFont('DejaVu Sans');
+		// Embedded fonts get their metrics written next to them: keep that in
+		// the writable cache directory, not in the (read-only) app folder
+		$options->setFontDir($this->fontCacheDir);
+		$options->setFontCache($this->fontCacheDir);
+		$options->setTempDir($this->fontCacheDir);
+		$options->setChroot([$this->fontCacheDir, $this->fontDir]);
+
+		$dompdf = new Dompdf($options);
+		$dompdf->loadHtml($html, 'UTF-8');
+		$dompdf->setPaper('A4');
+		$dompdf->addInfo('Title', $title);
+		$dompdf->addInfo('Author', $author);
+		$dompdf->render();
+		// Page numbers only on documents with more than one page
+		$dompdf->getCanvas()->page_script(static function (int $number, int $count, $canvas, $metrics) use ($page): void {
+			if ($count < 2) {
+				return;
+			}
+			$font = $metrics->getFont($page['font']) ?? $metrics->getFont('DejaVu Sans');
+			$text = $page['label'] . ' ' . $number . ' / ' . $count;
+			$size = 6.5;
+			$canvas->text($canvas->get_width() - 56.7 - $metrics->getTextWidth($text, $font, $size), $canvas->get_height() - 28, $text, $font, $size, [0.4, 0.4, 0.4]);
+		});
+		return (string)$dompdf->output();
+	}
+
+	/** @return array<string, ?string> */
+	public static function defaultDesign(): array {
+		return [
+			'layout' => 'klar',
+			'accent' => '#1d4f91',
+			'text' => '#222222',
+			'muted' => '#666666',
+			'logo' => null,
+			'logoPosition' => 'right',
+			'footerText' => null,
+			'customTemplate' => null,
+			'font' => 'lato',
+			'tagline' => null,
+			'qrCode' => true,
+			'foldMarks' => true,
+		];
+	}
+
+	/**
+	 * Design values visible to templates (not the template source itself).
+	 *
+	 * @param array<string, ?string> $design
+	 * @return array<string, ?string>
+	 */
+	private static function publicDesign(array $design): array {
+		unset($design['customTemplate']);
+		return $design;
+	}
+
+	public function title(InvoiceData $d): string {
+		return $d->title ?? PdfTexts::texts($d->language)[$d->type];
+	}
+
+	/** @return array<string, mixed> */
+	public function viewModel(InvoiceData $d): array {
+		$f = new Formatter($d->language);
+		$t = PdfTexts::texts($d->language);
+		$hasDiscount = false;
+		// Credit notes are stored and exported with positive amounts (type
+		// 381); on paper they show with a minus sign so the reader sees at a
+		// glance that the amount reduces what is owed.
+		$sign = $d->type === 'credit_note' ? static fn (string $v): string => self::minus($v) : static fn (string $v): string => $v;
+
+		$lines = [];
+		foreach ($d->lines as $line) {
+			$discount = BigDecimal::of($line->discountPercent)->isPositive();
+			$hasDiscount = $hasDiscount || $discount;
+			$lines[] = [
+				'position' => $line->position,
+				'name' => $line->name,
+				'description' => $line->description,
+				'quantity' => $f->number($line->quantity),
+				'unit' => PdfTexts::unit($line->unitCode, $d->language, $line->quantity),
+				'unitPrice' => $sign($f->number($line->unitPrice, 2, 6)),
+				'discount' => $discount ? $f->percent($line->discountPercent) : '',
+				'vatRate' => $line->vatCategory === 'S' ? $f->percent($line->vatRate) : '0 %',
+				'amount' => $sign($f->money($line->netAmount)),
+			];
+		}
+
+		$taxes = [];
+		$exemptions = [];
+		foreach ($d->taxes as $tax) {
+			if ($tax['category'] === 'S') {
+				$taxes[] = [
+					'label' => sprintf($t['vat_on'], $f->percent($tax['rate']), $sign($f->money($tax['base']))),
+					'amount' => $sign($f->money($tax['tax'])),
+				];
+			} elseif (($reason = $tax['exemption'] ?? null) !== null && $reason !== '') {
+				$exemptions[] = $reason;
+			}
+		}
+		if ($d->smallBusiness && $d->smallBusinessNote !== null) {
+			$exemptions[] = $d->smallBusinessNote;
+		}
+
+		$period = $d->serviceDateFrom !== null && $d->serviceDateTo !== null && $d->serviceDateFrom != $d->serviceDateTo;
+		$serviceDate = $period
+			? ['label' => $t['service_period'], 'value' => $f->date($d->serviceDateFrom) . ' – ' . $f->date($d->serviceDateTo)]
+			: ['label' => $t['service_date'], 'value' => $f->date($d->serviceDateFrom ?? $d->issueDate)];
+
+		$payment = null;
+		$paymentDetails = null;
+		$debit = $d->type === 'invoice' && is_array($d->buyer['sepa_direct_debit'] ?? null) ? $d->buyer['sepa_direct_debit'] : null;
+		if ($debit !== null) {
+			$date = isset($debit['collection_date']) && is_string($debit['collection_date']) ? new \DateTimeImmutable($debit['collection_date']) : null;
+			$payment = sprintf(
+				$t[$date !== null ? 'direct_debit' : 'direct_debit_on_due'],
+				$f->money($d->grossTotal),
+				$date !== null ? $f->date($date) : '',
+				Iban::mask((string)($debit['debtor_iban'] ?? '')),
+				(string)($debit['mandate_reference'] ?? ''),
+				(string)($debit['creditor_id'] ?? ''),
+			);
+		} elseif ($d->type === 'invoice' && $d->dueDate !== null) {
+			$payment = sprintf($t['payment'], $f->date($d->dueDate), $d->number);
+			$iban = (string)($d->seller['iban'] ?? '');
+			if ($iban !== '' && !$d->grossTotal->isZero()) {
+				$paymentDetails = [
+					'amount' => $f->money($d->grossTotal),
+					'dueDate' => $f->date($d->dueDate),
+					'payee' => (string)($d->seller['name'] ?? ''),
+					'iban' => self::formatIban($iban),
+					'bic' => (string)($d->seller['bic'] ?? ''),
+					'reference' => $d->number,
+					'epc' => EpcQrCode::payload((string)($d->seller['name'] ?? ''), $iban, $d->seller['bic'] ?? null, $d->grossTotal, $d->number),
+				];
+			}
+		} elseif ($d->type === 'credit_note') {
+			$payment = $t['credit_payment'];
+		}
+
+		return [
+			't' => $t,
+			'lang' => $d->language,
+			'title' => $this->title($d),
+			'number' => $d->number,
+			// Previews of drafts carry the word "ENTWURF" instead of a number
+			'draft' => $d->number === $t['draft'],
+			'issueDate' => $f->date($d->issueDate),
+			'serviceDate' => $serviceDate,
+			'dueDate' => $d->type === 'invoice' ? $f->date($d->dueDate) : '',
+			'corrects' => $d->referencedNumber !== null
+				? sprintf($t['corrects'], $d->referencedNumber, $f->date($d->referencedIssueDate))
+				: '',
+			'seller' => $d->seller + ['vat_id' => null, 'tax_number' => null, 'iban' => null] + ['iban_formatted' => self::formatIban((string)($d->seller['iban'] ?? ''))],
+			'buyer' => $d->buyer + ['street' => null, 'postal_code' => null, 'city' => null, 'vat_id' => null, 'country_code' => ''],
+			'buyerCountry' => PdfTexts::country((string)($d->buyer['country_code'] ?? ''), $d->language),
+			'buyerReference' => $d->buyerReference,
+			'introText' => $d->introText,
+			'outroText' => $d->outroText,
+			'lines' => $lines,
+			'hasDiscount' => $hasDiscount,
+			'netTotal' => $sign($f->money($d->netTotal)),
+			'taxes' => $taxes,
+			'grossLabel' => $d->type === 'credit_note' ? $t['credit_total'] : $t['gross_total'],
+			'grossTotal' => $sign($f->money($d->grossTotal)),
+			'exemptions' => array_values(array_unique($exemptions)),
+			'payment' => $payment,
+			'paymentDetails' => $paymentDetails,
+		];
+	}
+
+	/** Prefixes a formatted non-zero amount with a minus sign (U+2212). */
+	private static function minus(string $formatted): string {
+		if (preg_match('/[1-9]/', $formatted) !== 1 || str_starts_with($formatted, '-')) {
+			return $formatted;
+		}
+		// English puts the currency symbol first: "€ 10.00" -> "−€ 10.00"
+		return "\u{2212}" . $formatted;
+	}
+
+	private static function formatIban(string $iban): string {
+		$iban = strtoupper(str_replace(' ', '', $iban));
+		return trim(chunk_split($iban, 4, ' '));
+	}
+}

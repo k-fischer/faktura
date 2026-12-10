@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Controller;
+
+use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\PaymentService;
+use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\FrontpageRoute;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\OpenAPI;
+use OCP\AppFramework\Http\Response;
+use OCP\IRequest;
+use OCP\IUserSession;
+
+/** Payments of a document; responses include the updated payment status. */
+#[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
+class PaymentController extends Controller {
+	use ApiErrors;
+	use CurrentUser;
+
+	public function __construct(
+		IRequest $request,
+		private PaymentService $payments,
+		private DocumentService $documents,
+		private IUserSession $session,
+	) {
+		parent::__construct(Application::APP_ID, $request);
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/documents/{id}/payments')]
+	public function index(int $companyId, int $id): Response {
+		return $this->handle(fn () => $this->state($companyId, $id));
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/payments')]
+	public function create(int $companyId, int $id): Response {
+		return $this->handle(function () use ($companyId, $id): array {
+			$this->payments->add($this->userId(), $companyId, $id, $this->request->getParams());
+			return $this->state($companyId, $id);
+		}, Http::STATUS_CREATED);
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/companies/{companyId}/documents/{id}/payments/{paymentId}')]
+	public function destroy(int $companyId, int $id, int $paymentId): Response {
+		return $this->handle(function () use ($companyId, $id, $paymentId): array {
+			$this->payments->delete($this->userId(), $companyId, $paymentId);
+			return $this->state($companyId, $id);
+		});
+	}
+
+	/** @return array{payments: list<mixed>, paidTotal: int, paymentStatus: string, openAmount: int} */
+	private function state(int $companyId, int $id): array {
+		$document = $this->documents->get($this->userId(), $companyId, $id)['document'];
+		return [
+			'payments' => $this->payments->list($this->userId(), $companyId, $id),
+			'paidTotal' => $document->getPaidTotal(),
+			'paymentStatus' => $document->getPaymentStatus(),
+			'openAmount' => PaymentService::openAmount($document),
+		];
+	}
+}

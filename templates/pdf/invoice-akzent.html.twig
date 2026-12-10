@@ -1,0 +1,136 @@
+{# Akzent: coloured header band, key dates as tiles, filled table header, total in a
+   solid accent box. Values arrive pre-formatted from InvoicePdfRenderer::viewModel(). #}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} {{ number|default('') }}</title>
+<style>
+	{{ fontFaces|raw }}
+	@page { margin: 0 18mm 32mm 22mm; }
+	body { font-family: {{ fontFamily|raw }}; font-size: 9pt; color: {{ design.text }}; line-height: 1.4; }
+	table { border-collapse: collapse; }
+	.marks div { position: fixed; left: -22mm; width: 4mm; border-top: 0.4pt solid #b0b0b0; }
+	.watermark { position: fixed; top: 120mm; left: 5mm; font-size: 90pt; font-weight: bold; color: #eeeeee; transform: rotate(-35deg); }
+
+	.band { position: absolute; top: 0; left: -22mm; right: -18mm; height: 30mm; background: {{ design.accent }}; }
+	.band table { width: 100%; margin-top: 9mm; }
+	.band td { vertical-align: top; color: #ffffff; }
+	.band .brand { padding-left: 22mm; }
+	.band .name { font-size: 16pt; font-weight: bold; line-height: 1.1; }
+	.band .tagline { font-size: 8pt; margin-top: 1mm; }
+	.band .logo { position: absolute; top: 5mm; background: #ffffff; padding: 2mm 3mm; }
+	.band .logo img { max-height: 16mm; max-width: 60mm; }
+	.band .contact { padding-right: 18mm; text-align: right; font-size: 7.5pt; line-height: 1.55; }
+
+	.head { width: 100%; margin-top: 42mm; }
+	.head td { vertical-align: top; }
+	.address { width: 85mm; height: 36mm; padding-top: 3mm; }
+	.sender-line { font-size: 6.5pt; color: {{ design.muted }}; margin-bottom: 3mm; }
+	.recipient { font-size: 10pt; line-height: 1.3; }
+	.buyer-vat { font-size: 7.5pt; color: {{ design.muted }}; margin-top: 2mm; }
+	.doctype { text-align: right; }
+	.doctype .label { font-size: 24pt; font-weight: bold; color: {{ design.accent }}; line-height: 1; }
+	.doctype .no { font-size: 11pt; margin-top: 1.5mm; }
+	.doctype .corrects { font-size: 8pt; color: {{ design.muted }}; margin-top: 1mm; }
+
+	.meta { margin-left: auto; }
+	.meta td { padding: 0.8mm 0 0.8mm 4mm; font-size: 8.5pt; text-align: right; }
+	.meta td.l { color: {{ design.muted }}; }
+	h1 { font-size: 16pt; color: {{ design.accent }}; margin: 2mm 0 3mm; }
+	table.facts { width: 100%; margin-top: 2mm; }
+	table.facts td { background: {{ design.accentTint }}; padding: 2.5mm 3mm; vertical-align: top; border-left: 1.2mm solid #ffffff; }
+	table.facts td.first { border-left: none; }
+	table.facts .k { font-size: 6.5pt; text-transform: uppercase; letter-spacing: 0.5pt; color: {{ design.muted }}; }
+	table.facts .v { font-size: 9.5pt; font-weight: bold; margin-top: 0.5mm; }
+
+	.intro { margin: 5mm 0 0; }
+	table.lines { width: 100%; margin-top: 5mm; }
+	table.lines th { text-align: left; font-size: 7.5pt; font-weight: bold; background: {{ design.accent }}; color: #ffffff; padding: 2mm; }
+	table.lines td { padding: 1.8mm 2mm; border-bottom: 0.3pt solid #e2e2e2; vertical-align: top; }
+	table.lines tr.even td { background: #f7f7f7; }
+	table.lines .name { font-weight: bold; }
+	table.lines .desc { color: {{ design.muted }}; font-size: 8pt; margin-top: 0.5mm; }
+	.r, table.lines th.r { text-align: right; }
+	.nowrap { white-space: nowrap; }
+
+	table.totals { width: 85mm; margin-left: auto; margin-top: 3mm; }
+	table.totals td { padding: 1.2mm 2mm; }
+	table.totals tr.grand td { background: {{ design.accent }}; color: #ffffff; font-weight: bold; font-size: 12pt; padding: 3mm 2mm; }
+
+	.notes { margin-top: 4mm; }
+	.notes p { margin: 0 0 1.5mm; }
+	.pay { margin-top: 4mm; width: 100%; page-break-inside: avoid; }
+	.pay td.text { border-left: 1.2mm solid {{ design.accent }}; padding: 1mm 0 1mm 4mm; vertical-align: middle; }
+	.pay h2 { font-size: 10pt; margin: 0 0 1.5mm; color: {{ design.accent }}; }
+	.pay table.cols td { padding: 0 6mm 0 0; vertical-align: top; }
+	.pay table.kv td { padding: 0.3mm 3mm 0.3mm 0; line-height: 1.3; }
+	.pay table.kv td.l { color: {{ design.muted }}; }
+	.pay table.kv td.v { font-weight: bold; white-space: nowrap; }
+	.pay td.qr { width: 28mm; text-align: center; font-size: 6.5pt; color: {{ design.muted }}; vertical-align: middle; }
+	.pay .qr img { width: 21mm; height: 21mm; }
+
+	footer { position: fixed; bottom: -27mm; left: -22mm; right: -18mm; height: 27mm; background: #f4f4f4; font-size: 7pt; color: {{ design.muted }}; line-height: 1.45; }
+	footer table.footer-cols { width: 100%; margin-top: 4mm; }
+	footer td { vertical-align: top; padding-right: 3mm; width: 25%; }
+	footer td.first { padding-left: 22mm; }
+	footer b { color: {{ design.text }}; }
+	.footer-text { margin: 1mm 18mm 0 22mm; }
+</style>
+</head>
+<body>
+{% if design.foldMarks %}<div class="marks"><div style="top: 105mm;"></div><div style="top: 148.5mm; width: 6mm;"></div><div style="top: 210mm;"></div></div>{% endif %}
+{% if draft|default(false) %}<div class="watermark">{{ t.draft }}</div>{% endif %}
+
+<footer>{% include '_letter-footer.html.twig' %}</footer>
+
+<div class="band">
+	{% if design.logo %}<div class="logo" style="{{ design.logoPosition == 'right' ? 'right: 18mm;' : 'left: 22mm;' }}"><img src="{{ design.logo }}" alt=""></div>{% endif %}
+	<table><tr>
+		{% if design.logo and design.logoPosition == 'right' %}
+		<td class="brand">
+			{{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}<br>
+			<span style="font-size: 7.5pt;">{% if seller.email|default(null) %}{{ seller.email }}{% endif %}{% if seller.website|default(null) %} · {{ seller.website }}{% endif %}</span>
+		</td>
+		{% elseif design.logo %}
+		<td></td>
+		<td class="contact">
+			{{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}<br>
+			{% if seller.phone|default(null) %}{{ seller.phone }}<br>{% endif %}
+			{% if seller.email|default(null) %}{{ seller.email }}{% endif %}{% if seller.website|default(null) %} · {{ seller.website }}{% endif %}
+		</td>
+		{% else %}
+		<td class="brand"><div class="name">{{ seller.name }}</div>{% if design.tagline %}<div class="tagline">{{ design.tagline }}</div>{% endif %}</td>
+		<td class="contact">
+			{{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}<br>
+			{% if seller.phone|default(null) %}{{ seller.phone }}<br>{% endif %}
+			{% if seller.email|default(null) %}{{ seller.email }}{% endif %}{% if seller.website|default(null) %} · {{ seller.website }}{% endif %}
+		</td>
+		{% endif %}
+	</tr></table>
+</div>
+
+<table class="head"><tr>
+	<td class="address">{% include '_letter-address.html.twig' %}</td>
+	<td class="doctype">
+		{% block meta %}
+		<div class="label">{{ title }}</div>
+		{% if not draft %}<div class="no">{{ number }}</div>{% endif %}
+		{% if corrects %}<div class="corrects">{{ corrects }}</div>{% endif %}
+		{% endblock %}
+	</td>
+</tr></table>
+
+{% block content %}
+<table class="facts"><tr>
+	<td class="first"><div class="k">{{ t.issue_date }}</div><div class="v">{{ issueDate }}</div></td>
+	<td><div class="k">{{ serviceDate.label }}</div><div class="v">{{ serviceDate.value }}</div></td>
+	{% if dueDate %}<td><div class="k">{{ t.due_date }}</div><div class="v">{{ dueDate }}</div></td>{% endif %}
+	{% if buyer.customer_number|default(null) %}<td><div class="k">{{ t.customer_number }}</div><div class="v">{{ buyer.customer_number }}</div></td>{% endif %}
+	{% if buyerReference %}<td><div class="k">{{ t.buyer_reference }}</div><div class="v">{{ buyerReference }}</div></td>{% endif %}
+</tr></table>
+
+{% include '_letter-items.html.twig' %}
+{% endblock %}
+</body>
+</html>

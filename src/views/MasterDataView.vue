@@ -1,0 +1,291 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<!-- List + search + edit dialog, shared by customers and articles. -->
+<template>
+	<div class="master-data">
+		<div class="master-data__header">
+			<h2>{{ title }}</h2>
+			<NcTextField
+				v-model="query"
+				class="master-data__search"
+				type="search"
+				:label="t('faktura', 'Search')"
+				trailingButtonIcon="close"
+				:showTrailingButton="query !== ''"
+				@trailingButtonClick="query = ''" />
+			<NcCheckboxRadioSwitch v-model="showArchived" type="switch">
+				{{ t('faktura', 'Show archived') }}
+			</NcCheckboxRadioSwitch>
+			<NcButton v-if="!isViewer" variant="primary" @click="edit(null)">
+				{{ newLabel }}
+			</NcButton>
+		</div>
+
+		<NcNoteCard v-if="loadError" type="error" :text="loadError" />
+		<NcLoadingIcon v-else-if="loading && rows.length === 0" :size="32" />
+		<NcEmptyContent v-else-if="rows.length === 0" :name="query ? t('faktura', 'Nothing found') : emptyText" />
+		<table v-else class="master-data__table">
+			<thead>
+				<tr>
+					<th v-for="col in columns" :key="col.key" :class="{ num: col.numeric }">
+						{{ col.label }}
+					</th>
+					<th class="actions" />
+				</tr>
+			</thead>
+			<tbody>
+				<tr
+					v-for="row in rows"
+					:key="row.id"
+					:class="{ archived: row.archived }"
+					@click="edit(row)">
+					<td v-for="col in columns" :key="col.key" :class="{ num: col.numeric }">
+						{{ col.format ? col.format(row) : row[col.key] }}
+					</td>
+					<td class="actions" @click.stop>
+						<NcActions v-if="!isViewer">
+							<NcActionButton @click="edit(row)">
+								{{ t('faktura', 'Edit') }}
+							</NcActionButton>
+							<NcActionButton
+								v-for="action in rowActions.filter((a) => !a.visible || a.visible(row))"
+								:key="action.label"
+								@click="runAction(action, row)">
+								{{ action.label }}
+							</NcActionButton>
+							<NcActionButton @click="remove(row)">
+								{{ t('faktura', 'Delete') }}
+							</NcActionButton>
+						</NcActions>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+
+		<NcDialog
+			v-if="editing"
+			:name="editing.id ? editTitle : newLabel"
+			size="large"
+			isForm
+			:buttons="dialogButtons"
+			@submit="save"
+			@update:open="(open) => { if (!open) editing = null }">
+			<NcNoteCard v-if="saveError" type="error" :text="saveError" />
+			<EntityForm v-model="editing" :fields="fields" :errors="errors" />
+			<NcCheckboxRadioSwitch
+				v-if="editing.id"
+				v-model="editing.archived"
+				type="switch"
+				class="master-data__archived">
+				{{ t('faktura', 'Archived') }}
+			</NcCheckboxRadioSwitch>
+		</NcDialog>
+	</div>
+</template>
+
+<script setup>
+import { showSuccess } from '@nextcloud/dialogs'
+import { t } from '@nextcloud/l10n'
+import { computed, onMounted, ref, watch } from 'vue'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActions from '@nextcloud/vue/components/NcActions'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
+import EntityForm from '../components/EntityForm.vue'
+import { isViewer } from '../store.js'
+
+const props = defineProps({
+	title: { type: String, required: true },
+	newLabel: { type: String, required: true },
+	editTitle: { type: String, required: true },
+	emptyText: { type: String, required: true },
+	columns: { type: Array, required: true },
+	fields: { type: Array, required: true },
+	defaults: { type: Object, default: () => ({}) },
+	/** { list(q, archived), create(data), update(id, data), remove(id) } */
+	service: { type: Object, required: true },
+	/** Extra actions per row: { label, visible(row)?, run(row) }; the list reloads afterwards */
+	rowActions: { type: Array, default: () => [] },
+})
+
+const rows = ref([])
+const query = ref('')
+const showArchived = ref(false)
+const loading = ref(false)
+const loadError = ref('')
+const editing = ref(null)
+const errors = ref({})
+const saveError = ref('')
+const saving = ref(false)
+
+const dialogButtons = computed(() => [
+	{ label: t('faktura', 'Cancel'), callback: () => { editing.value = null } },
+	{ label: t('faktura', 'Save'), type: 'submit', variant: 'primary', disabled: saving.value },
+])
+
+/**
+ * @param {object} action entry of rowActions
+ * @param {object} row table row
+ */
+async function runAction(action, row) {
+	try {
+		await action.run(row)
+	} finally {
+		load()
+	}
+}
+
+let timer = null
+let requestId = 0
+/**
+ *
+ */
+async function load() {
+	const id = ++requestId
+	loading.value = true
+	loadError.value = ''
+	try {
+		const result = await props.service.list(query.value || undefined, showArchived.value)
+		if (id === requestId) {
+			rows.value = result
+		}
+	} catch (error) {
+		loadError.value = error.message
+	} finally {
+		if (id === requestId) {
+			loading.value = false
+		}
+	}
+}
+
+watch(query, () => {
+	clearTimeout(timer)
+	timer = setTimeout(load, 250)
+})
+watch(showArchived, load)
+watch(() => props.service, load)
+onMounted(load)
+
+/**
+ *
+ * @param {object|null} row list row
+ */
+function edit(row) {
+	errors.value = {}
+	saveError.value = ''
+	editing.value = row ? { ...row } : { ...props.defaults }
+}
+
+/**
+ *
+ */
+async function save() {
+	saving.value = true
+	errors.value = {}
+	saveError.value = ''
+	try {
+		const data = editing.value
+		if (data.id) {
+			await props.service.update(data.id, data)
+		} else {
+			await props.service.create(data)
+		}
+		editing.value = null
+		showSuccess(t('faktura', 'Saved'))
+		await load()
+	} catch (error) {
+		errors.value = error.fields ?? {}
+		saveError.value = Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : error.message
+	} finally {
+		saving.value = false
+	}
+}
+
+/**
+ *
+ * @param {object|null} row list row
+ */
+async function remove(row) {
+	try {
+		const result = await props.service.remove(row.id)
+		showSuccess(result.deleted === false ? t('faktura', 'In use on documents, archived instead') : t('faktura', 'Deleted'))
+		await load()
+	} catch (error) {
+		loadError.value = error.message
+	}
+}
+</script>
+
+<style scoped>
+.master-data {
+	/* leave room for the navigation toggle button in the top left corner */
+	padding: 16px 24px 48px 56px;
+}
+
+.master-data__header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 16px;
+	margin-bottom: 16px;
+}
+
+.master-data__header h2 {
+	margin: 0 auto 0 0;
+}
+
+.master-data__search {
+	max-width: 280px;
+}
+
+.master-data__table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.master-data__table th {
+	text-align: start;
+	color: var(--color-text-maxcontrast);
+	font-weight: normal;
+	padding: 8px;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.master-data__table td {
+	padding: 8px;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.master-data__table tbody tr {
+	cursor: pointer;
+}
+
+.master-data__table tbody tr:hover {
+	background-color: var(--color-background-hover);
+}
+
+.master-data__table tr.archived {
+	color: var(--color-text-maxcontrast);
+}
+
+.num {
+	text-align: end !important;
+	font-variant-numeric: tabular-nums;
+}
+
+.actions {
+	width: 44px;
+}
+
+.master-data__archived {
+	margin-top: 12px;
+}
+</style>

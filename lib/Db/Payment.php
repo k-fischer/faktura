@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Db;
+
+use OCP\AppFramework\Db\Entity;
+
+/**
+ * Row of faktura_payments: money received for (or paid out on) a document.
+ *
+ * @method int getCompanyId()
+ * @method void setCompanyId(int $companyId)
+ * @method int getDocumentId()
+ * @method void setDocumentId(int $documentId)
+ * @method int getAmount() cents, positive
+ * @method void setAmount(int $amount)
+ * @method string getPaidOn() date "Y-m-d"
+ * @method void setPaidOn(string $paidOn)
+ * @method string getMethod() transfer | cash | card | paypal | direct_debit | other
+ * @method void setMethod(string $method)
+ * @method ?string getReference()
+ * @method void setReference(?string $reference)
+ * @method ?string getTransactionFingerprint() set by bank imports
+ * @method void setTransactionFingerprint(?string $transactionFingerprint)
+ * @method ?int getBankAccountId()
+ * @method void setBankAccountId(?int $bankAccountId)
+ * @method ?string getCreatedBy()
+ * @method void setCreatedBy(?string $createdBy)
+ * @method int getCreatedAt()
+ * @method void setCreatedAt(int $createdAt)
+ */
+class Payment extends Entity implements \JsonSerializable {
+	public const METHODS = ['transfer', 'cash', 'card', 'paypal', 'direct_debit', 'other'];
+
+	protected int $companyId = 0;
+	protected int $documentId = 0;
+	protected int $amount = 0;
+	protected string $paidOn = '';
+	protected string $method = 'transfer';
+	protected ?string $reference = null;
+	protected ?string $transactionFingerprint = null;
+	protected ?int $bankAccountId = null;
+	protected ?string $createdBy = null;
+	protected int $createdAt = 0;
+
+	public function __construct() {
+		$this->addType('companyId', 'integer');
+		$this->addType('documentId', 'integer');
+		$this->addType('amount', 'integer');
+		$this->addType('paidOn', 'string');
+		$this->addType('method', 'string');
+		$this->addType('reference', 'string');
+		$this->addType('transactionFingerprint', 'string');
+		$this->addType('bankAccountId', 'integer');
+		$this->addType('createdBy', 'string');
+		$this->addType('createdAt', 'integer');
+	}
+
+	public function jsonSerialize(): array {
+		return [
+			'id' => $this->getId(), 'documentId' => $this->documentId, 'amount' => $this->amount,
+			'paidOn' => substr($this->paidOn, 0, 10), 'method' => $this->method, 'reference' => $this->reference,
+			'bankAccountId' => $this->bankAccountId, 'createdBy' => $this->createdBy, 'createdAt' => $this->createdAt,
+		];
+	}
+}

@@ -1,0 +1,152 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<template>
+	<NcDialog
+		:name="t('faktura', 'Assign transaction')"
+		size="normal"
+		:buttons="buttons"
+		@update:open="(open) => { if (!open) $emit('close') }">
+		<div class="assign">
+			<p>
+				<strong>{{ formatMoney(Math.abs(entry.amount), entry.currency) }}</strong>
+				{{ entry.amount > 0 ? t('faktura', 'from {name}', { name: entry.counterpartyName || '?' }) : t('faktura', 'to {name}', { name: entry.counterpartyName || '?' }) }}
+				<br>
+				<span class="assign__muted">{{ entry.remittance }}</span>
+			</p>
+			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcLoadingIcon v-if="loading" :size="32" />
+			<template v-else>
+				<div v-for="(row, i) in rows" :key="i" class="assign__row">
+					<NcSelect
+						v-model="row.document"
+						:inputLabel="t('faktura', 'Document')"
+						:options="candidates"
+						:getOptionLabel="(d) => d.number + ' · ' + d.customerName + ' · ' + formatMoney(d.openAmount, d.currency)"
+						@update:modelValue="(d) => { if (d && !row.amount) row.amount = centsToDecimal(Math.min(d.openAmount || remaining, remaining)) }" />
+					<NcTextField v-model="row.amount" :label="t('faktura', 'Amount')" inputmode="decimal" />
+					<NcButton
+						v-if="rows.length > 1"
+						variant="tertiary"
+						:aria-label="t('faktura', 'Remove')"
+						@click="rows.splice(i, 1)">
+						×
+					</NcButton>
+				</div>
+				<NcButton variant="secondary" @click="rows.push({ document: null, amount: '' })">
+					{{ t('faktura', 'Add another document') }}
+				</NcButton>
+				<p class="assign__muted">
+					{{ t('faktura', 'Not assigned: {amount}', { amount: formatMoney(remaining, entry.currency) }) }}
+				</p>
+			</template>
+		</div>
+	</NcDialog>
+</template>
+
+<script setup>
+import { t } from '@nextcloud/l10n'
+import { computed, onMounted, ref } from 'vue'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
+import { api } from '../api.js'
+import { formatMoney } from '../dunning.js'
+import { centsToDecimal, parseE6 } from '../money.js'
+
+const props = defineProps({
+	companyId: { type: Number, required: true },
+	entry: { type: Object, required: true },
+	/** allocations to start with (from a proposal) */
+	initial: { type: Array, default: () => [] },
+})
+const emit = defineEmits(['close', 'booked'])
+
+const documents = ref([])
+const loading = ref(true)
+const busy = ref(false)
+const error = ref('')
+const rows = ref([{ document: null, amount: '' }])
+
+const candidates = computed(() => documents.value.filter((d) => d.type === (props.entry.amount > 0 ? 'invoice' : 'credit_note') && d.currency === props.entry.currency))
+
+/** Cents still unassigned, from the amounts typed so far. */
+const remaining = computed(() => {
+	let left = BigInt(Math.abs(props.entry.amount))
+	for (const row of rows.value) {
+		const e6 = parseE6(row.amount)
+		if (e6 !== null) {
+			left -= e6 / 10000n
+		}
+	}
+	return Number(left)
+})
+
+onMounted(async () => {
+	try {
+		documents.value = await api.bank.openDocuments(props.companyId)
+		if (props.initial.length) {
+			rows.value = props.initial.map((a) => ({
+				document: documents.value.find((d) => d.id === a.documentId) ?? null,
+				amount: centsToDecimal(a.amount),
+			}))
+		}
+	} catch (e) {
+		error.value = e.message
+	} finally {
+		loading.value = false
+	}
+})
+
+const buttons = computed(() => [
+	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{
+		label: t('faktura', 'Book payment'),
+		variant: 'primary',
+		disabled: busy.value || loading.value || remaining.value < 0 || rows.value.some((r) => !r.document || parseE6(r.amount) === null),
+		callback: () => {
+			book()
+			return false
+		},
+	},
+])
+
+async function book() {
+	busy.value = true
+	error.value = ''
+	try {
+		const allocations = rows.value.map((r) => ({ documentId: r.document.id, amount: String(r.amount).replace(',', '.') }))
+		await api.bank.confirm(props.companyId, props.entry.id, allocations)
+		emit('booked')
+	} catch (e) {
+		error.value = Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || e.message
+	} finally {
+		busy.value = false
+	}
+}
+</script>
+
+<style scoped>
+.assign {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding-bottom: 8px;
+}
+
+.assign__row {
+	display: grid;
+	grid-template-columns: 1fr 140px auto;
+	gap: 8px;
+	align-items: end;
+}
+
+.assign__muted {
+	color: var(--color-text-maxcontrast);
+}
+</style>

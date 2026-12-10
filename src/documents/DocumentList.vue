@@ -1,0 +1,524 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<template>
+	<div class="document-list">
+		<div class="document-list__header">
+			<h2>{{ kind === 'quotes' ? t('faktura', 'Quotes') : t('faktura', 'Invoices') }}</h2>
+			<NcTextField
+				v-if="rows.length > 0"
+				v-model="search"
+				class="document-list__search"
+				:label="t('faktura', 'Search')"
+				:placeholder="t('faktura', 'Number, customer, amount')"
+				trailingButtonIcon="close"
+				:showTrailingButton="search !== ''"
+				@trailingButtonClick="search = ''" />
+			<NcSelect
+				v-if="years.length > 2"
+				v-model="year"
+				class="document-list__year"
+				:inputLabel="t('faktura', 'Year')"
+				:options="years"
+				label="label"
+				:clearable="false" />
+			<!-- New invoices: main action at the top of the navigation -->
+			<NcButton v-if="!isViewer && kind === 'quotes'" variant="primary" @click="create">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiPlus" />
+				</template>
+				{{ kind === 'quotes' ? t('faktura', 'New quote') : t('faktura', 'New invoice') }}
+			</NcButton>
+		</div>
+		<NcNoteCard
+			v-if="smallBusiness && kind === 'invoices'"
+			:type="{ ok: 'info', warning: 'warning', exceeded: 'error' }[smallBusiness.level]"
+			:text="smallBusinessText" />
+		<NcNoteCard v-if="error" type="error" :text="error" />
+		<NcLoadingIcon v-else-if="loading && rows.length === 0" :size="32" />
+		<NcEmptyContent
+			v-else-if="rows.length === 0"
+			:name="kind === 'quotes' ? t('faktura', 'No quotes yet') : t('faktura', 'No invoices yet')"
+			:description="kind === 'quotes'
+				? t('faktura', 'A quote can later be turned into an invoice with one click.')
+				: t('faktura', 'Invoices are stored as PDF with an embedded e-invoice in your files.')">
+			<template #icon>
+				<NcIconSvgWrapper :path="kind === 'quotes' ? mdiFileDocumentEditOutline : mdiFileDocumentOutline" />
+			</template>
+			<template v-if="!isViewer" #action>
+				<NcButton variant="primary" @click="create">
+					{{ kind === 'quotes' ? t('faktura', 'Write the first quote') : t('faktura', 'Write the first invoice') }}
+				</NcButton>
+			</template>
+		</NcEmptyContent>
+		<template v-else>
+			<div v-if="kind === 'invoices'" class="document-list__kpis">
+				<div class="kpi">
+					<span>{{ t('faktura', 'Open') }}</span>
+					<strong>{{ money(sums.open) }}</strong>
+				</div>
+				<div class="kpi" :class="{ 'kpi--alert': sums.overdue > 0 }">
+					<span>{{ t('faktura', 'Of which overdue') }}</span>
+					<strong>{{ money(sums.overdue) }}</strong>
+				</div>
+				<div class="kpi">
+					<span>{{ t('faktura', 'Invoiced in {year} (net)', { year: year?.value ?? '' }) }}</span>
+					<strong>{{ money(sums.invoiced) }}</strong>
+				</div>
+			</div>
+			<div class="document-list__chips" role="group" :aria-label="t('faktura', 'Status')">
+				<button
+					v-for="chip in chips"
+					:key="chip.value"
+					type="button"
+					class="chip"
+					:class="{ 'chip--active': filter === chip.value }"
+					:aria-pressed="filter === chip.value ? 'true' : 'false'"
+					@click="filter = chip.value">
+					{{ chip.label }}<span v-if="chip.count" class="chip__count">{{ chip.count }}</span>
+				</button>
+			</div>
+			<p v-if="visible.length === 0" class="document-list__none">
+				{{ t('faktura', 'No documents match the filter.') }}
+			</p>
+			<div v-else class="document-list__scroll">
+				<table class="document-list__table">
+					<thead>
+						<tr>
+							<th>{{ t('faktura', 'No.') }}</th>
+							<th>{{ t('faktura', 'Customer') }}</th>
+							<th>{{ t('faktura', 'Date') }}</th>
+							<th v-if="kind === 'invoices'">
+								{{ t('faktura', 'Due') }}
+							</th>
+							<th class="num">
+								{{ t('faktura', 'Total') }}
+							</th>
+							<th v-if="kind === 'invoices'" class="num">
+								{{ t('faktura', 'Open') }}
+							</th>
+							<th>{{ t('faktura', 'Status') }}</th>
+							<th><span class="hidden-visually">{{ t('faktura', 'Actions') }}</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr v-for="row in visible" :key="row.id" @click="$emit('open', row.id)">
+							<td>
+								<a :href="'#/' + kind + '/' + row.id" @click.prevent>{{ row.number ?? t('faktura', 'Draft') }}</a>
+								<span v-if="row.type === 'credit_note'" class="muted"> · {{ typeLabel(row.type) }}</span>
+							</td>
+							<td>{{ row.customerName ?? '' }}</td>
+							<td>{{ formatDate(row.issueDate) }}</td>
+							<td v-if="kind === 'invoices'">
+								{{ row.status === 'final' && row.type === 'invoice' ? formatDate(row.dueDate) : '' }}
+							</td>
+							<td class="num">
+								{{ money(row.grossTotal, row.currency) }}
+							</td>
+							<td v-if="kind === 'invoices'" class="num">
+								{{ row.type === 'invoice' && row.status === 'final' ? money(openCents(row), row.currency) : '' }}
+							</td>
+							<td>
+								<span class="badge" :class="'badge--' + row.listStatus.key">{{ row.listStatus.label }}</span>
+							</td>
+							<td class="document-list__actions" @click.stop>
+								<NcActions :ariaLabel="t('faktura', 'Actions')">
+									<NcActionLink v-if="row.status !== 'draft'" :href="api.documents.pdfUrl(companyId, row.id)" target="_blank">
+										{{ t('faktura', 'Open PDF') }}
+									</NcActionLink>
+									<NcActionButton v-if="!isViewer && openCents(row) > 0" :disabled="busy" @click="markPaid(row)">
+										{{ t('faktura', 'Mark as paid today') }}
+									</NcActionButton>
+									<NcActionButton v-if="!isViewer && row.status === 'draft'" :disabled="busy" @click="removeDraft(row)">
+										{{ t('faktura', 'Delete draft') }}
+									</NcActionButton>
+									<NcActionButton @click="$emit('open', row.id)">
+										{{ t('faktura', 'Open') }}
+									</NcActionButton>
+								</NcActions>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		</template>
+	</div>
+</template>
+
+<script setup>
+import { mdiFileDocumentEditOutline, mdiFileDocumentOutline, mdiPlus } from '@mdi/js'
+import { showError, showSuccess } from '@nextcloud/dialogs'
+import { t } from '@nextcloud/l10n'
+import { computed, onMounted, ref, watch } from 'vue'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActionLink from '@nextcloud/vue/components/NcActionLink'
+import NcActions from '@nextcloud/vue/components/NcActions'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
+import { api } from '../api.js'
+import { formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
+import { formatDecimal } from '../format.js'
+import { centsToDecimal } from '../money.js'
+import { currentCompany, isViewer } from '../store.js'
+
+const props = defineProps({
+	companyId: { type: Number, required: true },
+	/** "invoices" (invoices and credit notes) or "quotes" */
+	kind: { type: String, required: true },
+})
+
+const emit = defineEmits(['open'])
+
+const rows = ref([])
+const smallBusiness = ref(null)
+const smallBusinessText = computed(() => {
+	const s = smallBusiness.value
+	if (!s) {
+		return ''
+	}
+	const amounts = {
+		year: s.year,
+		turnover: formatDecimal(centsToDecimal(s.turnover)),
+		limit: formatDecimal(centsToDecimal(s.limit)),
+	}
+	if (s.level === 'exceeded') {
+		return t('faktura', 'Turnover {year}: {turnover} EUR. The small business limit is exceeded (this or last year). Invoices must show VAT: please check with your tax advisor and turn off "Small business".', amounts)
+	}
+	return t('faktura', 'Small business turnover {year}: {turnover} of {limit} EUR (as invoiced in Faktura).', amounts)
+})
+const loading = ref(false)
+const busy = ref(false)
+const error = ref('')
+const search = ref('')
+const filter = ref('all')
+const year = ref(null)
+const today = localToday()
+
+/** Rows with their display status, newest first as delivered by the API */
+const decorated = computed(() => rows.value.map((row) => ({ ...row, listStatus: listStatus(row, today) })))
+
+/** Years with documents; drafts without a date count to the current year */
+const years = computed(() => {
+	const all = new Set(decorated.value.map(rowYear))
+	all.add(today.slice(0, 4))
+	return [{ value: '', label: t('faktura', 'All years') }, ...[...all].sort().reverse().map((y) => ({ value: y, label: y }))]
+})
+
+/** @param {object} row list row */
+function rowYear(row) {
+	return (row.issueDate ?? today).slice(0, 4)
+}
+
+const inYear = computed(() => decorated.value.filter((row) => !year.value?.value || rowYear(row) === year.value.value))
+
+const chipDefs = computed(() => props.kind === 'quotes'
+	? [['all', t('faktura', 'All')], ['draft', statusLabel('draft')], ['sent', statusLabel('sent')], ['accepted', statusLabel('accepted')], ['rejected', statusLabel('rejected')]]
+	: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')]])
+
+/**
+ * @param {object} row decorated row
+ * @param {string} key chip value
+ */
+function matches(row, key) {
+	if (key === 'all') {
+		return true
+	}
+	if (key === 'open') {
+		return ['open', 'partial', 'overdue'].includes(row.listStatus.key)
+	}
+	return row.listStatus.key === key
+}
+
+const chips = computed(() => chipDefs.value.map(([value, label]) => ({
+	value,
+	label,
+	count: value === 'all' || value === 'paid' || value === 'accepted' || value === 'rejected' ? 0 : inYear.value.filter((r) => matches(r, value)).length,
+})))
+
+const visible = computed(() => {
+	const q = search.value.trim().toLowerCase()
+	return inYear.value.filter((row) => matches(row, filter.value) && (!q || [
+		row.number,
+		row.customerName,
+		formatDecimal(centsToDecimal(row.grossTotal)),
+		centsToDecimal(row.grossTotal),
+	].some((v) => String(v ?? '').toLowerCase().includes(q))))
+})
+
+const sums = computed(() => {
+	const invoices = inYear.value.filter((r) => r.type === 'invoice' && r.status === 'final')
+	return {
+		open: invoices.reduce((s, r) => s + openCents(r), 0),
+		overdue: invoices.filter((r) => r.listStatus.key === 'overdue').reduce((s, r) => s + openCents(r), 0),
+		invoiced: inYear.value.filter((r) => r.status === 'final').reduce((s, r) => s + (r.type === 'credit_note' ? -1 : 1) * (r.netTotal ?? 0), 0),
+	}
+})
+
+/**
+ * @param {number} cents amount in minor units
+ * @param {string} [currency] ISO code
+ */
+function money(cents, currency) {
+	return formatDecimal(centsToDecimal(cents)) + ' ' + (currency ?? currentCompany.value?.currency ?? 'EUR')
+}
+
+/**
+ *
+ */
+async function load() {
+	loading.value = true
+	error.value = ''
+	try {
+		const types = props.kind === 'quotes' ? 'quote' : 'invoice,credit_note'
+		rows.value = await api.documents.list(props.companyId, types)
+	} catch (e) {
+		error.value = e.message
+	} finally {
+		loading.value = false
+	}
+}
+
+/**
+ *
+ */
+async function create() {
+	try {
+		const doc = await api.documents.create(props.companyId, { type: props.kind === 'quotes' ? 'quote' : 'invoice', lines: [] })
+		emit('open', doc.id)
+	} catch (e) {
+		error.value = e.message
+	}
+}
+
+/**
+ * Records a payment of the open amount with today's date
+ *
+ * @param {object} row list row
+ */
+async function markPaid(row) {
+	busy.value = true
+	try {
+		await api.payments.create(props.companyId, row.id, {
+			amount: centsToDecimal(openCents(row)),
+			paidOn: today,
+			method: 'transfer',
+			reference: '',
+			bankAccountId: null,
+		})
+		showSuccess(t('faktura', '{number} is marked as paid.', { number: row.number }))
+		await load()
+	} catch (e) {
+		showError(e.message)
+	} finally {
+		busy.value = false
+	}
+}
+
+/** @param {object} row list row */
+async function removeDraft(row) {
+	busy.value = true
+	try {
+		await api.documents.remove(props.companyId, row.id)
+		await load()
+	} catch (e) {
+		showError(e.message)
+	} finally {
+		busy.value = false
+	}
+}
+
+watch(() => [props.companyId, props.kind], () => {
+	filter.value = 'all'
+	search.value = ''
+	load()
+})
+onMounted(async () => {
+	year.value = { value: today.slice(0, 4), label: today.slice(0, 4) }
+	load()
+	if (props.kind === 'invoices') {
+		try {
+			smallBusiness.value = (await api.companies.smallBusiness(props.companyId)).status
+		} catch {
+			// only a hint; the list works without it
+		}
+	}
+})
+</script>
+
+<style scoped>
+.document-list {
+	/* leave room for the navigation toggle button in the top left corner */
+	padding: 16px 24px 48px 56px;
+}
+
+.document-list__header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 16px;
+	margin-bottom: 16px;
+}
+
+.document-list__header h2 {
+	margin: 0 auto 0 0;
+}
+
+.document-list__search {
+	max-width: 280px;
+	margin: 0 !important;
+}
+
+.document-list__year {
+	min-width: 140px;
+}
+
+.document-list__kpis {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 12px;
+	margin-bottom: 16px;
+}
+
+.kpi {
+	background-color: var(--color-background-hover);
+	border-radius: var(--border-radius-large);
+	padding: 8px 16px;
+}
+
+.kpi span {
+	display: block;
+	color: var(--color-text-maxcontrast);
+}
+
+.kpi strong {
+	font-size: 1.4em;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.kpi--alert strong {
+	color: var(--color-error-text, var(--color-error));
+}
+
+.document-list__chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.chip {
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-pill);
+	background: none;
+	padding: 2px 12px;
+	min-height: 32px;
+	margin: 0;
+	font-weight: normal;
+	cursor: pointer;
+}
+
+.chip--active {
+	border-color: var(--color-primary-element);
+	background-color: var(--color-primary-element-light);
+	color: var(--color-primary-element-light-text);
+	font-weight: bold;
+}
+
+.chip__count {
+	margin-inline-start: 6px;
+	color: var(--color-text-maxcontrast);
+}
+
+.document-list__none {
+	color: var(--color-text-maxcontrast);
+	padding: 16px 0;
+}
+
+.document-list__scroll {
+	overflow-x: auto;
+}
+
+.document-list__table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.document-list__table th {
+	text-align: start;
+	color: var(--color-text-maxcontrast);
+	font-weight: normal;
+	padding: 8px;
+	border-bottom: 1px solid var(--color-border);
+	white-space: nowrap;
+}
+
+.document-list__table td {
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--color-border);
+	white-space: nowrap;
+}
+
+.document-list__table td a {
+	color: inherit;
+}
+
+.document-list__table tbody tr {
+	cursor: pointer;
+}
+
+.document-list__table tbody tr:hover {
+	background-color: var(--color-background-hover);
+}
+
+.document-list__actions {
+	width: 44px;
+}
+
+.num {
+	text-align: end !important;
+	font-variant-numeric: tabular-nums;
+}
+
+.muted {
+	color: var(--color-text-maxcontrast);
+}
+
+.badge {
+	border-radius: var(--border-radius-pill);
+	padding: 2px 10px;
+	background-color: var(--color-background-dark);
+	white-space: nowrap;
+}
+
+.badge--open,
+.badge--sent {
+	background-color: var(--color-primary-element-light);
+	color: var(--color-primary-element-light-text);
+}
+
+.badge--partial {
+	background-color: var(--color-warning);
+	color: var(--color-warning-text, black);
+}
+
+.badge--paid,
+.badge--accepted,
+.badge--final {
+	background-color: var(--color-success);
+	color: var(--color-success-text, #fff);
+}
+
+.badge--overdue,
+.badge--rejected {
+	background-color: var(--color-error);
+	color: var(--color-error-text, #fff);
+}
+</style>

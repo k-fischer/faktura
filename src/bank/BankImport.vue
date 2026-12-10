@@ -1,0 +1,558 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<template>
+	<div class="bank">
+		<div class="bank__head">
+			<h2>{{ t('faktura', 'Bank transactions') }}</h2>
+			<input
+				ref="fileInput"
+				type="file"
+				accept=".xml,.zip,.csv,.txt,text/csv,application/xml,text/xml,application/zip"
+				hidden
+				@change="onFile">
+			<NcSelect
+				v-if="!viewer && activeAccounts.length > 1"
+				v-model="accountId"
+				class="bank__account"
+				:inputLabel="t('faktura', 'Own account')"
+				:options="accountOptions"
+				:reduce="(o) => o.value"
+				:clearable="false" />
+			<NcButton variant="tertiary" @click="showAccounts = true">
+				{{ t('faktura', 'Bank accounts') }}
+			</NcButton>
+			<NcButton
+				v-if="!viewer"
+				variant="primary"
+				:disabled="uploading"
+				@click="fileInput.click()">
+				{{ uploading ? t('faktura', 'Importing …') : t('faktura', 'Import statement') }}
+			</NcButton>
+		</div>
+		<p class="bank__muted">
+			{{ t('faktura', 'Bank statements as CAMT.053 (XML, also several in a ZIP archive) or CSV, and PayPal activity exports (CSV). Payments that clearly belong to an invoice are booked automatically; everything else waits here for you.') }}
+		</p>
+
+		<NcNoteCard v-if="summary" :type="summary.warnings.length ? 'warning' : 'success'">
+			<p>{{ summaryText }}</p>
+			<p v-if="summary.preset">
+				{{ t('faktura', 'Recognised as an export of {bank}.', { bank: summary.preset }) }}
+			</p>
+			<ul v-if="summary.warnings.length">
+				<li v-for="(w, i) in summary.warnings.slice(0, 10)" :key="i">
+					{{ w }}
+				</li>
+			</ul>
+		</NcNoteCard>
+
+		<div class="bank__tabs" role="tablist">
+			<NcButton
+				v-for="tab in tabs"
+				:key="tab.value"
+				role="tab"
+				:aria-selected="status === tab.value"
+				:variant="status === tab.value ? 'primary' : 'tertiary'"
+				@click="status = tab.value">
+				{{ tab.label }}
+			</NcButton>
+		</div>
+
+		<NcNoteCard v-if="error" type="error" :text="error" />
+		<NcLoadingIcon v-else-if="loading" :size="32" />
+		<NcEmptyContent v-else-if="entries.length === 0" :name="emptyText" />
+		<div v-else class="bank__scroll">
+			<table class="bank__table">
+				<thead>
+					<tr>
+						<th>{{ t('faktura', 'Date') }}</th>
+						<th>{{ t('faktura', 'Payer / payee') }}</th>
+						<th>{{ t('faktura', 'Payment reference') }}</th>
+						<th class="num">
+							{{ t('faktura', 'Amount') }}
+						</th>
+						<th>{{ status === 'booked' ? t('faktura', 'Booked on') : status === 'open' ? t('faktura', 'Suggestion') : '' }}</th>
+						<th />
+					</tr>
+				</thead>
+				<tbody>
+					<tr v-for="entry in entries" :key="entry.id">
+						<td>{{ formatDate(entry.bookingDate) }}</td>
+						<td>
+							{{ entry.counterpartyName || '–' }}
+							<div v-if="entry.counterpartyIban" class="bank__muted">
+								{{ entry.counterpartyIban }}
+							</div>
+						</td>
+						<td class="bank__text">
+							{{ entry.remittance }}
+						</td>
+						<td class="num" :class="entry.amount > 0 ? 'bank__in' : 'bank__out'">
+							{{ formatMoney(entry.amount, entry.currency) }}
+							<div v-if="entry.fee" class="bank__muted">
+								{{ t('faktura', 'Fee {amount}', { amount: formatMoney(entry.fee, entry.currency) }) }}
+							</div>
+						</td>
+						<td>
+							<template v-if="status === 'open' && entry.proposals.length">
+								<div v-for="(p, i) in entry.proposals.slice(0, expanded === entry.id ? 5 : 1)" :key="i" class="bank__proposal">
+									<span class="badge" :class="'badge--' + level(p.score)" :title="t('faktura', 'Confidence')">{{ p.score }} %</span>
+									<span v-for="a in p.allocations" :key="a.documentId">
+										<a href="#" @click.prevent="$emit('openDocument', a.documentId)">{{ a.number }}</a>
+										<span class="bank__muted"> {{ a.customerName }}, {{ formatMoney(a.amount, entry.currency) }}</span>
+									</span>
+									<div class="bank__muted">
+										{{ p.reasons.map(reasonLabel).join(' · ') }}
+									</div>
+									<NcButton
+										v-if="!viewer"
+										variant="secondary"
+										:disabled="busy === entry.id"
+										@click="confirm(entry, p)">
+										{{ t('faktura', 'Confirm') }}
+									</NcButton>
+								</div>
+								<a v-if="entry.proposals.length > 1 && expanded !== entry.id" href="#" @click.prevent="expanded = entry.id">
+									{{ n('faktura', '%n more suggestion', '%n more suggestions', entry.proposals.length - 1) }}
+								</a>
+							</template>
+							<span v-else-if="status === 'open'" class="bank__muted">{{ t('faktura', 'No matching document') }}</span>
+							<template v-else-if="status === 'booked'">
+								<div v-if="entry.sepaReturn" class="bank__return">
+									{{ t('faktura', 'Return debit') }}<template v-if="entry.sepaReturn.reason">
+										· {{ returnReasonLabel(entry.sepaReturn.reason) }}
+									</template>
+									<div v-if="entry.feeExpenseId && entry.sepaReturn.fee > 0" class="bank__muted">
+										{{ t('faktura', 'Return fee {amount} saved as draft expense', { amount: formatMoney(entry.sepaReturn.fee, entry.currency) }) }}
+									</div>
+									<div v-for="m in entry.sepaReturn.revokeMandates ?? []" :key="m.id">
+										<NcButton v-if="!viewer" variant="tertiary" @click="revokeMandate(m)">
+											{{ t('faktura', 'Revoke mandate {reference}', { reference: m.reference }) }}
+										</NcButton>
+									</div>
+								</div>
+								<div v-for="p in entry.payments" :key="p.id">
+									<a href="#" @click.prevent="$emit('openDocument', p.documentId)">{{ p.documentNumber }}</a>
+									<span class="bank__muted"> {{ formatMoney(p.amount, entry.currency) }}</span>
+								</div>
+								<div class="bank__muted">
+									{{ entry.resolvedBy ? t('faktura', 'by {user}', { user: entry.resolvedBy }) : t('faktura', 'automatically') }}
+								</div>
+							</template>
+						</td>
+						<td>
+							<NcActions v-if="!viewer">
+								<template v-if="status === 'open'">
+									<NcActionButton @click="assigning = { entry, initial: [] }">
+										{{ t('faktura', 'Assign manually …') }}
+									</NcActionButton>
+									<NcActionButton v-if="entry.proposals.length" @click="assigning = { entry, initial: entry.proposals[0].allocations }">
+										{{ t('faktura', 'Adjust suggestion …') }}
+									</NcActionButton>
+									<NcActionButton @click="ignore(entry)">
+										{{ t('faktura', 'Ignore (not an invoice payment)') }}
+									</NcActionButton>
+								</template>
+								<NcActionButton v-else-if="status === 'booked'" @click="reopen(entry, true)">
+									{{ t('faktura', 'Undo booking') }}
+								</NcActionButton>
+								<NcActionButton v-else @click="reopen(entry, false)">
+									{{ t('faktura', 'Back to open') }}
+								</NcActionButton>
+							</NcActions>
+						</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+
+		<CsvMappingDialog
+			v-if="mappingRequest"
+			:preview="mappingRequest.preview"
+			:delimiter="mappingRequest.delimiter"
+			:mapping="mappingRequest.mapping"
+			:presets="mappingRequest.presets"
+			@close="mappingRequest = null"
+			@apply="applyMapping" />
+		<ImportPreviewDialog
+			v-if="previewing"
+			:filename="previewing.file.name"
+			:rows="previewing.rows"
+			:warnings="previewing.warnings"
+			:preset="previewing.preset"
+			:busy="uploading"
+			@close="previewing = null"
+			@import="(skip) => importFile(previewing.file, previewing.mapping, previewing.save, skip)" />
+		<BankAccountsDialog
+			v-if="showAccounts"
+			:companyId="companyId"
+			:accounts="accounts"
+			:owner="owner"
+			@changed="loadAccounts"
+			@close="showAccounts = false" />
+		<AssignDialog
+			v-if="assigning"
+			:companyId="companyId"
+			:entry="assigning.entry"
+			:initial="assigning.initial"
+			@close="assigning = null"
+			@booked="onBooked" />
+	</div>
+</template>
+
+<script setup>
+import { showError, showSuccess } from '@nextcloud/dialogs'
+import { n, t } from '@nextcloud/l10n'
+import { computed, onMounted, ref, watch } from 'vue'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActions from '@nextcloud/vue/components/NcActions'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+import AssignDialog from './AssignDialog.vue'
+import BankAccountsDialog from './BankAccountsDialog.vue'
+import CsvMappingDialog from './CsvMappingDialog.vue'
+import ImportPreviewDialog from './ImportPreviewDialog.vue'
+import { api } from '../api.js'
+import { reasonLabel } from '../bank.js'
+import { formatDate } from '../documents.js'
+import { formatMoney } from '../dunning.js'
+import { returnReasonLabel } from '../sepa.js'
+
+const props = defineProps({
+	companyId: { type: Number, required: true },
+	/** read-only member: no import, no booking */
+	viewer: { type: Boolean, default: false },
+	/** owners manage the bank accounts */
+	owner: { type: Boolean, default: false },
+})
+defineEmits(['openDocument'])
+
+const tabs = [
+	{ value: 'open', label: t('faktura', 'To assign') },
+	{ value: 'booked', label: t('faktura', 'Booked') },
+	{ value: 'ignored', label: t('faktura', 'Ignored') },
+]
+const status = ref('open')
+const entries = ref([])
+const loading = ref(true)
+const error = ref('')
+const busy = ref(null)
+const expanded = ref(null)
+const uploading = ref(false)
+const fileInput = ref(null)
+const summary = ref(null)
+const mappingRequest = ref(null)
+/** dry-run result waiting for the user's confirmation */
+const previewing = ref(null)
+const assigning = ref(null)
+const accounts = ref([])
+const accountId = ref(0)
+const showAccounts = ref(false)
+const activeAccounts = computed(() => accounts.value.filter((a) => !a.archived))
+const accountOptions = computed(() => [
+	{ value: 0, label: t('faktura', 'By IBAN in the file') },
+	...activeAccounts.value.map((a) => ({ value: a.id, label: a.iban ? `${a.name} (${a.iban})` : a.name })),
+])
+
+async function loadAccounts() {
+	try {
+		accounts.value = await api.bank.accounts(props.companyId)
+	} catch {
+		accounts.value = []
+	}
+	if (accountId.value && !activeAccounts.value.some((a) => a.id === accountId.value)) {
+		accountId.value = 0
+	}
+}
+onMounted(loadAccounts)
+
+const emptyText = computed(() => ({
+	open: t('faktura', 'Nothing to assign'),
+	booked: t('faktura', 'No booked transactions yet'),
+	ignored: t('faktura', 'No ignored transactions'),
+}[status.value]))
+
+const summaryText = computed(() => {
+	const s = summary.value
+	return t('faktura', '{file}: {new} new transactions, {booked} booked automatically, {open} to assign, {duplicates} already imported.', {
+		file: s.filename,
+		new: s.entryCount,
+		booked: s.bookedCount,
+		open: s.entryCount - s.bookedCount,
+		duplicates: s.duplicateCount,
+	})
+})
+
+/** @param {number} score 0..100 */
+function level(score) {
+	return score >= 80 ? 'high' : score >= 50 ? 'medium' : 'low'
+}
+
+async function load() {
+	loading.value = true
+	error.value = ''
+	try {
+		entries.value = await api.bank.entries(props.companyId, status.value)
+	} catch (e) {
+		error.value = e.message
+	} finally {
+		loading.value = false
+	}
+}
+watch(status, load)
+onMounted(load)
+
+/** @param {Event} event file input change */
+async function onFile(event) {
+	const file = event.target.files[0]
+	event.target.value = ''
+	if (file) {
+		await upload(file, null, false)
+	}
+}
+
+/**
+ * First a dry run: the user sees what is new and what was imported before.
+ *
+ * @param {File} file statement
+ * @param {object|null} mapping CSV mapping (null: stored one)
+ * @param {boolean} save store the mapping
+ */
+async function upload(file, mapping, save) {
+	uploading.value = true
+	try {
+		const result = await api.bank.preview(props.companyId, file, mapping, accountId.value || null)
+		mappingRequest.value = null
+		previewing.value = { file, mapping, save, rows: result.rows, warnings: result.import.warningTexts ?? [], preset: result.preset ?? null }
+	} catch (e) {
+		await uploadFailed(e, file)
+	} finally {
+		uploading.value = false
+	}
+}
+
+/**
+ * @param {File} file statement
+ * @param {object|null} mapping CSV mapping
+ * @param {boolean} save store the mapping
+ * @param {number[]} skip possible duplicates left out
+ */
+async function importFile(file, mapping, save, skip) {
+	uploading.value = true
+	try {
+		const result = await api.bank.upload(props.companyId, file, mapping, save, accountId.value || null, skip)
+		previewing.value = null
+		summary.value = { ...result.import, preset: result.preset ?? null }
+		await loadAccounts()
+		if (status.value === 'open') {
+			await load()
+		} else {
+			status.value = 'open'
+		}
+	} catch (e) {
+		await uploadFailed(e, file)
+	} finally {
+		uploading.value = false
+	}
+}
+
+/**
+ * @param {Error} e failed request
+ * @param {File} file statement
+ */
+async function uploadFailed(e, file) {
+	if (e.code === 'mapping_required') {
+		let stored = null
+		try {
+			stored = (await api.bank.csvMapping(props.companyId, accountId.value || null)).mapping
+		} catch {
+			// no stored mapping
+		}
+		previewing.value = null
+		mappingRequest.value = { file, preview: e.body.preview, delimiter: e.body.delimiter, mapping: stored, presets: e.body.presets ?? [] }
+	} else {
+		showError(Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || e.message)
+	}
+}
+
+function applyMapping(mapping, save) {
+	upload(mappingRequest.value.file, mapping, save)
+}
+
+async function confirm(entry, proposal) {
+	busy.value = entry.id
+	try {
+		await api.bank.confirm(props.companyId, entry.id, proposal.allocations.map((a) => ({
+			documentId: a.documentId,
+			amount: (a.amount / 100).toFixed(2),
+		})))
+		showSuccess(t('faktura', 'Payment booked'))
+		await load()
+	} catch (e) {
+		showError(Object.values(e.fields ?? {}).join(' ') || e.message)
+	} finally {
+		busy.value = null
+	}
+}
+
+async function ignore(entry) {
+	try {
+		await api.bank.ignore(props.companyId, entry.id)
+		await load()
+	} catch (e) {
+		showError(e.message)
+	}
+}
+
+async function reopen(entry, booked) {
+	if (booked && !window.confirm(t('faktura', 'The payments booked from this transaction will be deleted. Continue?'))) {
+		return
+	}
+	try {
+		await api.bank.reopen(props.companyId, entry.id)
+		await load()
+	} catch (e) {
+		showError(e.message)
+	}
+}
+
+async function revokeMandate(mandate) {
+	if (!window.confirm(t('faktura', 'Revoke mandate {reference}? It can no longer be used for direct debits.', { reference: mandate.reference }))) {
+		return
+	}
+	try {
+		await api.sepa.revokeMandate(props.companyId, mandate.id)
+		showSuccess(t('faktura', 'Mandate revoked'))
+		await load()
+	} catch (e) {
+		showError(e.message)
+	}
+}
+
+function onBooked() {
+	assigning.value = null
+	showSuccess(t('faktura', 'Payment booked'))
+	load()
+}
+</script>
+
+<style scoped>
+.bank {
+	box-sizing: border-box;
+	padding: 16px 24px 48px 56px;
+}
+
+.bank__head {
+	display: flex;
+	align-items: flex-end;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+
+.bank__head h2 {
+	margin: 0 auto 8px 0;
+}
+
+.bank__account {
+	min-width: 220px;
+}
+
+.bank__muted {
+	color: var(--color-text-maxcontrast);
+}
+
+.bank__tabs {
+	display: flex;
+	gap: 4px;
+	margin: 16px 0 8px;
+}
+
+.bank__scroll {
+	overflow-x: auto;
+}
+
+.bank__table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.bank__table th {
+	text-align: start;
+	color: var(--color-text-maxcontrast);
+	font-weight: normal;
+	padding: 8px;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.bank__table td {
+	padding: 8px;
+	border-bottom: 1px solid var(--color-border);
+	vertical-align: top;
+}
+
+.bank__table a {
+	text-decoration: underline;
+}
+
+.bank__text {
+	max-width: 320px;
+	overflow-wrap: anywhere;
+}
+
+.num {
+	text-align: end;
+	white-space: nowrap;
+}
+
+.bank__in {
+	color: var(--color-success-text, var(--color-success));
+}
+
+.bank__out {
+	color: var(--color-error-text, var(--color-error));
+}
+
+.bank__return {
+	font-weight: bold;
+	color: var(--color-error-text, var(--color-error));
+}
+
+.bank__proposal {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	margin-bottom: 8px;
+}
+
+.bank__table a + .bank__muted {
+	margin-inline-start: 4px;
+}
+
+.bank__proposal .bank__muted {
+	flex-basis: 100%;
+	font-size: 0.9em;
+}
+
+.badge {
+	border-radius: var(--border-radius-pill, 12px);
+	padding: 0 8px;
+	font-size: 0.85em;
+	background: var(--color-background-dark);
+}
+
+.badge--high {
+	background: var(--color-success);
+	color: var(--color-primary-element-text, #fff);
+}
+
+.badge--medium {
+	background: var(--color-warning);
+	color: var(--color-main-text);
+}
+</style>

@@ -1,0 +1,92 @@
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { n, t } from '@nextcloud/l10n'
+
+/**
+ * Account keys of the booking export, grouped for the settings form.
+ *
+ * @param {object} accounts key => account number of the chosen chart
+ * @param {Array<{key: string, label: string}>} categories expense categories
+ * @return {Array<{title: string, items: Array<{key: string, label: string}>}>} groups
+ */
+export function accountGroups(accounts, categories) {
+	const label = new Map(categories.map((c) => [c.key, c.label]))
+	const groups = [
+		{ title: t('faktura', 'Money and receivables'), items: [] },
+		{ title: t('faktura', 'Revenue'), items: [] },
+		{ title: t('faktura', 'Expenses'), items: [] },
+		{ title: t('faktura', 'Tax keys'), items: [] },
+	]
+	for (const key of Object.keys(accounts)) {
+		if (key.startsWith('revenue_')) {
+			groups[1].items.push({ key, label: revenueLabel(key.slice(8)) })
+		} else if (key.startsWith('expense_')) {
+			groups[2].items.push({ key, label: label.get(key.slice(8)) ?? key.slice(8) })
+		} else if (key.startsWith('bu_input_')) {
+			groups[3].items.push({ key, label: t('faktura', 'BU key input tax {rate} %', { rate: key.slice(9).replace('_', ',') }) })
+		} else {
+			groups[0].items.push({ key, label: baseLabel(key) })
+		}
+	}
+	return groups.filter((g) => g.items.length)
+}
+
+/** @param {string} key account key without prefix */
+function baseLabel(key) {
+	return {
+		debtors: t('faktura', 'Debtors (collective account)'),
+		bank: t('faktura', 'Bank'),
+		cash: t('faktura', 'Cash'),
+		private: t('faktura', 'Private withdrawals'),
+	}[key] ?? key
+}
+
+/** @param {string} key rate or VAT case */
+function revenueLabel(key) {
+	if (/^\d+(_\d+)?$/.test(key)) {
+		return t('faktura', 'Revenue {rate} %', { rate: key.replace('_', ',') })
+	}
+	return {
+		ic_supply: t('faktura', 'Intra-community supplies'),
+		export: t('faktura', 'Exports (third countries)'),
+		rc_eu: t('faktura', 'EU services (reverse charge)'),
+		rc_domestic: t('faktura', 'Domestic reverse charge'),
+		small_business: t('faktura', 'Small business revenue'),
+		exempt: t('faktura', 'Tax-exempt revenue'),
+		not_taxable: t('faktura', 'Not taxable here'),
+	}[key] ?? key
+}
+
+/**
+ * Text of an export warning.
+ *
+ * @param {{code: string, document: string}} w warning
+ */
+export function exportWarning(w) {
+	if (w.code === 'no_revenue_account') {
+		return t('faktura', '{document}: no revenue account for this rate, the line is missing in the export.', { document: w.document })
+	}
+	if (w.code === 'debtors_to_assign') {
+		return n('faktura', '%n customer gets a personal debtor account with this export.', '%n customers get a personal debtor account with this export.', Number(w.document))
+	}
+	if (w.code === 'debtors_assigned') {
+		return n('faktura', '%n customer got a personal debtor account.', '%n customers got a personal debtor account.', Number(w.document))
+	}
+	if (w.code === 'debtor_length') {
+		return t('faktura', 'Debtor account {account}: DATEV expects personal accounts with one digit more than the G/L account length.', { account: w.document })
+	}
+	if (w.code === 'receipt_missing') {
+		return t('faktura', '{document}: no receipt file, the booking has no receipt image.', { document: w.document })
+	}
+	if (w.code === 'creditors_to_assign') {
+		return n('faktura', '%n supplier gets a personal creditor account with this export.', '%n suppliers get a personal creditor account with this export.', Number(w.document))
+	}
+	if (w.code === 'creditors_assigned') {
+		return n('faktura', '%n supplier got a personal creditor account.', '%n suppliers got a personal creditor account.', Number(w.document))
+	}
+	if (w.code === 'creditor_length') {
+		return t('faktura', 'Creditor account {account}: DATEV expects personal accounts with one digit more than the G/L account length.', { account: w.document })
+	}
+	return `${w.document}: ${w.code}`
+}

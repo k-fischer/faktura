@@ -1,0 +1,68 @@
+{
+	"name": "kfischer/faktura",
+	"description": "Invoicing and simple bookkeeping for Nextcloud (AT/DE)",
+	"type": "project",
+	"license": "AGPL-3.0-or-later",
+	"authors": [
+		{
+			"name": "Klaus Fischer",
+			"homepage": "https://kfischer.dev"
+		}
+	],
+	"autoload": {
+		"psr-4": {
+			"OCA\\Faktura\\": "lib/"
+		}
+	},
+	"autoload-dev": {
+		"psr-4": {
+			"OCA\\Faktura\\Tests\\": "tests/"
+		}
+	},
+	"require": {
+		"php": "^8.2",
+		"brick/math": "^0.14",
+		"chillerlan/php-qrcode": "^5.0",
+		"dompdf/dompdf": "^3.1",
+		"horstoeko/zugferd": "^1.0",
+		"twig/twig": "^3.20"
+	},
+	"require-dev": {
+		"bamarni/composer-bin-plugin": "^1.9",
+		"nextcloud/coding-standard": "^1.4",
+		"nextcloud/ocp": "dev-stable34",
+		"phpunit/phpunit": "^11.5"
+	},
+	"config": {
+		"optimize-autoloader": true,
+		"sort-packages": true,
+		"platform": {
+			"php": "8.2"
+		},
+		"allow-plugins": {
+			"bamarni/composer-bin-plugin": true
+		}
+	},
+	"scripts": {
+		"lint": "find . -name \\*.php -not -path './vendor/*' -print0 | xargs -0 -n1 php -l",
+		"cs:check": "php-cs-fixer fix --dry-run --diff",
+		"cs:fix": "php-cs-fixer fix",
+		"test:unit": "phpunit -c tests/phpunit.xml --testsuite unit",
+		"test:integration": "phpunit -c tests/phpunit.integration.xml",
+		"scope": "php build-tools/scope.php",
+		"post-install-cmd": [
+			"@composer bin all install --ansi",
+			"@scope"
+		],
+		"post-update-cmd": [
+			"@composer bin all update --ansi",
+			"@scope"
+		]
+	},
+	"extra": {
+		"bamarni-bin": {
+			"bin-links": true,
+			"forward-command": false
+		}
+	}
+}

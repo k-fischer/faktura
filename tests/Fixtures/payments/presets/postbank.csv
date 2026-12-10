@@ -1,0 +1,11 @@
+﻿Umsätze
+Konto;Filial-/Kontonummer;IBAN;Währung
+Postbank Giro direkt;123 4567890 00;DE89370400440532013000;EUR
+
+1.12.2026 - 9.12.2026
+Letzter Kontostand;;;;1.000,00;EUR
+Vorgemerkte und noch nicht gebuchte Umsätze sind nicht Bestandteil dieser Übersicht.
+Buchungstag;Wert;Umsatzart;Begünstigter / Auftraggeber;Verwendungszweck;IBAN / Kontonummer;BIC;Kundenreferenz;Mandatsreferenz;Gläubiger ID;Fremde Gebühren;Betrag;Abweichender Empfänger;Anzahl der Aufträge;Anzahl der Schecks;Soll;Haben;Währung
+8.12.2026;8.12.2026;SEPA Überweisung;Müller GmbH;RE-2026-0012;DE02100100100006820101;PBNKDEFF;E2E-4711;;;;1200;;;;;1200;EUR
+2.12.2026;2.12.2026;SEPA Lastschrift;Versicherung AG;Beitrag 12/26;DE50250500000101412112;;NOTPROVIDED;M-1;DE26ME000000178466;;-74,8;;;;-74,8;;EUR
+Kontostand;9.12.2026;;;2.125,20;EUR;;;;;;;;;;;;

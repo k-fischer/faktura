@@ -1,0 +1,10 @@
+{# Address field (DIN 5008): return address line, recipient, buyer VAT ID. #}
+<div class="sender-line">{{ seller.name }} · {{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}</div>
+<div class="recipient">
+	{{ buyer.name }}<br>
+	{% if buyer.contact_name|default(null) %}{{ buyer.contact_name }}<br>{% endif %}
+	{% if buyer.street %}{{ buyer.street }}<br>{% endif %}
+	{{ buyer.postal_code }} {{ buyer.city }}<br>
+	{% if buyer.country_code != seller.country_code %}{{ buyerCountry }}<br>{% endif %}
+</div>
+{% if buyer.vat_id %}<div class="buyer-vat">{{ t.buyer_vat_id }}: {{ buyer.vat_id }}</div>{% endif %}

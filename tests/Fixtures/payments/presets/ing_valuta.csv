@@ -1,0 +1,13 @@
+Umsatzanzeige;Datei erstellt am: 09.12.2022 15:23
+
+IBAN;DE89 3704 0044 0532 0130 00
+Kontoname;Girokonto
+Bank;ING-DiBa
+Kunde;Muster IT GmbH
+Zeitraum;01.12.2022 - 09.12.2022
+Saldo;2.146,00;EUR
+
+In der CSV-Datei finden Sie alle bereits gebuchten Umsätze. Die vorgemerkten Umsätze werden nicht aufgenommen, auch wenn sie in Ihrem Internetbanking angezeigt werden.
+
+Buchung;Valuta;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Saldo;Währung;Betrag;Währung
+08.12.2022;08.12.2022;Müller GmbH;Gutschrift;RE-2022-0012;2.146,00;EUR;1.200,00;EUR

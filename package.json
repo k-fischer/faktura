@@ -1,0 +1,44 @@
+{
+	"name": "faktura",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Invoicing and simple bookkeeping for Nextcloud (AT/DE)",
+	"license": "AGPL-3.0-or-later",
+	"type": "module",
+	"scripts": {
+		"build": "vite --mode production build",
+		"dev": "vite --mode development build",
+		"watch": "vite --mode development build --watch",
+		"lint": "eslint src",
+		"lint:fix": "eslint src --fix",
+		"test": "vitest run"
+	},
+	"browserslist": [
+		"extends @nextcloud/browserslist-config"
+	],
+	"engines": {
+		"node": "^22.0.0 || ^24.0.0",
+		"npm": "^10.0.0 || ^11.0.0"
+	},
+	"dependencies": {
+		"@mdi/js": "^7.4.47",
+		"@nextcloud/auth": "^2.6.0",
+		"@nextcloud/axios": "^2.6.0",
+		"@nextcloud/dialogs": "^7.6.0",
+		"@nextcloud/l10n": "^3.4.1",
+		"@nextcloud/router": "^3.2.0",
+		"@nextcloud/vue": "^9.15.0",
+		"vue": "^3.5.47"
+	},
+	"devDependencies": {
+		"@nextcloud/browserslist-config": "^2.2.0",
+		"@nextcloud/eslint-config": "^9.0.1",
+		"@nextcloud/vite-config": "^2.5.4",
+		"@vitejs/plugin-vue": "^6.1.1",
+		"@vue/test-utils": "^2.6.0",
+		"eslint": "^10.16.0",
+		"jsdom": "^27.0.1",
+		"vite": "^7.3.8",
+		"vitest": "^3.2.7"
+	}
+}

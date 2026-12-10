@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { getCanonicalLocale, n, t } from '@nextcloud/l10n'
+
+/** @param {string} type document type */
+export function typeLabel(type) {
+	return {
+		invoice: t('faktura', 'Invoice'),
+		credit_note: t('faktura', 'Credit note'),
+		quote: t('faktura', 'Quote'),
+	}[type] ?? type
+}
+
+/** @param {string} status document status */
+export function statusLabel(status) {
+	return {
+		draft: t('faktura', 'Draft'),
+		final: t('faktura', 'Issued'),
+		sent: t('faktura', 'Sent'),
+		accepted: t('faktura', 'Accepted'),
+		rejected: t('faktura', 'Rejected'),
+	}[status] ?? status
+}
+
+/** @param {string|null} date "YYYY-MM-DD" */
+export function formatDate(date) {
+	if (!date) {
+		return ''
+	}
+	const [y, m, d] = date.slice(0, 10).split('-').map(Number)
+	return new Intl.DateTimeFormat(getCanonicalLocale(), { dateStyle: 'medium', timeZone: 'UTC' }).format(Date.UTC(y, m - 1, d))
+}
+
+/**
+ * Human-readable list of the data the e-invoice still needs.
+ *
+ * @param {string[]} keys e.g. ["seller.street", "buyer.email"]
+ * @param {string} [purpose] 'finalize' or 'peppol'
+ */
+export function missingDataText(keys, purpose = 'finalize') {
+	const labels = {
+		'seller.vat_id': t('faktura', 'VAT ID or tax number of your company'),
+		'buyer.vat_id': t('faktura', 'VAT ID of the customer'),
+		'seller.name': t('faktura', 'name of your company'),
+		'seller.street': t('faktura', 'street of your company'),
+		'seller.postal_code': t('faktura', 'postal code of your company'),
+		'seller.city': t('faktura', 'city of your company'),
+		'seller.country_code': t('faktura', 'country of your company'),
+		'seller.email': t('faktura', 'e-mail of your company'),
+		'seller.phone': t('faktura', 'phone number of your company'),
+		'buyer.name': t('faktura', 'customer name'),
+		'buyer.postal_code': t('faktura', 'postal code of the customer'),
+		'buyer.city': t('faktura', 'city of the customer'),
+		'buyer.country_code': t('faktura', 'country of the customer'),
+		'buyer.email': t('faktura', 'e-mail of the customer'),
+		'document.buyer_reference': t('faktura', 'buyer reference / Leitweg-ID'),
+		'seller.peppol_id': t('faktura', 'Peppol ID of your company (or a VAT ID it can be derived from)'),
+		'buyer.peppol_id': t('faktura', 'Peppol ID of the customer (or a VAT ID it can be derived from)'),
+	}
+	const list = keys.map((k) => labels[k] ?? k).join(', ')
+	return purpose === 'peppol'
+		? t('faktura', 'For the Peppol file, please add: {list}.', { list })
+		: t('faktura', 'Before finalizing, please add: {list}.', { list })
+}
+
+/** @return {string} today as "YYYY-MM-DD" in local time */
+export function localToday() {
+	const d = new Date()
+	return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+}
+
+/**
+ * Whole days from one "YYYY-MM-DD" date to another
+ *
+ * @param {string} from start date
+ * @param {string} to end date
+ */
+export function daysBetween(from, to) {
+	const day = (s) => Date.UTC(...s.slice(0, 10).split('-').map((n, i) => Number(n) - (i === 1 ? 1 : 0)))
+	return Math.round((day(to) - day(from)) / 86400000)
+}
+
+/**
+ * One status per list row, as the user thinks about it: draft, open (due in n days),
+ * overdue (n days), partly paid, paid; quotes keep their own states.
+ *
+ * @param {object} row document from the list API
+ * @param {string} today "YYYY-MM-DD"
+ * @return {{ key: string, label: string }} key is draft|open|overdue|partial|paid|sent|accepted|rejected|final
+ */
+export function listStatus(row, today) {
+	if (row.status === 'draft') {
+		return { key: 'draft', label: statusLabel('draft') }
+	}
+	if (row.type === 'quote') {
+		return { key: row.status, label: statusLabel(row.status) }
+	}
+	if (row.type !== 'invoice') {
+		return { key: 'final', label: statusLabel('final') }
+	}
+	if (row.paymentStatus === 'paid') {
+		return { key: 'paid', label: t('faktura', 'Paid') }
+	}
+	const due = row.dueDate ? daysBetween(today, row.dueDate) : null
+	if (due !== null && due < 0) {
+		return { key: 'overdue', label: n('faktura', 'Overdue · %n day', 'Overdue · %n days', -due) }
+	}
+	const prefix = row.paymentStatus === 'partial' ? t('faktura', 'Partly paid') : t('faktura', 'Open')
+	if (due === null) {
+		return { key: row.paymentStatus === 'partial' ? 'partial' : 'open', label: prefix }
+	}
+	return {
+		key: row.paymentStatus === 'partial' ? 'partial' : 'open',
+		label: due === 0 ? prefix + ' · ' + t('faktura', 'due today') : prefix + ' · ' + n('faktura', 'due in %n day', 'due in %n days', due),
+	}
+}
+
+/**
+ * Open amount of a list row in cents (0 for drafts, quotes and credit notes)
+ *
+ * @param {object} row document from the list API
+ */
+export function openCents(row) {
+	return row.type === 'invoice' && row.status === 'final' ? Math.max(0, (row.grossTotal ?? 0) - (row.paidTotal ?? 0)) : 0
+}

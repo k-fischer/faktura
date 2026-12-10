@@ -1,0 +1,345 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Integration\Service;
+
+use OCA\Faktura\Db\BankEntry;
+use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\Document;
+use OCA\Faktura\Db\PaymentMapper;
+use OCA\Faktura\Exception\MappingRequiredException;
+use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Export\Accounting\AccountingSettings;
+use OCA\Faktura\Export\Accounting\BookingCollector;
+use OCA\Faktura\Service\BankAccountService;
+use OCA\Faktura\Service\BankImportService;
+use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\CustomerService;
+use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\PaymentService;
+use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+
+final class BankImportServiceTest extends TestCase {
+	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
+		'faktura_bank_entries', 'faktura_bank_imports', 'faktura_bank_accounts', 'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
+	private const USER = 'faktura-bank-test';
+
+	private DocumentService $documents;
+	private BankImportService $bank;
+	private int $companyId;
+	private int $customerId;
+
+	protected function setUp(): void {
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists(self::USER)) {
+			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
+		}
+		$this->documents = Server::get(DocumentService::class);
+		$this->bank = Server::get(BankImportService::class);
+		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
+			'name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678', 'iban' => 'AT611904300234573201',
+			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
+		])->getId();
+		$this->customerId = Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020',
+		])->getId();
+	}
+
+	protected function tearDown(): void {
+		$db = Server::get(IDBConnection::class);
+		foreach (self::TABLES as $table) {
+			$qb = $db->getQueryBuilder();
+			$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		}
+		$qb = $db->getQueryBuilder();
+		$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		if ($folder->nodeExists('Faktura')) {
+			$folder->get('Faktura')->delete();
+		}
+	}
+
+	/** Final invoice, net amount + 20 % VAT. */
+	private function invoice(string $net = '100'): Document {
+		$draft = $this->documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $this->customerId,
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => $net, 'vatRateKey' => 'standard']],
+		]);
+		return $this->documents->finalize(self::USER, $this->companyId, $draft->getId());
+	}
+
+	private function reload(Document $d): Document {
+		return $this->documents->get(self::USER, $this->companyId, $d->getId())['document'];
+	}
+
+	private static function camt(string ...$entries): string {
+		return '<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt>'
+			. '<GrpHdr><MsgId>1</MsgId><CreDtTm>2026-12-09T00:00:00</CreDtTm></GrpHdr><Stmt><Id>1</Id>'
+			. '<Acct><Id><IBAN>AT611904300234573201</IBAN></Id></Acct>' . implode('', $entries) . '</Stmt></BkToCstmrStmt></Document>';
+	}
+
+	private static function entry(string $amount, string $text, string $ref, string $name = 'Beispiel GmbH', string $iban = 'AT022050302101023600', string $sign = 'CRDT'): string {
+		return "<Ntry><Amt Ccy=\"EUR\">$amount</Amt><CdtDbtInd>$sign</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-12-08</Dt></BookgDt>"
+			. "<AcctSvcrRef>$ref</AcctSvcrRef><BkTxCd/><NtryDtls><TxDtls><RltdPties><Dbtr><Nm>$name</Nm></Dbtr><DbtrAcct><Id><IBAN>$iban</IBAN></Id></DbtrAcct></RltdPties>"
+			. "<RmtInf><Ustrd>$text</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>";
+	}
+
+	public function testImportBooksCertainMatchesAndKeepsTheRestOpen(): void {
+		$a = $this->invoice('100');   // 120.00
+		$b = $this->invoice('50');    // 60.00
+		$xml = self::camt(
+			self::entry('120.00', 'Rechnung ' . $a->getNumber(), 'R1'),
+			self::entry('30.00', 'Teilzahlung ' . $b->getNumber(), 'R2'),
+			self::entry('9.99', 'Irgendwas', 'R3', 'Fremd'),
+		);
+
+		$result = $this->bank->import(self::USER, $this->companyId, 'auszug.xml', $xml);
+
+		self::assertSame('camt053', $result['import']->getSource());
+		self::assertSame(3, $result['import']->getEntryCount());
+		self::assertSame(1, $result['import']->getBookedCount());
+		self::assertSame(2, $result['open']);
+		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
+		self::assertSame('open', $this->reload($b)->getPaymentStatus());
+
+		$open = $this->bank->entries(self::USER, $this->companyId, 'open');
+		self::assertCount(2, $open);
+		$partial = array_values(array_filter($open, static fn ($e) => $e['amount'] === 3000))[0];
+		self::assertSame('confirm', $partial['matchStatus']);
+		self::assertSame($b->getId(), $partial['proposals'][0]['allocations'][0]['documentId']);
+
+		// The user confirms the partial payment
+		$this->bank->confirm(self::USER, $this->companyId, $partial['id'], [['documentId' => $b->getId(), 'amount' => '30.00']]);
+		self::assertSame('partial', $this->reload($b)->getPaymentStatus());
+		self::assertSame(3000, $this->reload($b)->getPaidTotal());
+
+		// Re-import of the same file: everything is a duplicate
+		$again = $this->bank->import(self::USER, $this->companyId, 'auszug.xml', $xml);
+		self::assertSame(0, $again['import']->getEntryCount());
+		self::assertSame(3, $again['import']->getDuplicateCount());
+
+		$booked = $this->bank->entries(self::USER, $this->companyId, 'booked');
+		self::assertCount(2, $booked);
+		self::assertSame($b->getNumber(), array_values(array_filter($booked, static fn ($e) => $e['amount'] === 3000))[0]['payments'][0]['documentNumber']);
+	}
+
+	public function testZipArchiveWithSeveralStatements(): void {
+		$a = $this->invoice('100');
+		$day1 = self::camt(self::entry('120.00', 'Rechnung ' . $a->getNumber(), 'R1'));
+		$day2 = self::camt(self::entry('9.99', 'Irgendwas', 'R2', 'Fremd'));
+		$month = self::camt(self::entry('120.00', 'Rechnung ' . $a->getNumber(), 'R1'), self::entry('9.99', 'Irgendwas', 'R2', 'Fremd'));
+		$path = tempnam(sys_get_temp_dir(), 'faktura-test');
+		$zip = new \ZipArchive();
+		$zip->open($path, \ZipArchive::OVERWRITE);
+		$zip->addFromString('01.xml', $day1);
+		$zip->addFromString('02.xml', $day2);
+		$zip->addFromString('monat.xml', $month);
+		$zip->close();
+		$content = (string)file_get_contents($path);
+		unlink($path);
+
+		$result = $this->bank->import(self::USER, $this->companyId, 'auszuege.zip', $content);
+		self::assertSame('camt053', $result['import']->getSource());
+		self::assertSame(2, $result['import']->getEntryCount(), 'overlapping monthly statement taken once');
+		self::assertSame(1, $result['import']->getBookedCount());
+		self::assertSame('AT611904300234573201', $result['import']->getAccountIban());
+		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
+	}
+
+	public function testBankAccountsAreAssignedAndKeepTheirCsvMapping(): void {
+		$accounts = Server::get(BankAccountService::class);
+		// First CAMT import creates the first account with the statement IBAN
+		$a = $this->invoice('100');
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('120.00', 'Rechnung ' . $a->getNumber(), 'A1')));
+		$list = $accounts->list(self::USER, $this->companyId);
+		self::assertCount(1, $list);
+		self::assertSame('Bankkonto', $list[0]->getName());
+		self::assertSame('AT611904300234573201', $list[0]->getIban());
+		$main = (int)$list[0]->getId();
+		$accounts->update(self::USER, $this->companyId, $main, ['name' => 'Girokonto', 'iban' => 'AT611904300234573201', 'ledgerAccount' => '2810']);
+
+		// A second account; a CSV without IBAN now needs a choice
+		$second = $accounts->create(self::USER, $this->companyId, ['name' => 'Sparbuch', 'iban' => 'AT48 3200 0000 1234 5864']);
+		self::assertSame('AT483200000012345864', $second->getIban());
+		$csv = "Buchungsdatum;Betrag;Auftraggeber;Verwendungszweck\n08.12.2026;5,00;Bank;Zinsen\n";
+		$mapping = ['columns' => ['bookingDate' => 'Buchungsdatum', 'amount' => 'Betrag', 'counterpartyName' => 'Auftraggeber', 'remittance' => 'Verwendungszweck']];
+		try {
+			$this->bank->import(self::USER, $this->companyId, 'spar.csv', $csv, $mapping, true);
+			self::fail('account must be chosen');
+		} catch (ValidationException $e) {
+			self::assertArrayHasKey('bankAccountId', $e->errors);
+		}
+		$result = $this->bank->import(self::USER, $this->companyId, 'spar.csv', $csv, $mapping, true, (int)$second->getId());
+		self::assertSame((int)$second->getId(), $result['import']->getBankAccountId());
+		self::assertNull($this->bank->csvMapping(self::USER, $this->companyId, $main));
+		self::assertSame('Buchungsdatum', $this->bank->csvMapping(self::USER, $this->companyId, (int)$second->getId())['columns']['bookingDate']);
+
+		// A CAMT file of the first account is assigned by IBAN even when the other one was chosen
+		$b = $this->invoice('50');
+		$camt = $this->bank->import(self::USER, $this->companyId, 'b.xml', self::camt(self::entry('60.00', 'Rechnung ' . $b->getNumber(), 'B1')), null, false, (int)$second->getId());
+		self::assertSame($main, $camt['import']->getBankAccountId());
+		self::assertStringContainsString('Girokonto', implode(' ', $camt['import']->jsonSerialize()['warnings']));
+
+		// The payment remembers the account; the booking export uses its G/L account
+		$payments = Server::get(PaymentMapper::class)->findForExport($this->companyId, '2026-01-01', '2100-01-01');
+		self::assertSame([$main, $main], array_column($payments, 'bank_account_id'));
+		$company = Server::get(CompanyMapper::class)->find($this->companyId);
+		$bookings = Server::get(BookingCollector::class)->collect($company, AccountingSettings::of($company), '2026-01-01', '2100-01-01')['bookings'];
+		$paymentAccounts = array_map(static fn ($b) => $b->account, array_values(array_filter($bookings, static fn ($b) => $b->kind === 'payment')));
+		self::assertSame(['2810', '2810'], $paymentAccounts);
+	}
+
+	public function testLearnedIbanHelpsNextTime(): void {
+		$a = $this->invoice('100');
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('120.00', $a->getNumber(), 'X1', 'B. GmbH', 'AT483200000012345864')));
+		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
+
+		// Same payer account, no invoice number, unknown name: amount 35 + learned IBAN 25 = suggestion only
+		$b = $this->invoice('10');
+		$this->bank->import(self::USER, $this->companyId, 'b.xml', self::camt(self::entry('12.00', 'Danke', 'X2', 'Buchhaltung', 'AT483200000012345864')));
+		$open = $this->bank->entries(self::USER, $this->companyId, 'open');
+		self::assertSame('confirm', $open[0]['matchStatus']);
+		self::assertContains('iban', $open[0]['proposals'][0]['reasons']);
+		self::assertSame($b->getId(), $open[0]['proposals'][0]['allocations'][0]['documentId']);
+
+		// With a matching name as well it is booked automatically (35 + 25 + 20)
+		$c = $this->invoice('20');
+		$this->bank->import(self::USER, $this->companyId, 'c.xml', self::camt(self::entry('24.00', 'Danke', 'X3', 'Beispiel Ges.m.b.H.', 'AT483200000012345864')));
+		self::assertSame('paid', $this->reload($c)->getPaymentStatus());
+	}
+
+	public function testIgnoreAndReopenBookedEntryDeletesPayments(): void {
+		$a = $this->invoice('100');
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('120.00', $a->getNumber(), 'Y1'), self::entry('5.00', 'Zinsen', 'Y2', 'Bank')));
+		$booked = $this->bank->entries(self::USER, $this->companyId, 'booked')[0];
+		$this->bank->reopen(self::USER, $this->companyId, $booked['id']);
+		self::assertSame('open', $this->reload($a)->getPaymentStatus());
+		self::assertCount(2, $this->bank->entries(self::USER, $this->companyId, 'open'));
+
+		$interest = array_values(array_filter($this->bank->entries(self::USER, $this->companyId, 'open'), static fn ($e) => $e['amount'] === 500))[0];
+		$entry = $this->bank->ignore(self::USER, $this->companyId, $interest['id']);
+		self::assertSame(BankEntry::STATUS_IGNORED, $entry->getStatus());
+		self::assertCount(1, $this->bank->entries(self::USER, $this->companyId, 'ignored'));
+	}
+
+	public function testConfirmValidatesAmountsAndDirection(): void {
+		$a = $this->invoice('100');
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('50.00', 'x', 'Z1', 'Fremd', 'AT483200000012345864')));
+		$entry = $this->bank->entries(self::USER, $this->companyId, 'open')[0];
+		try {
+			$this->bank->confirm(self::USER, $this->companyId, $entry['id'], [['documentId' => $a->getId(), 'amount' => '50.01']]);
+			self::fail('more than the transaction');
+		} catch (ValidationException $e) {
+			self::assertArrayHasKey('allocations', $e->errors);
+		}
+		$credit = $this->documents->derive(self::USER, $this->companyId, $a->getId(), 'credit_note');
+		$credit = $this->documents->finalize(self::USER, $this->companyId, $credit->getId());
+		$this->expectException(ValidationException::class);
+		$this->bank->confirm(self::USER, $this->companyId, $entry['id'], [['documentId' => $credit->getId(), 'amount' => '10']]);
+	}
+
+	public function testPreviewStoresNothingAndFlagsTheSamePeriodInAnotherFormat(): void {
+		$a = $this->invoice('100'); // 120.00
+		$xml = self::camt(self::entry('120.00', 'Rechnung ' . $a->getNumber(), 'P1'), self::entry('7.00', 'Spende', 'P2', 'Verein'));
+
+		$preview = $this->bank->preview(self::USER, $this->companyId, $xml);
+		self::assertSame(['new', 'new'], array_column($preview['rows'], 'status'));
+		self::assertSame([true, false], array_column($preview['rows'], 'booked'));
+		self::assertSame([], $this->bank->entries(self::USER, $this->companyId, 'open'), 'preview stores nothing');
+		self::assertSame([], $this->bank->history(self::USER, $this->companyId));
+		self::assertSame('open', $this->reload($a)->getPaymentStatus());
+
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', $xml);
+		self::assertSame(['duplicate', 'duplicate'], array_column($this->bank->preview(self::USER, $this->companyId, $xml)['rows'], 'status'));
+
+		// The same period as CSV: other fingerprints, but same day, amount and counterparty
+		$csv = "Buchungsdatum;Betrag;Auftraggeber;Verwendungszweck\n08.12.2026;120,00;Beispiel GmbH;Re " . $a->getNumber() . "\n"
+			. "08.12.2026;7,00;Verein;Spende Dez\n08.12.2026;7,00;Verein;zweite Spende\n08.12.2026;9,00;Andere;Neu\n";
+		$mapping = ['columns' => ['bookingDate' => 'Buchungsdatum', 'amount' => 'Betrag', 'counterpartyName' => 'Auftraggeber', 'remittance' => 'Verwendungszweck']];
+		$accountId = (int)$this->bank->history(self::USER, $this->companyId)[0]->getBankAccountId();
+		$rows = $this->bank->preview(self::USER, $this->companyId, $csv, $mapping, $accountId)['rows'];
+		// Each stored entry explains one transaction only: the second 7.00 is new
+		self::assertSame(['possible_duplicate', 'possible_duplicate', 'new', 'new'], array_column($rows, 'status'));
+
+		// Possible duplicates the user leaves out are not imported
+		$result = $this->bank->import(self::USER, $this->companyId, 'b.csv', $csv, $mapping, false, $accountId, [0, 1]);
+		self::assertSame(2, $result['import']->getEntryCount());
+		self::assertSame(2, $result['import']->getDuplicateCount());
+	}
+
+	public function testCsvNeedsMappingOnceThenUsesStoredOne(): void {
+		$a = $this->invoice('100');
+		$csv = "Buchungsdatum;Betrag;Auftraggeber;Verwendungszweck\n08.12.2026;120,00;Beispiel GmbH;" . $a->getNumber() . "\n";
+		try {
+			$this->bank->import(self::USER, $this->companyId, 'konto.csv', $csv);
+			self::fail('mapping required');
+		} catch (MappingRequiredException $e) {
+			self::assertSame(';', $e->delimiter);
+			self::assertSame('Buchungsdatum', $e->preview[0][0]);
+		}
+		$mapping = ['columns' => ['bookingDate' => 'Buchungsdatum', 'amount' => 'Betrag', 'counterpartyName' => 'Auftraggeber', 'remittance' => 'Verwendungszweck']];
+		$result = $this->bank->import(self::USER, $this->companyId, 'konto.csv', $csv, $mapping, true);
+		self::assertSame(1, $result['import']->getBookedCount());
+		self::assertSame('Buchungsdatum', $this->bank->csvMapping(self::USER, $this->companyId)['columns']['bookingDate']);
+
+		$b = $this->invoice('10');
+		$second = $this->bank->import(self::USER, $this->companyId, 'konto2.csv', "Buchungsdatum;Betrag;Auftraggeber;Verwendungszweck\n09.12.2026;12,00;Beispiel GmbH;" . $b->getNumber() . "\n");
+		self::assertSame('csv', $second['import']->getSource());
+		self::assertSame('paid', $this->reload($b)->getPaymentStatus());
+	}
+
+	private static function vrExport(string $amount, string $reference): string {
+		return "\u{FEFF}Bezeichnung Auftragskonto;IBAN Auftragskonto;BIC Auftragskonto;Bankname Auftragskonto;Buchungstag;Valutadatum;Name Zahlungsbeteiligter;IBAN Zahlungsbeteiligter;BIC (SWIFT-Code) Zahlungsbeteiligter;Buchungstext;Verwendungszweck;Betrag;Waehrung;Saldo nach Buchung;Bemerkung;Gekennzeichneter Umsatz;Glaeubiger ID;Mandatsreferenz\r\n"
+			. "Geschäftskonto;DE89370400440532013000;GENODEF1XXX;VR Bank;08.12.2026;08.12.2026;Beispiel GmbH;DE02100100100006820101;PBNKDEFF;Gutschrift;$reference;$amount;EUR;1000;;;;\r\n";
+	}
+
+	public function testKnownBankExportImportsWithoutMapping(): void {
+		$a = $this->invoice('100');
+		$result = $this->bank->import(self::USER, $this->companyId, 'Umsaetze.csv', self::vrExport('120,00', (string)$a->getNumber()));
+		self::assertSame('Volksbank / Raiffeisenbank DE (VR Banking)', $result['preset']);
+		self::assertSame(1, $result['import']->getBookedCount());
+		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
+		self::assertNull($this->bank->csvMapping(self::USER, $this->companyId));
+	}
+
+	public function testStoredMappingThatFitsWinsOverPreset(): void {
+		// The company maps the payer from "Buchungstext" on purpose; the stored mapping must be used.
+		$this->bank->saveCsvMapping(self::USER, $this->companyId, ['columns' => [
+			'bookingDate' => 'Buchungstag', 'amount' => 'Betrag', 'counterpartyName' => 'Buchungstext', 'remittance' => 'Verwendungszweck',
+		]]);
+		$result = $this->bank->import(self::USER, $this->companyId, 'Umsaetze.csv', self::vrExport('5,00', 'Spende'));
+		self::assertNull($result['preset']);
+		$entries = $this->bank->entries(self::USER, $this->companyId, 'open');
+		self::assertSame('Gutschrift', $entries[0]['counterpartyName']);
+	}
+
+	public function testStoredMappingThatDoesNotFitAsksAgain(): void {
+		$this->bank->saveCsvMapping(self::USER, $this->companyId, ['columns' => ['bookingDate' => 'Buchungsdatum', 'amount' => 'Betrag']]);
+		$this->expectException(MappingRequiredException::class);
+		$this->bank->import(self::USER, $this->companyId, 'other.csv', "Datum;Umsatz\n08.12.2026;12,00\n");
+	}
+
+	public function testPaypalExportIsDetected(): void {
+		$a = $this->invoice('100');
+		$csv = "\"Datum\",\"Name\",\"Status\",\"Währung\",\"Brutto\",\"Gebühr\",\"Transaktionscode\",\"Rechnungsnummer\"\n"
+			. '"08.12.2026","Beispiel GmbH","Abgeschlossen","EUR","120,00","-4,20","PP-1","' . $a->getNumber() . "\"\n";
+		$result = $this->bank->import(self::USER, $this->companyId, 'paypal.csv', $csv);
+		self::assertSame('paypal', $result['import']->getSource());
+		$payments = Server::get(PaymentService::class)->list(self::USER, $this->companyId, $a->getId());
+		self::assertSame('paypal', $payments[0]->getMethod());
+		self::assertSame(12000, $payments[0]->getAmount());
+	}
+
+	public function testOtherUsersHaveNoAccess(): void {
+		$this->expectException(\OCA\Faktura\Exception\ForbiddenException::class);
+		$this->bank->entries('someone-else', $this->companyId, 'open');
+	}
+}

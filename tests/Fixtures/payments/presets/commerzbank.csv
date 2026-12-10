@@ -1,0 +1,4 @@
+﻿Buchungstag;Wertstellung;Umsatzart;Buchungstext;Betrag;Währung;IBAN Kontoinhaber;Kategorie
+08.12.2026;08.12.2026;Gutschrift;Müller GmbH RE-2026-0012 End-to-End-Ref.: E2E-4711;1200;EUR;DE79500400000123456700;
+07.12.2026;07.12.2026;Zinsen/Entgelte;Zum 1.1.27 ändern wir unsere Geschäftsbedingungen;0;EUR;DE79500400000123456700;
+06.12.2026;06.12.2026;Lastschrift;Telekom Deutschland GmbH Rechnung 12/2026;-54,1;EUR;DE79500400000123456700;

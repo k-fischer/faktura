@@ -1,0 +1,228 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<template>
+	<div class="dunning-list">
+		<h2>{{ t('faktura', 'Overdue invoices') }}</h2>
+		<p class="dunning-list__hint">
+			{{ t('faktura', 'Levels, fees and interest are set in the company settings. Record payments in the invoice.') }}
+		</p>
+		<NcNoteCard v-if="error" type="error" :text="error" />
+		<NcLoadingIcon v-else-if="loading" :size="32" />
+		<NcEmptyContent v-else-if="rows.length === 0" :name="t('faktura', 'No overdue invoices')" />
+		<div v-else class="dunning-list__scroll">
+			<table class="dunning-list__table">
+				<thead>
+					<tr>
+						<th>{{ t('faktura', 'No.') }}</th>
+						<th>{{ t('faktura', 'Customer') }}</th>
+						<th>{{ t('faktura', 'Due') }}</th>
+						<th class="num">
+							{{ t('faktura', 'Open') }}
+						</th>
+						<th>{{ t('faktura', 'Last reminder') }}</th>
+						<th>{{ t('faktura', 'Next step') }}</th>
+						<th />
+					</tr>
+				</thead>
+				<tbody>
+					<tr v-for="row in rows" :key="row.documentId">
+						<td>
+							<a href="#" @click.prevent="$emit('open', row.documentId)">{{ row.number }}</a>
+						</td>
+						<td>{{ row.customerName }}</td>
+						<td>
+							{{ formatDate(row.dueDate) }}
+							<div class="dunning-list__muted">
+								{{ n('faktura', '%n day overdue', '%n days overdue', row.daysOverdue) }}
+							</div>
+						</td>
+						<td class="num">
+							{{ formatMoney(row.openAmount, row.currency) }}
+						</td>
+						<td>
+							<template v-if="row.lastReminder">
+								<a :href="api.dunning.pdfUrl(companyId, row.lastReminder.id)" target="_blank">
+									{{ t('faktura', 'Level {level} of {date}', { level: row.lastReminder.level, date: formatDate(row.lastReminder.issueDate) }) }}
+								</a>
+								<div class="dunning-list__muted">
+									{{ row.lastReminder.sentAt ? t('faktura', 'sent') : t('faktura', 'not sent yet') }}
+								</div>
+							</template>
+							<template v-else>
+								–
+							</template>
+						</td>
+						<td>
+							<span class="badge" :class="{ 'badge--due': row.reminderDue }">{{ row.nextLevelName }}</span>
+							<div class="dunning-list__muted">
+								{{ row.reminderDue ? t('faktura', 'due now') : t('faktura', 'from {date}', { date: formatDate(row.nextDueOn) }) }}
+							</div>
+						</td>
+						<td>
+							<div class="dunning-list__actions">
+								<NcButton
+									v-if="!isViewer"
+									:variant="row.reminderDue ? 'primary' : 'secondary'"
+									:disabled="busy === row.documentId"
+									@click="remind(row)">
+									{{ t('faktura', 'Create reminder') }}
+								</NcButton>
+								<NcActions>
+									<NcActionButton v-if="!isViewer && row.lastReminder && !row.lastReminder.sentAt" @click="mailing = row.lastReminder.id">
+										{{ t('faktura', 'Send last reminder by e-mail') }}
+									</NcActionButton>
+									<NcActionButton @click="$emit('open', row.documentId)">
+										{{ t('faktura', 'Open invoice / record payment') }}
+									</NcActionButton>
+								</NcActions>
+							</div>
+						</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+
+		<SendMailDialog
+			v-if="mailing"
+			:companyId="companyId"
+			:dunningId="mailing"
+			@close="mailing = null"
+			@sent="onSent" />
+	</div>
+</template>
+
+<script setup>
+import { showError, showSuccess } from '@nextcloud/dialogs'
+import { n, t } from '@nextcloud/l10n'
+import { onMounted, ref } from 'vue'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActions from '@nextcloud/vue/components/NcActions'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import SendMailDialog from '../documents/SendMailDialog.vue'
+import { api } from '../api.js'
+import { formatDate } from '../documents.js'
+import { formatMoney } from '../dunning.js'
+import { isViewer } from '../store.js'
+
+const props = defineProps({
+	companyId: { type: Number, required: true },
+})
+defineEmits(['open'])
+
+const rows = ref([])
+const loading = ref(true)
+const error = ref('')
+const busy = ref(null)
+const mailing = ref(null)
+
+async function load() {
+	try {
+		rows.value = await api.dunning.overdue(props.companyId)
+	} catch (e) {
+		error.value = e.message
+	} finally {
+		loading.value = false
+	}
+}
+
+/** @param {object} row overdue invoice */
+async function remind(row) {
+	if (!row.reminderDue && !window.confirm(t('faktura', 'The waiting period for this level has not passed yet. Create the reminder anyway?'))) {
+		return
+	}
+	busy.value = row.documentId
+	try {
+		const created = await api.dunning.create(props.companyId, row.documentId)
+		window.open(api.dunning.pdfUrl(props.companyId, created.id), '_blank')
+		await load()
+		if (row.customerEmail) {
+			mailing.value = created.id
+		}
+	} catch (e) {
+		showError(e.message)
+	} finally {
+		busy.value = null
+	}
+}
+
+function onSent() {
+	mailing.value = null
+	showSuccess(t('faktura', 'E-mail sent'))
+	load()
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.dunning-list {
+	box-sizing: border-box;
+	padding: 16px 24px 48px 56px;
+}
+
+.dunning-list h2 {
+	margin: 0 0 8px;
+}
+
+.dunning-list__hint,
+.dunning-list__muted {
+	color: var(--color-text-maxcontrast);
+}
+
+.dunning-list__scroll {
+	overflow-x: auto;
+}
+
+.dunning-list__table {
+	width: 100%;
+	border-collapse: collapse;
+	margin-top: 12px;
+}
+
+.dunning-list__table th {
+	text-align: start;
+	color: var(--color-text-maxcontrast);
+	font-weight: normal;
+	padding: 8px;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.dunning-list__table td {
+	padding: 8px;
+	border-bottom: 1px solid var(--color-border);
+	vertical-align: top;
+}
+
+.dunning-list__table a {
+	text-decoration: underline;
+}
+
+.dunning-list__actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	justify-content: flex-end;
+}
+
+.num {
+	text-align: end !important;
+	font-variant-numeric: tabular-nums;
+}
+
+.badge {
+	border-radius: var(--border-radius-pill);
+	padding: 2px 10px;
+	background-color: var(--color-background-dark);
+}
+
+.badge--due {
+	background-color: var(--color-warning);
+	color: var(--color-warning-text, black);
+}
+</style>

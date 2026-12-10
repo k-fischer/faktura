@@ -1,0 +1,8 @@
+Umsätze Girokonto;Kundennummer: 1234567 / Muster IT GmbH;;;;;;;;;;;;;;;;;
+01.12.2026 - 09.12.2026;;;;;;;;;;;;;;;;;;
+Alter Kontostand;;;;1.000,00;EUR;;;;;;;;;;;;;
+Vorgemerkte und noch nicht gebuchte Umsätze sind nicht Bestandteil dieser Übersicht.;;;;;;;;;;;;;;;;;;
+Buchungstag;Wert;Umsatzart;Begünstigter / Auftraggeber;Verwendungszweck;IBAN;BIC;Kundenreferenz;Mandatsreferenz ;Gläubiger ID;Fremde Gebühren;Betrag;Abweichender Empfänger;Abweichender Auftraggeber;Anzahl der Aufträge;Anzahl der Schecks;Soll;Haben;Währung
+08.12.2026;08.12.2026;"SEPA-Überweisung von";Müller GmbH;RE-2026-0012;DE02100100100006820101;PBNKDEFF;E2E-4711;;;;;;;;;;1.200,00;EUR
+07.12.2026;07.12.2026;"SEPA-Lastschrift von";Telekom Deutschland GmbH;Rechnung 12/2026;DE02300500000000000000;WELADEDDXXX;;M-1;DE1234567890;;;;;;;-54,00;;EUR
+Kontostand;09.12.2026;;;2.146,00;EUR;;;;;;;;;;;;;

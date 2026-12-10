@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Country;
+
+use DateTimeImmutable;
+use OCA\Faktura\EInvoice\InvoiceData;
+
+/**
+ * Everything that differs between countries lives behind this interface.
+ * The core must never contain country-specific constants.
+ *
+ * Phase 1 covers VAT and invoicing; mileage, per diems, tax form codes and
+ * export formats will be added in later phases.
+ */
+interface CountryModule {
+	/** ISO 3166-1 alpha-2 code, e.g. "AT". */
+	public function getCode(): string;
+
+	/**
+	 * Domestic VAT rates valid on the given date (date of supply).
+	 *
+	 * @return list<VatRate>
+	 */
+	public function getVatRates(DateTimeImmutable $date): array;
+
+	/** Default note printed on invoices of small businesses (no VAT charged). */
+	public function getSmallBusinessNote(string $language = 'de'): string;
+
+	/**
+	 * Note required on the invoice for a VAT category without tax (BT-120),
+	 * e.g. reverse charge. Null for categories that need no note.
+	 */
+	public function getExemptionNote(string $category, string $language = 'de'): ?string;
+
+	/** Minimum retention period for invoices and receipts, in years. */
+	public function getRetentionYears(): int;
+
+	/**
+	 * Turnover limits of the small business scheme in EUR (decimal strings):
+	 * "previous" for the previous calendar year, "current" for the current
+	 * one. Above "current" the scheme ends with the turnover that crosses it.
+	 *
+	 * @return array{previous: string, current: string, note: string}
+	 */
+	public function getSmallBusinessLimits(): array;
+
+	/**
+	 * Tax form field for each expense category of the cash-basis summary
+	 * (AT: Kennzahl of the Beilage E 1a, DE: line label of the Anlage EÜR).
+	 *
+	 * @return array<string, string> category key => form field
+	 */
+	public function getExpenseFormFields(): array;
+
+	/**
+	 * Cash-basis income: form field of the operating income and how VAT is
+	 * treated ("net": VAT is neither income nor expense, AT net method;
+	 * "gross": received VAT is income and paid input tax is an expense, DE EÜR).
+	 *
+	 * @return array{incomeField: string, vatMethod: 'net'|'gross', vatIncomeField: string, inputTaxField: string}
+	 */
+	public function getCashBasisRules(bool $smallBusiness): array;
+
+	/**
+	 * Flat travel allowances for business trips of the owner, valid on the
+	 * trip date: mileage per km by car and the per diem for the absence.
+	 *
+	 * @return array{kmRateCents: int, perDiemCents: int, note: string}
+	 *                                                                  perDiemCents is the computed allowance for the whole trip
+	 */
+	/**
+	 * Advance VAT return form (AT: U 30, DE: UStVA): fields in form order
+	 * and the special fields. Labels carry the field number.
+	 *
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, inputTaxField: string, payableField: string}
+	 */
+	public function getVatReturnForm(): array;
+
+	/**
+	 * Field of the VAT return a document tax line belongs to, or null when
+	 * it is not reported there (e.g. EU services, only in the EC sales list).
+	 */
+	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string;
+
+	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array;
+
+	/**
+	 * Country-specific mandatory data checked before an invoice is finalized.
+	 *
+	 * @return array<string, string> missing field key => description
+	 */
+	public function checkInvoice(InvoiceData $invoice): array;
+}

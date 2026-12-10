@@ -1,0 +1,219 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Integration\Service;
+
+use DateTimeImmutable;
+use OCA\Faktura\Db\AuditLogEntryMapper;
+use OCA\Faktura\Db\Document;
+use OCA\Faktura\EInvoice\InvoicePdfRenderer;
+use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\CustomerService;
+use OCA\Faktura\Service\DesignService;
+use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\DunningService;
+use OCA\Faktura\Service\PaymentService;
+use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+
+final class DunningServiceTest extends TestCase {
+	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
+		'faktura_dunnings', 'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
+	private const USER = 'faktura-dunning-test';
+
+	private DocumentService $documents;
+	private PaymentService $payments;
+	private DunningService $dunning;
+	private int $companyId;
+	private int $customerId;
+
+	protected function setUp(): void {
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists(self::USER)) {
+			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
+		}
+		$this->documents = Server::get(DocumentService::class);
+		$this->payments = Server::get(PaymentService::class);
+		$this->dunning = Server::get(DunningService::class);
+		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
+			'name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678', 'iban' => 'AT611904300234573201',
+			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
+		])->getId();
+		$this->customerId = Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'email' => 'buchhaltung@example.org',
+		])->getId();
+	}
+
+	protected function tearDown(): void {
+		$db = Server::get(IDBConnection::class);
+		foreach (self::TABLES as $table) {
+			$qb = $db->getQueryBuilder();
+			$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		}
+		$qb = $db->getQueryBuilder();
+		$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		if ($folder->nodeExists('Faktura')) {
+			$folder->get('Faktura')->delete();
+		}
+	}
+
+	/** Final invoice over 120.00 gross (100 net + 20 % VAT), due $overdueDays ago. */
+	private function invoice(int $overdueDays = 40): Document {
+		$due = (new DateTimeImmutable('today'))->modify(sprintf('-%d days', $overdueDays))->format('Y-m-d');
+		$draft = $this->documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $this->customerId, 'dueDate' => $due,
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '100', 'vatRateKey' => 'standard']],
+		]);
+		return $this->documents->finalize(self::USER, $this->companyId, $draft->getId());
+	}
+
+	private function reload(Document $document): Document {
+		return $this->documents->get(self::USER, $this->companyId, $document->getId())['document'];
+	}
+
+	public function testPaymentsUpdateStatus(): void {
+		$invoice = $this->invoice();
+		self::assertSame(12000, $invoice->getGrossTotal());
+		self::assertSame('open', $this->reload($invoice)->getPaymentStatus());
+
+		$first = $this->payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '50.00', 'paidOn' => '2026-12-01', 'method' => 'transfer']);
+		self::assertSame(5000, $first->getAmount());
+		self::assertSame('partial', $this->reload($invoice)->getPaymentStatus());
+		self::assertSame(7000, PaymentService::openAmount($this->reload($invoice)));
+
+		$this->payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '70', 'paidOn' => '2026-12-05']);
+		$paid = $this->reload($invoice);
+		self::assertSame('paid', $paid->getPaymentStatus());
+		self::assertSame(12000, $paid->getPaidTotal());
+
+		$this->payments->delete(self::USER, $this->companyId, $first->getId());
+		self::assertSame('partial', $this->reload($invoice)->getPaymentStatus());
+		$actions = array_map(static fn ($e) => $e->getAction(), Server::get(AuditLogEntryMapper::class)->findByEntity($this->companyId, 'document', $invoice->getId()));
+		self::assertContains('payment', $actions);
+		self::assertContains('payment_delete', $actions);
+	}
+
+	public function testInvalidPayments(): void {
+		$invoice = $this->invoice();
+		foreach ([['amount' => '0', 'paidOn' => '2026-12-01'], ['amount' => '1.234', 'paidOn' => '2026-12-01'], ['amount' => '10', 'paidOn' => '2026-02-30']] as $input) {
+			try {
+				$this->payments->add(self::USER, $this->companyId, $invoice->getId(), $input);
+				self::fail('Accepted ' . json_encode($input));
+			} catch (ValidationException) {
+				self::assertTrue(true);
+			}
+		}
+		$draft = $this->documents->create(self::USER, $this->companyId, ['type' => 'invoice', 'customerId' => $this->customerId]);
+		$this->expectException(FinalizationException::class);
+		$this->payments->add(self::USER, $this->companyId, $draft->getId(), ['amount' => '10', 'paidOn' => '2026-12-01']);
+	}
+
+	public function testCreditNoteSettlesInvoice(): void {
+		$invoice = $this->invoice();
+		$credit = $this->documents->derive(self::USER, $this->companyId, $invoice->getId(), 'credit_note');
+		$this->documents->finalize(self::USER, $this->companyId, $credit->getId());
+		self::assertSame('paid', $this->reload($invoice)->getPaymentStatus());
+		self::assertSame([], $this->dunning->overdue(self::USER, $this->companyId));
+	}
+
+	public function testOverdueAndReminderLevels(): void {
+		$invoice = $this->invoice(40);
+		$this->invoice(3); // overdue, but level 1 waits 7 days
+		$this->payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '20', 'paidOn' => '2026-12-01']);
+
+		$rows = $this->dunning->overdue(self::USER, $this->companyId);
+		self::assertCount(2, $rows);
+		$byId = array_column($rows, null, 'documentId');
+		self::assertTrue($byId[$invoice->getId()]['reminderDue']);
+		self::assertSame(10000, $byId[$invoice->getId()]['openAmount']);
+		self::assertSame('Zahlungserinnerung', $byId[$invoice->getId()]['nextLevelName']);
+		self::assertSame(40, $byId[$invoice->getId()]['daysOverdue']);
+		$young = array_values(array_filter($rows, fn ($r) => $r['documentId'] !== $invoice->getId()))[0];
+		self::assertFalse($young['reminderDue']);
+
+		$first = $this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+		self::assertSame(1, $first->getLevel());
+		self::assertSame(10000, $first->getOpenAmount());
+		self::assertSame(0, $first->getFee());
+		self::assertSame(0, $first->getInterest());
+		self::assertNotNull($first->getPdfFileId());
+
+		$pdf = $this->dunning->pdf(self::USER, $this->companyId, $first->getId());
+		self::assertStringStartsWith('%PDF-', $pdf['pdf']);
+		self::assertStringEndsWith('-Mahnstufe-1.pdf', $pdf['filename']);
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		self::assertTrue($folder->nodeExists('Faktura/Muster IT e.U./Mahnungen/' . date('Y') . '/' . $pdf['filename'])
+			|| count($folder->getById($first->getPdfFileId())) === 1);
+
+		// Level 2 waits 14 days after the first reminder
+		$row = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId')[$invoice->getId()];
+		self::assertSame(1, $row['level']);
+		self::assertSame(2, $row['nextLevel']);
+		self::assertFalse($row['reminderDue']);
+		self::assertSame(1, $this->reload($invoice)->getDunningLevel());
+
+		$second = $this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+		self::assertSame(2, $second->getLevel());
+		self::assertCount(2, $this->dunning->history(self::USER, $this->companyId, $invoice->getId()));
+
+		$actions = array_map(static fn ($e) => $e->getAction(), Server::get(AuditLogEntryMapper::class)->findByEntity($this->companyId, 'document', $invoice->getId()));
+		self::assertContains('dunning', $actions);
+		self::assertContains('dunning_export', $actions);
+	}
+
+	public function testReminderRendersInEveryLayout(): void {
+		$design = Server::get(DesignService::class);
+		foreach (InvoicePdfRenderer::LAYOUTS as $layout) {
+			$design->update(self::USER, $this->companyId, ['layout' => $layout, 'accent' => '#123456']);
+			// Creating the reminder renders and archives its PDF
+			$dunning = $this->dunning->create(self::USER, $this->companyId, $this->invoice(40)->getId());
+			$pdf = $this->dunning->pdf(self::USER, $this->companyId, $dunning->getId());
+			self::assertStringStartsWith('%PDF-', $pdf['pdf'], $layout);
+		}
+	}
+
+	public function testFeesInterestAndCustomSettings(): void {
+		$settings = $this->dunning->updateSettings(self::USER, $this->companyId, [
+			'interestRate' => '4',
+			'levels' => [
+				['name' => 'Erinnerung', 'days' => 0, 'fee' => '0', 'deadlineDays' => 7],
+				['name' => 'Mahnung', 'days' => 0, 'fee' => '5.50', 'deadlineDays' => 10, 'text' => 'Offen: {open}, gesamt {total}, bis {deadline}. Rechnung {number}'],
+			],
+		]);
+		self::assertSame('4', $settings['interestRate']);
+		$invoice = $this->invoice(73);
+		$this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+		$second = $this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+		self::assertSame(550, $second->getFee());
+		// 120.00 × 4 % × 73 / 365 = 0.96
+		self::assertSame(96, $second->getInterest());
+		$snapshot = json_decode($second->getSnapshot(), true);
+		self::assertSame('Mahnung', $snapshot['title']);
+		self::assertSame('5,50 €', str_replace("\u{a0}", ' ', $snapshot['fees']));
+		self::assertStringContainsString('gesamt 126,46 €', str_replace("\u{a0}", ' ', $snapshot['letter']));
+		self::assertStringContainsString((string)$invoice->getNumber(), $snapshot['letter']);
+
+		// Highest level is repeated, never exceeded
+		self::assertSame(2, $this->dunning->create(self::USER, $this->companyId, $invoice->getId())->getLevel());
+
+		$this->expectException(ValidationException::class);
+		$this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => [], 'interestRate' => null]);
+	}
+
+	public function testPaidInvoiceCannotBeReminded(): void {
+		$invoice = $this->invoice();
+		$this->payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '120', 'paidOn' => '2026-12-01']);
+		$this->expectException(FinalizationException::class);
+		$this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+	}
+}

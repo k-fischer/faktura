@@ -1,0 +1,131 @@
+{# Base layout shared by all designs. Values arrive pre-formatted from InvoicePdfRenderer::viewModel().
+   Layouts extend this file and override the blocks "styles" and "logo". #}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} {{ number }}</title>
+<style>
+	@page { margin: 18mm 18mm 30mm 22mm; }
+	{{ fontFaces|raw }}
+	body { font-family: {{ fontFamily|raw }}; font-size: 9pt; color: {{ design.text }}; line-height: 1.35; }
+	.muted { color: {{ design.muted }}; }
+	.sender-line { font-size: 7pt; color: {{ design.muted }}; border-bottom: 0.3pt solid {{ design.muted }}; padding-bottom: 0.5mm; margin-bottom: 2mm; width: 85mm; }
+	.head { width: 100%; margin-top: 22mm; }
+	.head td { vertical-align: top; }
+	.address { width: 95mm; height: 40mm; }
+	.meta td { padding: 0.4mm 0 0.4mm 3mm; }
+	.meta td.l { color: {{ design.muted }}; text-align: right; }
+	h1 { font-size: 15pt; color: {{ design.accent }}; margin: 6mm 0 1mm; }
+	.corrects { margin-bottom: 3mm; }
+	.intro { margin: 4mm 0; }
+	table.lines { width: 100%; border-collapse: collapse; margin-top: 3mm; }
+	table.lines th { text-align: left; font-weight: bold; border-bottom: 0.8pt solid {{ design.accent }}; padding: 1.5mm 1mm; }
+	table.lines td { padding: 1.5mm 1mm; border-bottom: 0.3pt solid #dddddd; vertical-align: top; }
+	table.lines .desc { color: {{ design.muted }}; font-size: 8pt; }
+	.r, table.lines th.r { text-align: right; }
+	.nowrap { white-space: nowrap; }
+	table.totals { width: 85mm; margin-left: auto; margin-top: 3mm; border-collapse: collapse; }
+	table.totals td { padding: 1mm; }
+	table.totals tr.grand td { font-weight: bold; border-top: 0.8pt solid {{ design.text }}; font-size: 10pt; }
+	.notes { margin-top: 6mm; }
+	.notes p { margin: 0 0 2mm; }
+	footer { position: fixed; bottom: -22mm; left: 0; right: 0; font-size: 7pt; color: {{ design.muted }}; border-top: 0.3pt solid {{ design.muted }}; padding-top: 1.5mm; }
+	footer td { vertical-align: top; width: 33%; padding-right: 3mm; }
+	.logo { position: absolute; top: -6mm; height: 18mm; }
+	.logo img { max-height: 18mm; max-width: 60mm; }
+	.logo-right { right: 0; text-align: right; }
+	.logo-left { left: 0; }
+	.footer-text { margin-bottom: 1mm; }
+	{% block styles %}{% endblock %}
+</style>
+</head>
+<body>
+{% block logo %}
+{% if design.logo %}<div class="logo logo-{{ design.logoPosition }}"><img src="{{ design.logo }}" alt=""></div>{% endif %}
+{% endblock %}
+<footer>
+	{% if design.footerText %}<div class="footer-text">{{ design.footerText }}</div>{% endif %}
+	<table style="width: 100%;"><tr>
+		<td>{{ seller.name }}<br>{{ seller.street }}<br>{{ seller.postal_code }} {{ seller.city }}</td>
+		<td>
+			{% if seller.vat_id %}{{ t.vat_id }}: {{ seller.vat_id }}<br>{% endif %}
+			{% if seller.tax_number %}{{ t.tax_number }}: {{ seller.tax_number }}<br>{% endif %}
+			{% if seller.register_number|default(null) %}{{ seller.register_number }}{% if seller.register_court|default(null) %}, {{ seller.register_court }}{% endif %}{% endif %}
+		</td>
+		<td>
+			{% if seller.iban %}IBAN {{ seller.iban_formatted }}<br>{% endif %}
+			{% if seller.bic|default(null) %}BIC {{ seller.bic }}<br>{% endif %}
+			{% if seller.email|default(null) %}{{ seller.email }}{% endif %}
+		</td>
+	</tr></table>
+</footer>
+
+<table class="head"><tr>
+	<td class="address">
+		<div class="sender-line">{{ seller.name }} · {{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}</div>
+		{{ buyer.name }}<br>
+		{% if buyer.contact_name|default(null) %}{{ buyer.contact_name }}<br>{% endif %}
+		{% if buyer.street %}{{ buyer.street }}<br>{% endif %}
+		{{ buyer.postal_code }} {{ buyer.city }}<br>
+		{% if buyer.country_code != seller.country_code %}{{ buyerCountry }}<br>{% endif %}
+		{% if buyer.vat_id %}<span class="muted">{{ t.buyer_vat_id }}: {{ buyer.vat_id }}</span>{% endif %}
+	</td>
+	<td>
+		{% block meta %}
+		<table class="meta">
+			<tr><td class="l">{{ t.number }}</td><td>{{ number }}</td></tr>
+			<tr><td class="l">{{ t.issue_date }}</td><td>{{ issueDate }}</td></tr>
+			<tr><td class="l">{{ serviceDate.label }}</td><td>{{ serviceDate.value }}</td></tr>
+			{% if dueDate %}<tr><td class="l">{{ t.due_date }}</td><td>{{ dueDate }}</td></tr>{% endif %}
+			{% if buyer.customer_number|default(null) %}<tr><td class="l">{{ t.customer_number }}</td><td>{{ buyer.customer_number }}</td></tr>{% endif %}
+			{% if buyerReference %}<tr><td class="l">{{ t.buyer_reference }}</td><td>{{ buyerReference }}</td></tr>{% endif %}
+		</table>
+		{% endblock %}
+	</td>
+</tr></table>
+
+{% block content %}
+<h1>{{ title }} {{ number }}</h1>
+{% if corrects %}<div class="corrects">{{ corrects }}</div>{% endif %}
+{% if introText %}<div class="intro">{{ introText|nl2br }}</div>{% endif %}
+
+<table class="lines">
+	<thead><tr>
+		<th>{{ t.pos }}</th>
+		<th>{{ t.description }}</th>
+		<th class="r">{{ t.quantity }}</th>
+		<th class="r">{{ t.unit_price }}</th>
+		{% if hasDiscount %}<th class="r">{{ t.discount }}</th>{% endif %}
+		<th class="r">{{ t.vat }}</th>
+		<th class="r">{{ t.amount }}</th>
+	</tr></thead>
+	<tbody>
+	{% for l in lines %}
+		<tr>
+			<td>{{ l.position }}</td>
+			<td>{{ l.name }}{% if l.description %}<div class="desc">{{ l.description|nl2br }}</div>{% endif %}</td>
+			<td class="r nowrap">{{ l.quantity }} {{ l.unit }}</td>
+			<td class="r nowrap">{{ l.unitPrice }}</td>
+			{% if hasDiscount %}<td class="r nowrap">{{ l.discount }}</td>{% endif %}
+			<td class="r nowrap">{{ l.vatRate }}</td>
+			<td class="r nowrap">{{ l.amount }}</td>
+		</tr>
+	{% endfor %}
+	</tbody>
+</table>
+
+<table class="totals">
+	<tr><td>{{ t.net_total }}</td><td class="r nowrap">{{ netTotal }}</td></tr>
+	{% for tax in taxes %}<tr><td>{{ tax.label }}</td><td class="r nowrap">{{ tax.amount }}</td></tr>{% endfor %}
+	<tr class="grand"><td>{{ grossLabel }}</td><td class="r nowrap">{{ grossTotal }}</td></tr>
+</table>
+
+<div class="notes">
+	{% for e in exemptions %}<p>{{ e }}</p>{% endfor %}
+	{% if payment %}<p>{{ payment }}</p>{% endif %}
+	{% if outroText %}<p>{{ outroText|nl2br }}</p>{% endif %}
+</div>
+{% endblock %}
+</body>
+</html>

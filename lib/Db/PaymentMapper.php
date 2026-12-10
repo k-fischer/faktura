@@ -1,0 +1,105 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Db;
+
+use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\IDBConnection;
+
+/**
+ * @extends CompanyScopedMapper<Payment>
+ */
+class PaymentMapper extends CompanyScopedMapper {
+	public function __construct(IDBConnection $db) {
+		parent::__construct($db, 'faktura_payments', Payment::class);
+	}
+
+	/** @return list<Payment> */
+	public function findByDocument(int $companyId, int $documentId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('document_id', $qb->createNamedParameter($documentId, IQueryBuilder::PARAM_INT)))
+			->orderBy('paid_on', 'ASC')->addOrderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Payments received in the year with their document's totals (cash basis).
+	 *
+	 * @return list<array{id: int, document_id: int, amount: int, paid_on: string, type: string, number: ?string, net_total: int, tax_total: int, gross_total: int}>
+	 */
+	public function findPaidInWithDocument(int $companyId, int $year): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('p.id', 'p.document_id', 'p.amount', 'p.paid_on', 'd.type', 'd.number', 'd.net_total', 'd.tax_total', 'd.gross_total')
+			->from($this->getTableName(), 'p')
+			->innerJoin('p', 'faktura_documents', 'd', $qb->expr()->andX(
+				$qb->expr()->eq('d.id', 'p.document_id'),
+				$qb->expr()->eq('d.company_id', 'p.company_id'),
+			))
+			->where($qb->expr()->eq('p.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gte('p.paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
+			->andWhere($qb->expr()->lt('p.paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))))
+			->orderBy('p.paid_on', 'ASC')->addOrderBy('p.id', 'ASC');
+		$result = $qb->executeQuery();
+		$rows = [];
+		while ($row = $result->fetch()) {
+			$rows[] = [
+				'id' => (int)$row['id'], 'document_id' => (int)$row['document_id'], 'amount' => (int)$row['amount'],
+				'paid_on' => substr((string)$row['paid_on'], 0, 10), 'type' => (string)$row['type'],
+				'number' => $row['number'] !== null ? (string)$row['number'] : null, 'net_total' => (int)$row['net_total'],
+				'tax_total' => (int)$row['tax_total'], 'gross_total' => (int)$row['gross_total'],
+			];
+		}
+		$result->closeCursor();
+		return $rows;
+	}
+
+	/**
+	 * Payments in [from, to) with their document, for the booking export.
+	 *
+	 * @return list<array{id: int, document_id: int, amount: int, paid_on: string, method: string, type: string, bank_account_id: ?int, number: ?string, customer: array<string, mixed>}>
+	 */
+	public function findForExport(int $companyId, string $from, string $to): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('p.id', 'p.document_id', 'p.amount', 'p.paid_on', 'p.method', 'p.bank_account_id', 'd.type', 'd.number', 'd.customer_snapshot')
+			->from($this->getTableName(), 'p')
+			->innerJoin('p', 'faktura_documents', 'd', $qb->expr()->andX(
+				$qb->expr()->eq('d.id', 'p.document_id'),
+				$qb->expr()->eq('d.company_id', 'p.company_id'),
+			))
+			->where($qb->expr()->eq('p.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gte('p.paid_on', $qb->createNamedParameter($from)))
+			->andWhere($qb->expr()->lt('p.paid_on', $qb->createNamedParameter($to)))
+			->orderBy('p.paid_on', 'ASC')->addOrderBy('p.id', 'ASC');
+		$result = $qb->executeQuery();
+		$rows = [];
+		while ($row = $result->fetch()) {
+			$snapshot = json_decode((string)$row['customer_snapshot'], true);
+			$rows[] = [
+				'id' => (int)$row['id'], 'document_id' => (int)$row['document_id'], 'amount' => (int)$row['amount'],
+				'paid_on' => substr((string)$row['paid_on'], 0, 10), 'method' => (string)$row['method'], 'type' => (string)$row['type'],
+				'bank_account_id' => $row['bank_account_id'] !== null ? (int)$row['bank_account_id'] : null,
+				'number' => $row['number'] !== null ? (string)$row['number'] : null,
+				'customer' => is_array($snapshot) ? $snapshot : [],
+			];
+		}
+		$result->closeCursor();
+		return $rows;
+	}
+
+	/** @return list<Payment> payments recorded from one bank transaction */
+	public function findByFingerprint(int $companyId, string $fingerprint): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('transaction_fingerprint', $qb->createNamedParameter($fingerprint)));
+		return $this->findEntities($qb);
+	}
+}

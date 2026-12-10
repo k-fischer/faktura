@@ -1,0 +1,285 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Integration\Service;
+
+use OCA\Faktura\Db\Company;
+use OCA\Faktura\Db\Customer;
+use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\CustomerService;
+use OCA\Faktura\Service\DocumentPreviewService;
+use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\SmallBusinessMonitor;
+use OCP\IDBConnection;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+
+final class DocumentServiceTest extends TestCase {
+	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_articles',
+		'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
+
+	private DocumentService $documents;
+	/** @var list<int> */
+	private array $companyIds = [];
+
+	protected function setUp(): void {
+		$this->documents = Server::get(DocumentService::class);
+	}
+
+	protected function tearDown(): void {
+		$db = Server::get(IDBConnection::class);
+		foreach ($this->companyIds as $id) {
+			foreach (self::TABLES as $table) {
+				$qb = $db->getQueryBuilder();
+				$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($id)))->executeStatement();
+			}
+			$qb = $db->getQueryBuilder();
+			$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))->executeStatement();
+		}
+	}
+
+	/** @return array{0: Company, 1: Customer} */
+	private function setUpCompany(bool $smallBusiness = false): array {
+		$company = Server::get(CompanyService::class)->create('alice', [
+			'name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => $smallBusiness ? null : 'ATU12345678',
+			'taxNumber' => '12 345/6789', 'smallBusiness' => $smallBusiness,
+			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
+		]);
+		$this->companyIds[] = $company->getId();
+		$customer = Server::get(CustomerService::class)->create('alice', $company->getId(), [
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'paymentTermsDays' => '30',
+		]);
+		return [$company, $customer];
+	}
+
+	private function lines(): array {
+		return [
+			['name' => 'Beratung', 'quantity' => '7,5', 'unitCode' => 'HUR', 'unitPrice' => '95', 'vatRateKey' => 'standard'],
+			['name' => 'Fachbuch', 'quantity' => '2', 'unitCode' => 'C62', 'unitPrice' => '39.90', 'vatRateKey' => 'reduced_10', 'discountPercent' => '10'],
+		];
+	}
+
+	public function testSmallBusinessLimit(): void {
+		[$company, $customer] = $this->setUpCompany(smallBusiness: true);
+		$monitor = Server::get(SmallBusinessMonitor::class);
+		$invoice = fn (string $price) => $this->documents->create('alice', $company->getId(), [
+			'type' => 'invoice', 'customerId' => $customer->getId(),
+			'lines' => [['name' => 'Projekt', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => $price, 'vatRateKey' => 'standard']],
+		]);
+		self::assertSame('ok', $monitor->status('alice', $company->getId())['level']);
+		$this->documents->finalize('alice', $company->getId(), $invoice('50000')->getId());
+		$status = $monitor->status('alice', $company->getId());
+		self::assertSame(5000000, $status['turnover']);
+		self::assertSame('warning', $status['level']);
+		// AT: 55,000 + 10 % tolerance = 60,500; 50,000 + 11,000 crosses it
+		try {
+			$this->documents->finalize('alice', $company->getId(), $invoice('11000')->getId());
+			self::fail('Crossed the small business limit');
+		} catch (FinalizationException $e) {
+			self::assertSame('small_business_limit', $e->reason);
+		}
+		$this->documents->finalize('alice', $company->getId(), $invoice('10500')->getId());
+		self::assertNull($monitor->status('alice', $this->setUpCompany()[0]->getId()));
+	}
+
+	public function testAustrianInvoiceAboveTenThousandNeedsBuyerVatId(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$doc = $this->documents->create('alice', $company->getId(), [
+			'type' => 'invoice', 'customerId' => $customer->getId(),
+			'lines' => [['name' => 'Projekt', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '9000', 'vatRateKey' => 'standard']],
+		]);
+		try {
+			$this->documents->finalize('alice', $company->getId(), $doc->getId());
+			self::fail('Finalized without buyer VAT ID');
+		} catch (FinalizationException $e) {
+			self::assertSame('missing_data', $e->reason);
+			self::assertSame(['buyer.vat_id'], $e->fields);
+		}
+		Server::get(CustomerService::class)->update('alice', $company->getId(), $customer->getId(), [
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'vatId' => 'ATU87654321',
+		]);
+		self::assertSame('final', $this->documents->finalize('alice', $company->getId(), $doc->getId())->getStatus());
+	}
+
+	public function testDraftCalculatesTotalsAndResolvesVatKeys(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$doc = $this->documents->create('alice', $company->getId(), [
+			'type' => 'invoice', 'customerId' => $customer->getId(), 'issueDate' => '2026-12-09', 'lines' => $this->lines(),
+		]);
+		// 712.50 @20 % + 71.82 @10 %
+		self::assertSame(78432, $doc->getNetTotal());
+		self::assertSame(14250 + 718, $doc->getTaxTotal());
+		self::assertSame('draft', $doc->getStatus());
+		self::assertNull($doc->getNumber());
+
+		$lines = $this->documents->get('alice', $company->getId(), $doc->getId())['lines'];
+		self::assertSame(['S', 'S'], array_map(static fn ($l) => $l->getVatCategory(), $lines));
+		self::assertSame([20_000_000, 10_000_000], array_map(static fn ($l) => $l->getVatRateE6(), $lines));
+	}
+
+	public function testLineErrorsAreReportedPerLine(): void {
+		[$company] = $this->setUpCompany();
+		try {
+			$this->documents->create('alice', $company->getId(), ['type' => 'invoice', 'lines' => [
+				['name' => 'ok', 'quantity' => '1', 'unitPrice' => '1'],
+				['name' => '', 'quantity' => 'x', 'unitPrice' => '1', 'vatRateKey' => 'reduced_7'],
+			]]);
+			self::fail('expected validation error');
+		} catch (ValidationException $e) {
+			self::assertSame(['lines.1.name', 'lines.1.quantity', 'lines.1.vatRateKey'], array_keys($e->errors));
+		}
+		self::assertSame([], $this->documents->search('alice', $company->getId()));
+	}
+
+	public function testFinalizedDocumentsAreImmutable(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$doc = $this->documents->create('alice', $company->getId(), [
+			'type' => 'invoice', 'customerId' => $customer->getId(), 'issueDate' => '2026-12-09', 'lines' => $this->lines(),
+		]);
+		$final = $this->documents->finalize('alice', $company->getId(), $doc->getId());
+		self::assertSame('RE-2026-0001', $final->getNumber());
+		self::assertSame('2027-01-08', $final->getDueDate(), 'customer payment terms: 30 days');
+
+		foreach ([
+			fn () => $this->documents->update('alice', $company->getId(), $doc->getId(), ['lines' => []]),
+			fn () => $this->documents->delete('alice', $company->getId(), $doc->getId()),
+		] as $change) {
+			try {
+				$change();
+				self::fail('finalized document was changed');
+			} catch (FinalizationException $e) {
+				self::assertSame('immutable', $e->reason);
+			}
+		}
+	}
+
+	public function testPublicSectorFieldsAreStoredAndFrozen(): void {
+		[$company, $customer] = $this->setUpCompany();
+		Server::get(CustomerService::class)->update('alice', $company->getId(), $customer->getId(), [
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'supplierNumber' => '312345',
+		]);
+		$lines = $this->lines();
+		$lines[0]['orderPosition'] = '10';
+		$doc = $this->documents->create('alice', $company->getId(), [
+			'type' => 'invoice', 'customerId' => $customer->getId(), 'issueDate' => '2026-12-09',
+			'buyerReference' => '4700012345', 'lines' => $lines,
+		]);
+		$final = $this->documents->finalize('alice', $company->getId(), $doc->getId());
+
+		$snapshot = json_decode((string)$final->getCustomerSnapshot(), true);
+		self::assertSame('312345', $snapshot['supplier_number']);
+		$stored = $this->documents->get('alice', $company->getId(), $doc->getId())['lines'];
+		self::assertSame(['10', null], array_map(static fn ($l) => $l->getOrderPosition(), $stored));
+	}
+
+	public function testQuoteGetsNumberWhenSentAndBecomesInvoice(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$quote = $this->documents->create('alice', $company->getId(), [
+			'type' => 'quote', 'customerId' => $customer->getId(), 'title' => 'Website-Relaunch', 'lines' => $this->lines(),
+		]);
+		$sent = $this->documents->setQuoteStatus('alice', $company->getId(), $quote->getId(), 'sent');
+		self::assertMatchesRegularExpression('/^AN-\d{4}-0001$/', (string)$sent->getNumber());
+
+		$invoice = $this->documents->derive('alice', $company->getId(), $quote->getId(), 'invoice');
+		self::assertSame('invoice', $invoice->getType());
+		self::assertSame($quote->getNetTotal(), $invoice->getNetTotal());
+		self::assertSame('Website-Relaunch', $invoice->getTitle());
+		self::assertSame('accepted', $this->documents->get('alice', $company->getId(), $quote->getId())['document']->getStatus());
+
+		$this->expectException(FinalizationException::class);
+		$this->documents->derive('alice', $company->getId(), $invoice->getId(), 'credit_note');
+	}
+
+	public function testCreditNoteFromFinalInvoice(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$invoice = $this->documents->create('alice', $company->getId(), [
+			'type' => 'invoice', 'customerId' => $customer->getId(), 'lines' => $this->lines(),
+		]);
+		$this->documents->finalize('alice', $company->getId(), $invoice->getId());
+		$credit = $this->documents->derive('alice', $company->getId(), $invoice->getId(), 'credit_note');
+		self::assertSame($invoice->getId(), $credit->getReferencedDocumentId());
+		self::assertSame($invoice->getGrossTotal(), $credit->getGrossTotal());
+		self::assertStringStartsWith('RK-', (string)$this->documents->finalize('alice', $company->getId(), $credit->getId())->getNumber());
+	}
+
+	public function testSmallBusinessDraftUsesExemptCategoryAndPreviewRenders(): void {
+		[$company, $customer] = $this->setUpCompany(smallBusiness: true);
+		$doc = $this->documents->create('alice', $company->getId(), [
+			'type' => 'invoice', 'customerId' => $customer->getId(), 'lines' => $this->lines(),
+		]);
+		self::assertSame(0, $doc->getTaxTotal());
+		$line = $this->documents->get('alice', $company->getId(), $doc->getId())['lines'][0];
+		self::assertSame('E', $line->getVatCategory());
+
+		$preview = Server::get(DocumentPreviewService::class)->pdf('alice', $company->getId(), $doc->getId());
+		self::assertStringStartsWith('%PDF-', $preview['pdf']);
+		self::assertSame('ENTWURF.pdf', $preview['filename']);
+	}
+
+	public function testFinalizeIsRefusedWhenMandatoryDataIsMissing(): void {
+		[$company, $customer] = $this->setUpCompany();
+		Server::get(CompanyService::class)->update('alice', $company->getId(), ['name' => 'Ohne Adresse', 'countryCode' => 'AT', 'vatId' => 'ATU12345678']);
+		$doc = $this->documents->create('alice', $company->getId(), ['type' => 'invoice', 'customerId' => $customer->getId(), 'lines' => $this->lines()]);
+		try {
+			$this->documents->check('alice', $company->getId(), $doc->getId());
+			self::fail('check passed without seller address');
+		} catch (FinalizationException $e) {
+			self::assertSame('missing_data', $e->reason);
+		}
+		try {
+			$this->documents->finalize('alice', $company->getId(), $doc->getId());
+			self::fail('finalized without seller address');
+		} catch (FinalizationException $e) {
+			self::assertSame('missing_data', $e->reason);
+			self::assertStringContainsString('seller street', $e->getMessage());
+		}
+		$stored = $this->documents->get('alice', $company->getId(), $doc->getId())['document'];
+		self::assertSame('draft', $stored->getStatus());
+		self::assertNull($stored->getNumber());
+	}
+
+	public function testReverseChargeNeedsCustomerVatIdAndStoresNote(): void {
+		[$company] = $this->setUpCompany();
+		$customers = Server::get(CustomerService::class);
+		$customer = $customers->create('alice', $company->getId(), [
+			'name' => 'Kunde GmbH', 'countryCode' => 'DE', 'city' => 'München', 'postalCode' => '80331',
+		]);
+		$doc = $this->documents->create('alice', $company->getId(), [
+			'type' => 'invoice', 'customerId' => $customer->getId(), 'issueDate' => '2026-12-09',
+			'lines' => [['name' => 'Beratung', 'quantity' => '10', 'unitCode' => 'HUR', 'unitPrice' => '120', 'vatRateKey' => 'reverse_charge']],
+		]);
+		self::assertSame(0, $doc->getTaxTotal());
+		self::assertSame('AE', $this->documents->get('alice', $company->getId(), $doc->getId())['lines'][0]->getVatCategory());
+
+		try {
+			$this->documents->finalize('alice', $company->getId(), $doc->getId());
+			self::fail('reverse charge finalized without buyer VAT ID');
+		} catch (FinalizationException $e) {
+			self::assertSame('missing_data', $e->reason);
+			self::assertContains('buyer.vat_id', $e->fields);
+		}
+
+		$customers->update('alice', $company->getId(), $customer->getId(), [
+			'name' => 'Kunde GmbH', 'countryCode' => 'DE', 'city' => 'München', 'postalCode' => '80331', 'vatId' => 'DE123456789',
+		]);
+		$final = $this->documents->finalize('alice', $company->getId(), $doc->getId());
+		self::assertSame('final', $final->getStatus());
+		$taxes = Server::get(\OCA\Faktura\Db\DocumentTaxMapper::class)->findByDocument($company->getId(), $doc->getId());
+		self::assertCount(1, $taxes);
+		self::assertSame('AE', $taxes[0]->getVatCategory());
+		self::assertStringContainsString('Übergang der Steuerschuld', (string)$taxes[0]->getExemptionReason());
+	}
+
+	public function testOtherCompaniesDocumentsAreInvisible(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$doc = $this->documents->create('alice', $company->getId(), ['type' => 'invoice', 'customerId' => $customer->getId()]);
+		$this->expectException(\OCA\Faktura\Exception\ForbiddenException::class);
+		$this->documents->get('bob', $company->getId(), $doc->getId());
+	}
+}

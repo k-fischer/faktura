@@ -1,0 +1,190 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Country\At;
+
+use DateTimeImmutable;
+use OCA\Faktura\Country\AbstractCountryModule;
+use OCA\Faktura\Country\VatRate;
+use OCA\Faktura\EInvoice\InvoiceData;
+use OCA\Faktura\Money\Money;
+
+/**
+ * Austria.
+ *
+ * Sources:
+ * - § 10 UStG 1994 (20 %, 13 %, 10 %)
+ * - BGBl. I Nr. 37/2026: 4.9 % for selected staple foods from 2026-07-01
+ *   https://www.usp.gv.at/aktuelles/newsliste/neuer_ustsatz.html
+ * - § 6 Abs. 1 Z 27 UStG 1994 (small business exemption)
+ * - § 132 BAO (7 year retention)
+ *
+ * Not modelled yet (see ROADMAP.md): 0 % rate for photovoltaic systems,
+ * special rates for Jungholz/Mittelberg.
+ */
+final class AtCountryModule extends AbstractCountryModule {
+	public function getCode(): string {
+		return 'AT';
+	}
+
+	protected function getAllVatRates(): array {
+		return [
+			new VatRate('standard', 'S', '20', 'Normalsteuersatz 20 %'),
+			new VatRate('reduced_13', 'S', '13', 'Ermäßigter Steuersatz 13 %'),
+			new VatRate('reduced_10', 'S', '10', 'Ermäßigter Steuersatz 10 %'),
+			new VatRate('reduced_4_9', 'S', '4.9', 'Ermäßigter Steuersatz 4,9 % (Grundnahrungsmittel)', self::date('2026-07-01')),
+		];
+	}
+
+	public function getSmallBusinessNote(string $language = 'de'): string {
+		// Wording is a common practice formula, not prescribed verbatim by law.
+		return $language === 'en'
+			? 'VAT exempt under the small business scheme pursuant to § 6 (1) no. 27 Austrian VAT Act (UStG).'
+			: 'Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.';
+	}
+
+	protected function exemptionNotes(): array {
+		// § 11 Abs. 1a UStG requires the note on the transfer of tax liability
+		// and the VAT IDs of both parties; § 7 / Art. 7 for exempt supplies.
+		return [
+			'de' => [
+				'AE' => 'Übergang der Steuerschuld auf den Leistungsempfänger (Reverse Charge).',
+				'K' => 'Steuerfreie innergemeinschaftliche Lieferung.',
+				'G' => 'Steuerfreie Ausfuhrlieferung.',
+			],
+			'en' => [
+				'AE' => 'Reverse charge: VAT liability transfers to the recipient.',
+				'K' => 'VAT-exempt intra-Community supply.',
+				'G' => 'VAT-exempt export supply.',
+			],
+		];
+	}
+
+	/**
+	 * § 6 Abs. 1 Z 27 UStG since 2025: EUR 55,000 gross per year; exceeding it
+	 * by at most 10 % in the current year is tolerated (sources differ on
+	 * whether the tolerance ends the exemption at year end or only the next
+	 * year; to be reviewed).
+	 */
+	public function getSmallBusinessLimits(): array {
+		return ['previous' => '55000', 'current' => '60500', 'note' => 'EUR 55,000 gross, current year up to EUR 60,500 (10 % tolerance)'];
+	}
+
+	/** Kennzahlen of the Beilage E 1a (BMF Ausfüllhilfe E 2, 2025). */
+	public function getVatReturnForm(): array {
+		// U 30 (2026). Review when the form changes (KZ 124 from 07/2026).
+		return [
+			'form' => 'U 30',
+			'fields' => [
+				'000' => 'KZ 000 Gesamtbetrag der Bemessungsgrundlagen für Lieferungen und sonstige Leistungen',
+				'011' => 'KZ 011 Ausfuhrlieferungen',
+				'017' => 'KZ 017 Innergemeinschaftliche Lieferungen',
+				'021' => 'KZ 021 Umsätze, für die die Steuerschuld auf den Leistungsempfänger übergeht',
+				'022' => 'KZ 022 Normalsteuersatz 20 %',
+				'029' => 'KZ 029 Ermäßigter Steuersatz 10 %',
+				'006' => 'KZ 006 Ermäßigter Steuersatz 13 %',
+				'124' => 'KZ 124 Ermäßigter Steuersatz 4,9 %',
+				'060' => 'KZ 060 Gesamtbetrag der Vorsteuern',
+				'095' => 'KZ 095 Vorauszahlung (+) / Überschuss (−)',
+			],
+			'totalField' => '000',
+			'inputTaxField' => '060',
+			'payableField' => '095',
+		];
+	}
+
+	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string {
+		return match ($category) {
+			'S' => match ($rateE6) {
+				20_000_000 => '022',
+				10_000_000 => '029',
+				13_000_000 => '006',
+				4_900_000 => '124',
+				default => null,
+			},
+			'K' => '017',
+			'G' => '011',
+			// Domestic reverse charge (e.g. construction); EU services are not in the U 30
+			'AE' => $buyerCountry === 'AT' ? '021' : null,
+			default => null,
+		};
+	}
+
+	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
+		// § 26 Z 4 EStG (via § 4 Abs. 5): EUR 30 per 24 h since 2025 (26.40 before),
+		// above 3 h 1/12 per started hour. Kilometergeld EUR 0.50 since 2025 (0.42 before).
+		// Rates to be reviewed every year.
+		$since2025 = $start >= new DateTimeImmutable('2025-01-01');
+		$day = $since2025 ? 3000 : 2640;
+		$seconds = max(0, $end->getTimestamp() - $start->getTimestamp());
+		$fullDays = intdiv($seconds, 86400);
+		$restHours = (int)ceil(($seconds % 86400) / 3600);
+		$perDiem = $fullDays * $day;
+		if ($restHours > 3) {
+			$perDiem += $restHours >= 12 ? $day : intdiv($day * $restHours, 12);
+		}
+		return [
+			'kmRateCents' => $since2025 ? 50 : 42,
+			'perDiemCents' => $perDiem,
+			'note' => 'Tagesgeld: EUR ' . ($since2025 ? '30,00' : '26,40') . ' je 24 Stunden, ab mehr als 3 Stunden 1/12 je angefangener Stunde. Kilometergeld nur, wenn das Fahrzeug nicht im Betriebsvermögen ist.',
+		];
+	}
+
+	public function getCashBasisRules(bool $smallBusiness): array {
+		// Net method (Nettomethode): VAT is passed through; review with a tax advisor.
+		return [
+			'incomeField' => '9040 Erlöse (Waren- und Leistungserlöse)',
+			'vatMethod' => 'net',
+			'vatIncomeField' => '',
+			'inputTaxField' => '',
+		];
+	}
+
+	public function getExpenseFormFields(): array {
+		return [
+			'goods' => '9100 Waren, Rohstoffe, Hilfsstoffe',
+			'subcontractors' => '9110 Beigestelltes Personal und Fremdleistungen',
+			'staff' => '9120 Personalaufwand',
+			'depreciation' => '9130 Abschreibungen auf das Anlagevermögen',
+			'low_value_assets' => '9130 Abschreibungen auf das Anlagevermögen (GWG)',
+			'maintenance' => '9150 Instandhaltungen für Gebäude',
+			'travel' => '9160 Reise- und Fahrtspesen inkl. Kilometergeld und Diäten',
+			'vehicle' => '9170 Kfz-Kosten',
+			'rent' => '9180 Miet- und Pachtaufwand, Leasing',
+			'commissions_licences' => '9190 Provisionen an Dritte, Lizenzgebühren',
+			'advertising' => '9200 Werbe- und Repräsentationsaufwendungen',
+			'entertainment' => '9200 Werbe- und Repräsentationsaufwendungen (Bewirtung)',
+			'interest' => '9220 Zinsen und ähnliche Aufwendungen',
+			'social_insurance' => '9225 Eigene Pflichtversicherungsbeiträge',
+			'office' => '9230 Übrige Betriebsausgaben',
+			'telecom' => '9230 Übrige Betriebsausgaben',
+			'insurance' => '9230 Übrige Betriebsausgaben',
+			'fees' => '9230 Übrige Betriebsausgaben',
+			'other' => '9230 Übrige Betriebsausgaben',
+		];
+	}
+
+	public function getRetentionYears(): int {
+		return 7;
+	}
+
+	/**
+	 * § 11 Abs. 1 Z 2 UStG: above EUR 10,000 gross, an invoice for a domestic
+	 * supply to a business must show the buyer's VAT ID (UID). Domestic means
+	 * Austrian VAT is charged (category S); consumers have no UID.
+	 * Invoices in other currencies are not checked (no exchange rate yet).
+	 */
+	public function checkInvoice(InvoiceData $invoice): array {
+		$domestic = in_array('S', array_map(static fn (array $t): string => $t['category'], $invoice->taxes), true);
+		if (!$domestic || ($invoice->buyer['kind'] ?? 'business') === 'consumer' || $invoice->currency !== 'EUR'
+			|| $invoice->grossTotal->compareTo(Money::of('10000', 'EUR')) <= 0
+			|| trim((string)($invoice->buyer['vat_id'] ?? '')) !== '') {
+			return [];
+		}
+		return ['buyer.vat_id' => 'buyer VAT ID (required above EUR 10,000 gross, § 11 Abs. 1 Z 2 UStG)'];
+	}
+}

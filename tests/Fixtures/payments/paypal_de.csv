@@ -1,0 +1,4 @@
+"Datum","Uhrzeit","Zeitzone","Name","Typ","Status","Währung","Brutto","Gebühr","Netto","Absender E-Mail-Adresse","Empfänger E-Mail-Adresse","Transaktionscode","Rechnungsnummer","Betreff","Hinweis","Zugehöriger Transaktionscode","Guthaben"
+"01.12.2026","10:15:00","MEZ","Anna Beispiel","Zahlung erhalten","Abgeschlossen","EUR","1.190,00","-41,90","1.148,10","anna@example.org","office@example.com","1AB23456CD789012E","RE-2026-0007","","Danke!","","1.148,10"
+"02.12.2026","11:00:00","MEZ","Bob Test","Zahlung erhalten","Ausstehend","EUR","50,00","-2,10","47,90","bob@example.org","office@example.com","2AB23456CD789012E","","","","",""
+"03.12.2026","09:00:00","MEZ","Software Shop","Zahlung gesendet","Abgeschlossen","EUR","-19,99","0,00","-19,99","office@example.com","shop@example.com","3AB23456CD789012E","","Lizenz","","","1.128,11"

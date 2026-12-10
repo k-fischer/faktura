@@ -1,0 +1,504 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Service;
+
+use DateTimeImmutable;
+use OCA\Faktura\Country\CountryRegistry;
+use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\Expense;
+use OCA\Faktura\Db\ExpenseLine;
+use OCA\Faktura\Db\ExpenseLineMapper;
+use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\Payment;
+use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Expense\ExpenseCalculator;
+use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Validation\Validator;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Db\TTransactional;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Files\File;
+use OCP\Files\IRootFolder;
+use OCP\Files\NotFoundException;
+use OCP\IDBConnection;
+
+/**
+ * Expense receipts: drafts are edited freely; booking assigns the receipt
+ * number, archives the receipt file and freezes the content (hash + audit
+ * entry). Booked expenses are corrected by a reversal, never changed.
+ */
+class ExpenseService {
+	use TTransactional;
+
+	public const MAX_LINES = 50;
+
+	public function __construct(
+		private ExpenseMapper $expenses,
+		private ExpenseLineMapper $lines,
+		private CompanyMapper $companies,
+		private CompanyAccess $access,
+		private NumberRangeService $numbers,
+		private DocumentExportService $export,
+		private AuditLogService $audit,
+		private IRootFolder $rootFolder,
+		private ITimeFactory $time,
+		private IDBConnection $db,
+		private CountryRegistry $countries,
+	) {
+	}
+
+	/** @return list<Expense> */
+	public function search(string $userId, int $companyId, ?string $status = null, ?int $year = null): array {
+		$this->access->requireMember($userId, $companyId);
+		return $this->expenses->search($companyId, $status, $year);
+	}
+
+	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string} */
+	public function get(string $userId, int $companyId, int $id): array {
+		$this->access->requireMember($userId, $companyId);
+		/** @var Expense $expense */
+		$expense = $this->expenses->findInCompany($companyId, $id);
+		$fileName = null;
+		if ($expense->getFileId() !== null) {
+			try {
+				$fileName = $this->receiptFile($userId, $companyId, $id)->getName();
+			} catch (DoesNotExistException) {
+				$fileName = null;
+			}
+		}
+		return ['expense' => $expense, 'lines' => $this->lines->findByExpense($companyId, $id), 'fileName' => $fileName];
+	}
+
+	/** @param array<string, mixed> $input */
+	public function create(string $userId, int $companyId, array $input): Expense {
+		$this->access->requireEditor($userId, $companyId);
+		$company = $this->companies->find($companyId);
+		$expense = new Expense();
+		$expense->setCompanyId($companyId);
+		$expense->setCurrency($company->getCurrency() ?: 'EUR');
+		$expense->setCreatedBy($userId);
+		$expense->setCreatedAt($this->time->getTime());
+		$lines = $this->apply($userId, $expense, $input, (bool)$company->getSmallBusiness());
+		return $this->atomic(function () use ($userId, $companyId, $expense, $lines): Expense {
+			$expense->setUpdatedAt($this->time->getTime());
+			$expense = $this->expenses->insert($expense);
+			$this->storeLines($companyId, (int)$expense->getId(), $lines);
+			$this->audit->record($companyId, $userId, 'expense', (int)$expense->getId(), 'create', ['gross' => $expense->getGrossTotal()]);
+			return $expense;
+		}, $this->db);
+	}
+
+	/**
+	 * Draft expense created by the app itself (e.g. a return debit fee from
+	 * the bank import). No access check: the caller has checked the role.
+	 *
+	 * @param array<string, mixed> $input as for create(), without a file
+	 */
+	public function createDraft(int $companyId, ?string $userId, array $input): Expense {
+		$company = $this->companies->find($companyId);
+		$expense = new Expense();
+		$expense->setCompanyId($companyId);
+		$expense->setCurrency($company->getCurrency() ?: 'EUR');
+		$expense->setCreatedBy($userId);
+		$expense->setCreatedAt($this->time->getTime());
+		unset($input['filePath']);
+		$lines = $this->apply((string)$userId, $expense, $input, (bool)$company->getSmallBusiness());
+		return $this->atomic(function () use ($userId, $companyId, $expense, $lines): Expense {
+			$expense->setUpdatedAt($this->time->getTime());
+			$expense = $this->expenses->insert($expense);
+			$this->storeLines($companyId, (int)$expense->getId(), $lines);
+			$this->audit->record($companyId, $userId, 'expense', (int)$expense->getId(), 'create', ['gross' => $expense->getGrossTotal()]);
+			return $expense;
+		}, $this->db);
+	}
+
+	/**
+	 * Deletes an expense created with createDraft() if it is still a draft.
+	 *
+	 * @return bool false when it was booked meanwhile (it stays)
+	 */
+	public function deleteDraftIfUnbooked(int $companyId, ?string $userId, int $id): bool {
+		try {
+			$expense = $this->draft($companyId, $id);
+		} catch (DoesNotExistException) {
+			return true;
+		} catch (FinalizationException) {
+			return false;
+		}
+		$this->atomic(function () use ($userId, $companyId, $id, $expense): void {
+			$this->lines->deleteByExpense($companyId, $id);
+			$this->expenses->delete($expense);
+			$this->audit->record($companyId, $userId, 'expense', $id, 'delete', []);
+		}, $this->db);
+		return true;
+	}
+
+	/** @param array<string, mixed> $input */
+	public function update(string $userId, int $companyId, int $id, array $input): Expense {
+		$this->access->requireEditor($userId, $companyId);
+		$company = $this->companies->find($companyId);
+		$expense = $this->draft($companyId, $id);
+		$lines = $this->apply($userId, $expense, $input, (bool)$company->getSmallBusiness());
+		return $this->atomic(function () use ($userId, $companyId, $id, $expense, $lines): Expense {
+			$expense->setUpdatedAt($this->time->getTime());
+			$expense = $this->expenses->update($expense);
+			$this->lines->deleteByExpense($companyId, $id);
+			$this->storeLines($companyId, $id, $lines);
+			$this->audit->record($companyId, $userId, 'expense', $id, 'update', ['gross' => $expense->getGrossTotal()]);
+			return $expense;
+		}, $this->db);
+	}
+
+	public function delete(string $userId, int $companyId, int $id): void {
+		$this->access->requireEditor($userId, $companyId);
+		$expense = $this->draft($companyId, $id);
+		$this->atomic(function () use ($userId, $companyId, $id, $expense): void {
+			$this->lines->deleteByExpense($companyId, $id);
+			$this->expenses->delete($expense);
+			$this->audit->record($companyId, $userId, 'expense', $id, 'delete', []);
+		}, $this->db);
+	}
+
+	/**
+	 * Books a draft: checks the data, assigns the receipt number, copies the
+	 * receipt file into the archive and freezes the content.
+	 */
+	public function book(string $userId, int $companyId, int $id): Expense {
+		$this->access->requireEditor($userId, $companyId);
+		$expense = $this->draft($companyId, $id);
+		$lines = $this->lines->findByExpense($companyId, $id);
+		$missing = [];
+		if (trim($expense->getSupplierName()) === '') {
+			$missing[] = 'supplierName';
+		}
+		if ($expense->getReceiptDate() === null) {
+			$missing[] = 'receiptDate';
+		}
+		if ($expense->getPaidOn() === null) {
+			$missing[] = 'paidOn';
+		}
+		if ($lines === []) {
+			$missing[] = 'lines';
+		}
+		if ($missing !== []) {
+			throw new FinalizationException('missing_data', 'Missing data: ' . implode(', ', $missing), $missing);
+		}
+		$today = new DateTimeImmutable('@' . $this->time->getTime());
+		$this->numbers->prepare($companyId, 'expense', $today);
+
+		// The receipt file is copied before the transaction (file system is not transactional)
+		$archived = $this->archiveReceipt($userId, $companyId, $expense, $today);
+
+		return $this->atomic(function () use ($userId, $companyId, $id, $lines, $today, $archived): Expense {
+			$expense = $this->draft($companyId, $id);
+			$expense->setNumber($this->numbers->next($companyId, 'expense', $today));
+			$expense->setStatus('booked');
+			$expense->setBookedAt($this->time->getTime());
+			$expense->setBookedBy($userId);
+			if ($archived !== null) {
+				$expense->setFileId($archived->getId());
+			}
+			$expense->setContentHash(hash('sha256', CanonicalJson::encode(self::hashedContent($expense, $lines))));
+			$expense = $this->expenses->update($expense);
+			$this->audit->record($companyId, $userId, 'expense', $id, 'book', [
+				'number' => $expense->getNumber(), 'gross' => $expense->getGrossTotal(), 'paid_on' => $expense->getPaidOn(),
+				'content_hash' => $expense->getContentHash(), 'file_id' => $expense->getFileId(),
+				'file_sha256' => $archived !== null ? hash('sha256', $archived->getContent()) : null,
+			]);
+			return $expense;
+		}, $this->db);
+	}
+
+	/**
+	 * Cancels a booked expense with a booked reversal (negative amounts),
+	 * dated on the given day (default today).
+	 */
+	public function reverse(string $userId, int $companyId, int $id, ?string $date = null): Expense {
+		$this->access->requireEditor($userId, $companyId);
+		/** @var Expense $original */
+		$original = $this->expenses->findInCompany($companyId, $id);
+		if ($original->getStatus() !== 'booked' || $original->getReversesId() !== null) {
+			throw new FinalizationException('expense', 'Only booked expenses can be reversed.');
+		}
+		if ($this->expenses->countReversals($companyId, $id) > 0) {
+			throw new FinalizationException('expense', 'This expense has already been reversed.');
+		}
+		$today = date('Y-m-d', $this->time->getTime());
+		$date = $date !== null && self::isDate($date) ? $date : $today;
+		$this->numbers->prepare($companyId, 'expense', new DateTimeImmutable($today));
+
+		return $this->atomic(function () use ($userId, $companyId, $id, $original, $date, $today): Expense {
+			$reversal = new Expense();
+			foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'receiptDate', 'paymentMethod', 'currency', 'fileId'] as $field) {
+				$reversal->{'set' . ucfirst($field)}($original->{'get' . ucfirst($field)}());
+			}
+			$reversal->setCompanyId($companyId);
+			$reversal->setPaidOn($date);
+			$reversal->setNetTotal(-$original->getNetTotal());
+			$reversal->setTaxTotal(-$original->getTaxTotal());
+			$reversal->setGrossTotal(-$original->getGrossTotal());
+			$reversal->setDeductibleTax(-$original->getDeductibleTax());
+			$reversal->setReversesId($id);
+			$reversal->setNote('Storno ' . $original->getNumber());
+			$reversal->setNumber($this->numbers->next($companyId, 'expense', new DateTimeImmutable($today)));
+			$reversal->setStatus('booked');
+			$reversal->setBookedAt($this->time->getTime());
+			$reversal->setBookedBy($userId);
+			$reversal->setCreatedBy($userId);
+			$reversal->setCreatedAt($this->time->getTime());
+			$reversal->setUpdatedAt($this->time->getTime());
+			$reversal = $this->expenses->insert($reversal);
+			$lines = [];
+			foreach ($this->lines->findByExpense($companyId, $id) as $line) {
+				$copy = new ExpenseLine();
+				$copy->setCategory($line->getCategory());
+				$copy->setDescription($line->getDescription());
+				$copy->setNet(-$line->getNet());
+				$copy->setVatRateE6($line->getVatRateE6());
+				$copy->setTax(-$line->getTax());
+				$copy->setDeductible($line->getDeductible());
+				$copy->setPrivatePercentE6($line->getPrivatePercentE6());
+				$lines[] = $copy;
+			}
+			$this->storeLines($companyId, (int)$reversal->getId(), $lines);
+			$reversal->setContentHash(hash('sha256', CanonicalJson::encode(self::hashedContent($reversal, $this->lines->findByExpense($companyId, (int)$reversal->getId())))));
+			$reversal = $this->expenses->update($reversal);
+			$this->audit->record($companyId, $userId, 'expense', (int)$reversal->getId(), 'reverse', [
+				'reverses' => $id, 'number' => $reversal->getNumber(), 'gross' => $reversal->getGrossTotal(), 'paid_on' => $date,
+			]);
+			return $reversal;
+		}, $this->db);
+	}
+
+	/** The receipt file: archived copy once booked, the user's file while a draft. */
+	public function receiptFile(string $userId, int $companyId, int $id): File {
+		$this->access->requireMember($userId, $companyId);
+		/** @var Expense $expense */
+		$expense = $this->expenses->findInCompany($companyId, $id);
+		$file = $expense->getFileId() === null ? null : (
+			$this->export->archivedFile($companyId, $expense->getFileId())
+			?? $this->rootFolder->getUserFolder($userId)->getFirstNodeById($expense->getFileId())
+		);
+		if (!$file instanceof File) {
+			throw new DoesNotExistException('No receipt file');
+		}
+		return $file;
+	}
+
+	/**
+	 * Categories with the tax form field of the company's country.
+	 *
+	 * @return list<array{key: string, label: string, formField: string}>
+	 */
+	public function categories(string $userId, int $companyId): array {
+		$this->access->requireMember($userId, $companyId);
+		$fields = $this->countries->get($this->companies->find($companyId)->getCountryCode())->getExpenseFormFields();
+		$out = [];
+		foreach (ExpenseCategories::LABELS as $key => $label) {
+			$out[] = ['key' => $key, 'label' => ExpenseCategories::label($key), 'formField' => $fields[$key] ?? ''];
+		}
+		return $out;
+	}
+
+	/**
+	 * Mileage and per diem for a business trip, as expense lines (category
+	 * travel, no VAT) the editor adds to a draft.
+	 *
+	 * @return array{lines: list<array{category: string, description: string, amount: string, vatRate: string, deductible: bool}>, note: string}
+	 */
+	public function travelAllowance(string $userId, int $companyId, string $start, string $end, int $km, string $route, string $purpose): array {
+		$this->access->requireMember($userId, $companyId);
+		$v = new Validator(['start' => $start, 'end' => $end]);
+		$from = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $start) ?: null;
+		$to = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $end) ?: null;
+		if ($from === null) {
+			$v->addError('start', 'Invalid date');
+		}
+		if ($to === null || ($from !== null && $to < $from)) {
+			$v->addError('end', 'Invalid date');
+		}
+		if ($km < 0 || $km > 100000) {
+			$v->addError('km', 'Out of range');
+		}
+		$v->throwIfInvalid();
+		/** @var DateTimeImmutable $from */
+		/** @var DateTimeImmutable $to */
+		$rules = $this->countries->get($this->companies->find($companyId)->getCountryCode())->getTravelAllowance($from, $to);
+		$label = trim(implode(', ', array_filter([$route, $purpose])));
+		$period = $from->format('d.m.Y H:i') . ' – ' . $to->format($from->format('Y-m-d') === $to->format('Y-m-d') ? 'H:i' : 'd.m.Y H:i');
+		$lines = [];
+		if ($km > 0) {
+			$lines[] = ['category' => 'travel', 'description' => mb_substr(sprintf('%s: %d km × %s', $label !== '' ? $label : 'Fahrt', $km, self::cents($rules['kmRateCents'])), 0, 255),
+				'amount' => self::decimal($km * $rules['kmRateCents']), 'vatRate' => '0', 'deductible' => false];
+		}
+		if ($rules['perDiemCents'] > 0) {
+			$lines[] = ['category' => 'travel', 'description' => mb_substr('Tagesgeld/Verpflegung ' . $period . ($label !== '' ? ' (' . $label . ')' : ''), 0, 255),
+				'amount' => self::decimal($rules['perDiemCents']), 'vatRate' => '0', 'deductible' => false];
+		}
+		return ['lines' => $lines, 'note' => $rules['note']];
+	}
+
+	private static function decimal(int $cents): string {
+		return intdiv($cents, 100) . '.' . str_pad((string)($cents % 100), 2, '0', STR_PAD_LEFT);
+	}
+
+	private static function cents(int $cents): string {
+		return str_replace('.', ',', self::decimal($cents));
+	}
+
+	private function draft(int $companyId, int $id): Expense {
+		/** @var Expense $expense */
+		$expense = $this->expenses->findInCompany($companyId, $id);
+		if ($expense->getStatus() !== 'draft') {
+			throw new FinalizationException('booked', 'Booked expenses cannot be changed. Reverse it instead.');
+		}
+		return $expense;
+	}
+
+	/**
+	 * Full replacement of the draft's fields from the input.
+	 *
+	 * @param array<string, mixed> $input
+	 * @return list<ExpenseLine>
+	 */
+	private function apply(string $userId, Expense $e, array $input, bool $smallBusiness): array {
+		$v = new Validator($input);
+		$e->setSupplierName((string)($v->string('supplierName', false, 255) ?? ''));
+		$e->setSupplierVatId($v->string('supplierVatId', false, 32));
+		$country = $v->string('supplierCountry', false, 2);
+		$e->setSupplierCountry($country !== null ? strtoupper($country) : null);
+		$e->setReceiptNumber($v->string('receiptNumber', false, 64));
+		foreach (['receiptDate', 'paidOn'] as $field) {
+			$value = $v->string($field, false, 10);
+			if ($value !== null && !self::isDate($value)) {
+				$v->addError($field, 'Invalid date');
+				$value = null;
+			}
+			$e->{'set' . ucfirst($field)}($value);
+		}
+		$e->setPaymentMethod($v->oneOf('paymentMethod', Payment::METHODS));
+		$e->setNote($v->string('note', false, 4000));
+		$gross = $v->bool('amountsAreGross', true);
+
+		$path = $v->string('filePath', false, 4096);
+		if ($path !== null) {
+			try {
+				$node = $this->rootFolder->getUserFolder($userId)->get($path);
+				if ($node instanceof File) {
+					$e->setFileId($node->getId());
+					$e->setSourceFileId($node->getId());
+				} else {
+					$v->addError('filePath', 'Not a file');
+				}
+			} catch (NotFoundException) {
+				$v->addError('filePath', 'File not found');
+			}
+		} elseif (array_key_exists('fileId', $input) && $input['fileId'] === null) {
+			$e->setFileId(null);
+		}
+
+		$raw = $input['lines'] ?? [];
+		if (!is_array($raw) || count($raw) > self::MAX_LINES) {
+			$v->addError('lines', 'Invalid value');
+			$raw = [];
+		}
+		$lines = [];
+		$net = $tax = $total = $deductible = 0;
+		foreach (array_values($raw) as $i => $rawLine) {
+			$lv = new Validator(is_array($rawLine) ? $rawLine : []);
+			$category = (string)$lv->string('category', true, 32);
+			if ($category !== '' && !ExpenseCategories::has($category)) {
+				$lv->addError('category', 'Invalid value');
+			}
+			$amount = $lv->decimalE6('amount', true, true);
+			if ($amount !== null && $amount % 10000 !== 0) {
+				$lv->addError('amount', 'At most 2 decimal places');
+			}
+			$rate = $lv->decimalE6('vatRate') ?? 0;
+			if ($rate < 0 || $rate > 100_000_000) {
+				$lv->addError('vatRate', 'Out of range');
+			}
+			$private = $lv->decimalE6('privatePercent') ?? 0;
+			if ($private < 0 || $private > 100_000_000) {
+				$lv->addError('privatePercent', 'Out of range');
+			}
+			$line = new ExpenseLine();
+			$line->setPosition($i + 1);
+			$line->setCategory($category);
+			$line->setDescription($lv->string('description', false, 255));
+			$line->setDeductible($lv->bool('deductible', true));
+			$line->setPrivatePercentE6($private);
+			$line->setVatRateE6($rate);
+			foreach ($lv->errors() as $field => $message) {
+				$v->addError('lines.' . $i . '.' . $field, $message);
+			}
+			if ($lv->errors() !== []) {
+				continue;
+			}
+			$split = ExpenseCalculator::split(intdiv((int)$amount, 10000), $rate, $gross);
+			$line->setNet($split['net']);
+			$line->setTax($split['tax']);
+			$net += $split['net'];
+			$tax += $split['tax'];
+			$total += $split['gross'];
+			$deductible += ExpenseCalculator::deductibleTax($split['tax'], (bool)$line->getDeductible(), $private, $smallBusiness);
+			$lines[] = $line;
+		}
+		$v->throwIfInvalid();
+		$e->setNetTotal($net);
+		$e->setTaxTotal($tax);
+		$e->setGrossTotal($total);
+		$e->setDeductibleTax($deductible);
+		return $lines;
+	}
+
+	/** @param list<ExpenseLine> $lines */
+	private function storeLines(int $companyId, int $expenseId, array $lines): void {
+		foreach ($lines as $i => $line) {
+			$line->setCompanyId($companyId);
+			$line->setExpenseId($expenseId);
+			$line->setPosition($i + 1);
+			$this->lines->insert($line);
+		}
+	}
+
+	/** Copies the receipt into <archive>/Belege/<year>/ named after the booking. */
+	private function archiveReceipt(string $userId, int $companyId, Expense $expense, DateTimeImmutable $today): ?File {
+		if ($expense->getFileId() === null) {
+			return null;
+		}
+		$source = $this->rootFolder->getUserFolder($userId)->getFirstNodeById($expense->getFileId())
+			?? $this->export->archivedFile($companyId, $expense->getFileId());
+		if (!$source instanceof File) {
+			throw new FinalizationException('file', 'The receipt file was not found.');
+		}
+		$extension = pathinfo($source->getName(), PATHINFO_EXTENSION);
+		$name = sprintf('%s %s%s', substr((string)$expense->getPaidOn(), 0, 10), DocumentExportService::fileBase($expense->getSupplierName()), $extension !== '' ? '.' . strtolower($extension) : '');
+		return $this->export->storeNew($companyId, 'Belege', $today->format('Y'), $name, $source->getContent());
+	}
+
+	/**
+	 * @param list<ExpenseLine> $lines
+	 * @return array<string, mixed>
+	 */
+	private static function hashedContent(Expense $e, array $lines): array {
+		return [
+			'number' => $e->getNumber(), 'supplier_name' => $e->getSupplierName(), 'supplier_vat_id' => $e->getSupplierVatId(),
+			'receipt_number' => $e->getReceiptNumber(), 'receipt_date' => $e->getReceiptDate(), 'paid_on' => $e->getPaidOn(),
+			'currency' => $e->getCurrency(), 'net' => $e->getNetTotal(), 'tax' => $e->getTaxTotal(), 'gross' => $e->getGrossTotal(),
+			'deductible_tax' => $e->getDeductibleTax(), 'reverses_id' => $e->getReversesId(),
+			'lines' => array_map(static fn (ExpenseLine $l): array => [
+				$l->getCategory(), $l->getDescription(), $l->getNet(), $l->getVatRateE6(), $l->getTax(), (bool)$l->getDeductible(), $l->getPrivatePercentE6(),
+			], $lines),
+		];
+	}
+
+	private static function isDate(string $value): bool {
+		return (DateTimeImmutable::createFromFormat('!Y-m-d', $value)?->format('Y-m-d') ?? '') === $value;
+	}
+}

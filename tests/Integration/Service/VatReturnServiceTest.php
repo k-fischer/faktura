@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Integration\Service;
+
+use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\CustomerService;
+use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\PaymentService;
+use OCA\Faktura\Service\VatReturnService;
+use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+
+final class VatReturnServiceTest extends TestCase {
+	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
+		'faktura_customers', 'faktura_expense_lines', 'faktura_expenses', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
+	private const USER = 'faktura-vatreturn-test';
+
+	private int $companyId = 0;
+	private string $today;
+
+	protected function setUp(): void {
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists(self::USER)) {
+			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
+		}
+		$this->today = date('Y-m-d');
+	}
+
+	protected function tearDown(): void {
+		$db = Server::get(IDBConnection::class);
+		foreach (self::TABLES as $table) {
+			$qb = $db->getQueryBuilder();
+			$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		}
+		$qb = $db->getQueryBuilder();
+		$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		if ($folder->nodeExists('Faktura')) {
+			$folder->get('Faktura')->delete();
+		}
+	}
+
+	/** Invoice 1,000 net + 20 % (AT) or 19 % (DE), an EU service, and an expense with 20.00 input tax. */
+	private function setUpCompany(string $country): int {
+		$at = $country === 'AT';
+		$this->companyId = Server::get(CompanyService::class)->create(self::USER, $at
+			? ['name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678', 'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien']
+			: ['name' => 'Muster IT', 'countryCode' => 'DE', 'vatId' => 'DE123456789', 'street' => 'Hauptstraße 1', 'postalCode' => '10115', 'city' => 'Berlin'],
+		)->getId();
+		$customers = Server::get(CustomerService::class);
+		$local = $customers->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => $country, 'city' => 'Linz', 'postalCode' => '4020'])->getId();
+		$eu = $customers->create(self::USER, $this->companyId, ['name' => 'Exemple SARL', 'countryCode' => 'FR', 'vatId' => 'FR40303265045', 'city' => 'Paris', 'postalCode' => '75001', 'street' => 'Rue 1'])->getId();
+		$documents = Server::get(DocumentService::class);
+		$invoice = $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $local,
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'standard']],
+		])->getId());
+		$documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $eu,
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '300', 'vatRateKey' => 'reverse_charge']],
+		])->getId());
+		$expenses = Server::get(ExpenseService::class);
+		$e = $expenses->create(self::USER, $this->companyId, [
+			'supplierName' => 'Büro GmbH', 'receiptDate' => $this->today, 'paidOn' => $this->today,
+			'lines' => [['category' => 'office', 'amount' => '120', 'vatRate' => '20']],
+		]);
+		$expenses->book(self::USER, $this->companyId, $e->getId());
+		return $invoice->getId();
+	}
+
+	private function period(): string {
+		return date('m');
+	}
+
+	public function testAustriaAccrual(): void {
+		$this->setUpCompany('AT');
+		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y'), $this->period());
+		$f = array_column($r['fields'], null, 'key');
+		$this->assertSame('U 30', $r['form']);
+		$this->assertSame([100000, 20000], [$f['022']['base'], $f['022']['tax']]);
+		$this->assertSame(100000, $f['000']['base']);
+		$this->assertSame(2000, $f['060']['tax']);
+		$this->assertSame(18000, $f['095']['tax']);
+		// EU service: not in the U 30, listed as unreported (EC sales list)
+		$this->assertCount(1, $r['unreported']);
+		$this->assertSame(30000, $r['unreported'][0]['base']);
+	}
+
+	public function testGermanyCashBasis(): void {
+		$invoiceId = $this->setUpCompany('DE');
+		$mapper = Server::get(CompanyMapper::class);
+		$company = $mapper->find($this->companyId);
+		$company->setVatCashBasis(true);
+		$mapper->update($company);
+		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $invoiceId, ['amount' => '595', 'paidOn' => $this->today]);
+
+		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y'), $this->period());
+		$f = array_column($r['fields'], null, 'key');
+		$this->assertTrue($r['cashBasis']);
+		// half of 1,190 gross: 500 net, 95 VAT
+		$this->assertSame([50000, 9500], [$f['81']['base'], $f['81']['tax']]);
+		$this->assertArrayNotHasKey('21', $f, 'unpaid EU service is not due yet');
+		$this->assertSame(2000, $f['66']['tax']);
+		$this->assertSame(7500, $f['83']['tax']);
+	}
+
+	public function testRange(): void {
+		$this->assertSame(['2026-10-01', '2027-01-01'], VatReturnService::range(2026, 'Q4'));
+		$this->assertSame(['2026-02-01', '2026-03-01'], VatReturnService::range(2026, '02'));
+	}
+}

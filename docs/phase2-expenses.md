@@ -1,0 +1,144 @@
+# Phase 2: expenses, cash-basis accounting, travel expenses
+
+Status: draft for implementation (2026-12-09). Tax points marked **review**
+are not verified with a tax advisor.
+
+## Goal
+
+Small businesses that keep a cash-basis profit calculation
+(AT: Einnahmen-Ausgaben-Rechnung, § 4 Abs. 3 EStG; DE: EÜR, § 4 Abs. 3 EStG)
+record their expenses in Faktura and get a yearly summary that can be typed
+into the tax forms (AT: Beilage E 1a, DE: Anlage EÜR).
+
+## Data model
+
+`faktura_expenses` (one receipt)
+
+| column | notes |
+| --- | --- |
+| company_id | tenant |
+| number | internal receipt number, gapless per year (`AB-{YYYY}-{NNNN}`), assigned when booked |
+| status | `draft` → `booked`; booked expenses are immutable |
+| supplier_name, supplier_vat_id, supplier_country | from the receipt |
+| receipt_number, receipt_date | supplier's invoice number and date |
+| paid_on, payment_method | cash basis: the year of `paid_on` counts |
+| currency, net_total, tax_total, gross_total, deductible_tax | cents |
+| file_id | receipt in the user's Nextcloud files (picked, not uploaded twice) |
+| reverses_id | a correction reverses a booked expense (negative amounts) |
+| note, content_hash, booked_at, booked_by, created_by, created_at, updated_at | |
+
+`faktura_expense_lines` (split by category and VAT rate)
+
+| column | notes |
+| --- | --- |
+| expense_id, company_id, position | |
+| category | key, see below |
+| description | |
+| net, vat_rate_e6, tax | cents / rate ×10^6 |
+| deductible | input tax deductible (false for small businesses, entertainment share etc.) |
+| private_percent_e6 | private share that is not a business expense (e.g. phone 30 %) |
+
+Booking works like finalizing an invoice: one transaction assigns the number,
+freezes totals and hash, and writes the audit entry.
+
+## Categories
+
+Stable keys in Faktura; each country module maps a key to its form field.
+AT codes are taken from the BMF Ausfüllhilfe E 2 for 2025.
+DE lines of the Anlage EÜR change every year, so only the label is mapped
+for now (**review**: line numbers per year).
+
+| key | AT E 1a | DE Anlage EÜR |
+| --- | --- | --- |
+| goods | 9100 Waren, Rohstoffe, Hilfsstoffe | Waren, Rohstoffe und Hilfsstoffe |
+| subcontractors | 9110 Beigestelltes Personal (Fremdpersonal) und Fremdleistungen | Bezogene Fremdleistungen |
+| staff | 9120 Personalaufwand | Ausgaben für eigenes Personal |
+| depreciation | 9130 Abschreibungen auf das Anlagevermögen | AfA auf bewegliche Wirtschaftsgüter |
+| low_value_assets | 9130 (GWG) | Aufwendungen für geringwertige Wirtschaftsgüter |
+| maintenance | 9150 Instandhaltungen für Gebäude | Instandhaltung / Erhaltungsaufwand |
+| travel | 9160 Reise- und Fahrtspesen inkl. Kilometergeld und Diäten | Reisekosten / Fahrtkosten |
+| vehicle | 9170 Kfz-Kosten | Kfz-Kosten |
+| rent | 9180 Miet- und Pachtaufwand, Leasing | Miete / Pacht / Leasing |
+| commissions_licences | 9190 Provisionen an Dritte, Lizenzgebühren | Übrige Betriebsausgaben |
+| advertising | 9200 Werbe- und Repräsentationsaufwendungen | Werbekosten |
+| entertainment | 9200 (only 50 % deductible in AT and 70 % in DE, **review**) | Bewirtungsaufwendungen (nicht abziehbarer Teil gesondert) |
+| interest | 9220 Zinsen und ähnliche Aufwendungen | Schuldzinsen |
+| social_insurance | 9225 Eigene Pflichtversicherungsbeiträge | (not a business expense in DE, Sonderausgaben) |
+| office | 9230 Übrige Betriebsausgaben | Laufende EDV-Kosten / Arbeitsmittel |
+| telecom | 9230 | Telekommunikation |
+| insurance | 9230 | Versicherungen, Beiträge |
+| fees | 9230 | Gebühren, Beiträge |
+| other | 9230 Übrige Betriebsausgaben | Übrige unbeschränkt abziehbare Betriebsausgaben |
+
+Fixed assets above the low-value threshold (AT EUR 1,000 since 2023,
+DE EUR 800 / pool EUR 250–1,000 since 2018, **review**) need an asset register
+with depreciation; Phase 2 records them under `depreciation` per year and the
+register follows later.
+
+## Income
+
+Income is not entered twice: it comes from the payments on invoices
+(`faktura_payments.paid_on` in the year). A payment is split into net and VAT
+in the ratio of the invoice. Credit notes reduce income when refunded.
+Other income (e.g. interest, sale of assets) can be added as a manual entry
+later.
+
+## Gross and net method (AT)
+
+VAT-registered businesses use the net method (VAT is not income/expense).
+Small businesses have no VAT, all amounts are gross. The AT gross method
+(9093 vereinnahmte USt / USt-Zahllast as expense) is not offered at first.
+
+## Yearly summary
+
+`GET /companies/{id}/cash-basis/{year}`: income (net, VAT), expenses per
+category with the country's form field, profit. CSV export for the tax
+advisor. PDF later.
+
+## Travel expenses (second step)
+
+Trips with date, route, purpose, kilometres and duration. Rates come from
+the country module with validity dates (**review** every year):
+AT Kilometergeld EUR 0.50/km (since 2025), Tagesgeld EUR 30 per 24 h (since
+2025, 1/12 per started hour above 3 h); DE EUR 0.30/km (0.38 from the 21st km
+for commuting only), Verpflegungsmehraufwand EUR 14 / 28. A trip creates a
+booked expense in category `travel`.
+
+Implemented (2026-12-09): no separate trip table. The editor's "Add business
+trip" dialog sends departure, return, route, purpose and kilometres to
+`POST /companies/{id}/travel-allowance`; the country module computes the
+allowance and the lines (category `travel`, 0 % VAT, no input tax) are added
+to the expense, which serves as the own receipt ("Eigenbeleg").
+
+## Out of scope for Phase 2
+
+Double-entry bookkeeping, balance sheets, VAT returns (UVA/UStVA, Phase 4
+with the exports), asset register with depreciation schedules.
+
+## Reading receipts (e-invoices, PDF text, OCR) and bulk import
+
+When a receipt file is chosen, `ReceiptScanService` looks for data, best source first:
+
+1. **E-invoice** (`InboundInvoiceReader`): CII XML (ZUGFeRD/Factur-X, XRechnung CII), also when it is
+   embedded in a PDF/A-3, and UBL 2.1 Invoice/CreditNote (XRechnung UBL, Peppol BIS). The lines come
+   from the VAT breakdown (BG-23, net per rate), which already contains document-level allowances
+   and charges. Reverse charge (AE) and intra-community acquisitions (K) are taken over at 0 % with
+   a warning; the buyer's own VAT liability is not booked (open tax question, see ROADMAP). XML
+   with a DOCTYPE is rejected.
+2. **Text layer of a PDF** (`ReceiptTextParser`, a heuristic): gross total, VAT rate (only rates of
+   the company's country), date, receipt number, VAT ID. One gross line, marked "guessed".
+3. **OCR** of scans and photos through Nextcloud's task processing (`core:image2text:ocr`,
+   Nextcloud 33+). This only works when an OCR provider app is installed, for example
+   [ocr_paddle](https://docs.nextcloud.com/server/stable/admin_manual/ai/app_ocr_paddle.html)
+   (runs locally, needs AppAPI). The task runs in the background; the editor polls for up to two
+   minutes. Without a provider the receipt is simply attached without suggestions.
+
+Nothing is booked automatically: the editor fills only empty fields, the user checks and saves.
+
+**Bulk import** (`ExpenseImportService`): "Upload receipts" and drag and drop store the files in the
+user's `<receipts folder>/Eingang` and create one draft per file; "Import folder" creates drafts for
+the files directly inside a chosen folder. `expenses.source_file_id` remembers the original file, so
+a second import of the same folder skips files that already became an expense (booking replaces
+`file_id` with the archived copy). Drafts with the same supplier and receipt number as an existing
+expense are flagged as possible duplicates. Folder imports and uploads do not run OCR; open the
+draft and choose the file again to start it.
