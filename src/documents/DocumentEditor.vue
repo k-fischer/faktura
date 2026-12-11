@@ -102,10 +102,10 @@
 						</NcButton>
 						<template v-if="doc.type === 'quote'">
 							<NcButton variant="primary" :disabled="busy" @click="derive('invoice')">
-								{{ t('faktura', 'Create invoice') }}
+								{{ t('faktura', 'Accept and create invoice') }}
 							</NcButton>
 							<NcButton v-if="doc.status === 'sent'" :disabled="busy" @click="setStatus('rejected')">
-								{{ t('faktura', 'Rejected') }}
+								{{ t('faktura', 'Mark as rejected') }}
 							</NcButton>
 						</template>
 					</div>
@@ -397,16 +397,17 @@
 
 		<NcDialog
 			v-if="confirmFinalize"
+			size="normal"
 			:name="t('faktura', 'Finalize document?')"
 			:buttons="[
 				{ label: t('faktura', 'Cancel'), callback: () => { confirmFinalize = false } },
 				{ label: t('faktura', 'Finalize only'), callback: () => finalize(false) },
-				{ label: t('faktura', 'Finalize and send'), variant: 'primary', callback: () => finalize(true) },
+				{ label: t('faktura', 'Finalize and send by e-mail'), variant: 'primary', callback: () => finalize(true) },
 			]"
 			@update:open="(open) => { if (!open) confirmFinalize = false }">
 			<p>{{ t('faktura', 'The document gets its number and can no longer be changed. PDF and e-invoice are stored in your files.') }}</p>
 			<p v-if="customerEmail" class="muted">
-				{{ t('faktura', '"Finalize and send" then opens the e-mail to {email}.', { email: customerEmail }) }}
+				{{ t('faktura', '"Finalize and send by e-mail" then opens the e-mail to {email} for review before sending.', { email: customerEmail }) }}
 			</p>
 		</NcDialog>
 

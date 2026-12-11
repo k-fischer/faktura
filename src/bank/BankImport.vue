@@ -111,7 +111,7 @@
 										variant="secondary"
 										:disabled="busy === entry.id"
 										@click="confirm(entry, p)">
-										{{ t('faktura', 'Confirm') }}
+										{{ t('faktura', 'Book payment') }}
 									</NcButton>
 								</div>
 								<a v-if="entry.proposals.length > 1 && expanded !== entry.id" href="#" @click.prevent="expanded = entry.id">
@@ -146,10 +146,10 @@
 							<NcActions v-if="!viewer">
 								<template v-if="status === 'open'">
 									<NcActionButton @click="assigning = { entry, initial: [] }">
-										{{ t('faktura', 'Assign manually …') }}
+										{{ t('faktura', 'Assign manually') }}
 									</NcActionButton>
 									<NcActionButton v-if="entry.proposals.length" @click="assigning = { entry, initial: entry.proposals[0].allocations }">
-										{{ t('faktura', 'Adjust suggestion …') }}
+										{{ t('faktura', 'Adjust suggestion') }}
 									</NcActionButton>
 									<NcActionButton @click="ignore(entry)">
 										{{ t('faktura', 'Ignore (not an invoice payment)') }}

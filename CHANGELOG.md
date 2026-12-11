@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Releases are signed and published in the Nextcloud App Store automatically
   (code signature in `appinfo/signature.json`).
 
+### Fixed
+- Dialog buttons no longer get cut off with "…" (e.g. "Finalize document?" showed "Abbre…", "Nur festsc…"). Buttons keep their full label and wrap to a new row when space runs out; the finalize dialog is wider.
+
+### Changed
+- Buttons that do more than their main step say so: "Finalize and send by e-mail", "Accept and create invoice" (marks the quote as accepted), "Mark as rejected", "Book payment" instead of "Confirm" in the bank import.
+- Buttons no longer end with "…" ("Assign manually", "Adjust suggestion", "Book as paid", "Edit").
+
 ## [0.4.4] - 2026-12-11
 
 ### Fixed
