@@ -208,7 +208,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { accountGroups, exportWarning } from '../accounting.js'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 
 const props = defineProps({
@@ -299,7 +299,7 @@ async function saveCreditor(c) {
 		c.edit = saved.account
 		showSuccess(t('faktura', 'Creditor account saved'))
 	} catch (e) {
-		c.error = e.fields?.account ?? e.message
+		c.error = e.fields?.account ?? errorText(e)
 	}
 }
 
@@ -311,7 +311,7 @@ async function loadPreview() {
 		preview.value = await api.accounting.preview(props.companyId, format.value, year.value, period.value)
 	} catch (e) {
 		preview.value = null
-		error.value = e.message
+		error.value = errorText(e)
 	}
 }
 
@@ -325,7 +325,7 @@ async function save() {
 		await loadPreview()
 	} catch (e) {
 		fieldErrors.value = e.fields ?? {}
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		saving.value = false
 	}
@@ -342,7 +342,7 @@ onMounted(async () => {
 		await loadCreditors()
 		await loadPreview()
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}

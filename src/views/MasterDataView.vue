@@ -95,6 +95,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import EntityDialog from '../components/EntityDialog.vue'
+import { errorText } from '../api.js'
 import { isViewer } from '../store.js'
 
 const props = defineProps({
@@ -156,7 +157,7 @@ async function load() {
 			rows.value = result
 		}
 	} catch (error) {
-		loadError.value = error.message
+		loadError.value = errorText(error)
 	} finally {
 		if (id === requestId) {
 			loading.value = false
@@ -201,7 +202,7 @@ async function save() {
 		await load()
 	} catch (error) {
 		errors.value = error.fields ?? {}
-		saveError.value = Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : error.message
+		saveError.value = Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(error)
 	} finally {
 		saving.value = false
 	}
@@ -217,7 +218,7 @@ async function remove(row) {
 		showSuccess(result.deleted === false ? t('faktura', 'In use on documents, archived instead') : t('faktura', 'Deleted'))
 		await load()
 	} catch (error) {
-		loadError.value = error.message
+		loadError.value = errorText(error)
 	}
 }
 </script>

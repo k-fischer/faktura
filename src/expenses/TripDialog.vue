@@ -44,7 +44,7 @@ import { computed, ref } from 'vue'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -78,7 +78,7 @@ async function calculate() {
 		emit('add', { lines: result.lines, date: form.value.end.slice(0, 10), note: result.note })
 	} catch (e) {
 		errors.value = e.fields ?? {}
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		busy.value = false
 	}

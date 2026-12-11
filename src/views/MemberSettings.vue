@@ -77,7 +77,7 @@ import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { loadCompanies } from '../store.js'
 
 const props = defineProps({
@@ -114,7 +114,7 @@ async function run(call) {
 	try {
 		rows.value = await call()
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}
@@ -132,7 +132,7 @@ function search(query) {
 			const members = new Set(rows.value.map((m) => m.userId))
 			found.value = (await api.members.searchUsers(query)).filter((u) => !members.has(u.id))
 		} catch (e) {
-			showError(e.message)
+			showError(errorText(e))
 		} finally {
 			searching.value = false
 		}

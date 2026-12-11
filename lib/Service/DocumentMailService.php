@@ -16,6 +16,7 @@ use OCA\Faktura\EInvoice\InvoiceData;
 use OCA\Faktura\EInvoice\InvoiceDataFactory;
 use OCA\Faktura\EInvoice\PdfTexts;
 use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Mail\MailServerStatus;
 use OCA\Faktura\Mail\MailTexts;
 use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -56,13 +57,14 @@ class DocumentMailService {
 		private ITimeFactory $time,
 		private IDBConnection $db,
 		private LoggerInterface $logger,
+		private ?MailServerStatus $mailServer = null,
 	) {
 	}
 
 	/**
 	 * Suggested recipient, subject and text.
 	 *
-	 * @return array{to: string, cc: string, subject: string, body: string, attachments: list<string>, replyTo: ?string}
+	 * @return array{to: string, cc: string, subject: string, body: string, attachments: list<string>, replyTo: ?string, mailServer: ?array{state: string, canConfigure: bool, settingsUrl: ?string}}
 	 */
 	public function suggestion(string $userId, int $companyId, int $id): array {
 		$this->access->requireMember($userId, $companyId);
@@ -77,7 +79,17 @@ class DocumentMailService {
 			'body' => $texts['body'],
 			'attachments' => $this->attachmentNames($document, $data),
 			'replyTo' => $company->getEmail(),
+			'mailServer' => $this->mailServerStatus($userId),
 		];
+	}
+
+	/**
+	 * Whether e-mail can be sent, for the hint in the send dialogs.
+	 *
+	 * @return ?array{state: string, canConfigure: bool, settingsUrl: ?string}
+	 */
+	public function mailServerStatus(string $userId): ?array {
+		return $this->mailServer?->forUser($userId);
 	}
 
 	/**
@@ -153,7 +165,11 @@ class DocumentMailService {
 			$failed = $this->mailer->send($message);
 		} catch (\Throwable $e) {
 			$this->logger->error('Sending document by e-mail failed', ['exception' => $e, 'documentId' => $documentId]);
-			throw new FinalizationException('mail', 'The e-mail could not be sent. Please check the mail server settings of Nextcloud.');
+			$state = $this->mailServer?->state() ?? MailServerStatus::OK;
+			if (MailServerStatus::blocks($state)) {
+				throw new FinalizationException('mail_not_configured', 'The e-mail could not be sent: no mail server is set up in Nextcloud yet. An administrator can set it up under Administration settings > Basic settings > Email server.');
+			}
+			throw new FinalizationException('mail', 'The e-mail could not be sent. Please check the mail server settings of Nextcloud (Administration settings > Basic settings > Email server).');
 		}
 		if ($failed !== []) {
 			throw new FinalizationException('mail', 'The e-mail could not be delivered to: ' . implode(', ', $failed));

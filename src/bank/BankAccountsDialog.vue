@@ -71,7 +71,7 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import { api, errorText, hasFieldErrors } from '../api.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -108,8 +108,8 @@ async function save(row) {
 		emit('changed')
 	} catch (e) {
 		row.errors = e.fields ?? {}
-		if (!e.fields) {
-			error.value = e.message
+		if (!hasFieldErrors(e)) {
+			error.value = errorText(e)
 		}
 	} finally {
 		row.saving = false

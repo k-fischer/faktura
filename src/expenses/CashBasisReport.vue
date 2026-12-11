@@ -123,7 +123,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'
 
 const props = defineProps({
@@ -148,7 +148,7 @@ async function load() {
 	try {
 		report.value = await api.cashBasis.year(props.companyId, year.value)
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}

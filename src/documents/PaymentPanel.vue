@@ -116,7 +116,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import SendMailDialog from './SendMailDialog.vue'
-import { api } from '../api.js'
+import { api, errorText, hasFieldErrors } from '../api.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions, paymentStatusLabel } from '../dunning.js'
 import { centsToDecimal } from '../money.js'
@@ -183,7 +183,7 @@ async function load() {
 			reminders.value = await api.dunning.history(props.companyId, props.document.id)
 		}
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -200,8 +200,8 @@ async function add() {
 		showSuccess(t('faktura', 'Payment recorded'))
 	} catch (e) {
 		fieldErrors.value = e.fields ?? {}
-		if (!e.fields) {
-			showError(e.message)
+		if (!hasFieldErrors(e)) {
+			showError(errorText(e))
 		}
 	} finally {
 		busy.value = false
@@ -217,7 +217,7 @@ async function remove(payment) {
 	try {
 		apply(await api.payments.remove(props.companyId, props.document.id, payment.id))
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}
@@ -230,7 +230,7 @@ async function remind() {
 		reminders.value = [...reminders.value, created]
 		window.open(api.dunning.pdfUrl(props.companyId, created.id), '_blank')
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}

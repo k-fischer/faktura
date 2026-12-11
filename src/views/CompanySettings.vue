@@ -52,7 +52,7 @@ import DunningSettings from '../dunning/DunningSettings.vue'
 import InboxSettings from '../inbox/InboxSettings.vue'
 import DesignSettings from './DesignSettings.vue'
 import MemberSettings from './MemberSettings.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { companyFields } from '../fields.js'
 import { selectCompany, upsertCompany } from '../store.js'
 
@@ -113,7 +113,7 @@ async function save() {
 		message.value = { type: 'success', text: t('faktura', 'Saved') }
 	} catch (error) {
 		errors.value = error.fields ?? {}
-		message.value = { type: 'error', text: Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : error.message }
+		message.value = { type: 'error', text: Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(error) }
 	} finally {
 		saving.value = false
 	}

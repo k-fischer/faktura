@@ -141,7 +141,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import EntityForm from '../components/EntityForm.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { errorHint, splitErrors } from './inbox.js'
 
 const props = defineProps({
@@ -300,7 +300,7 @@ onMounted(async () => {
 			...Object.fromEntries(FILE_TYPES.map((type) => ['type_' + type, (settings.fileTypes ?? []).includes(type)])),
 		}
 	} catch (e) {
-		message.value = { type: 'error', text: e.message }
+		message.value = { type: 'error', text: errorText(e) }
 	}
 })
 
@@ -344,7 +344,7 @@ async function test() {
 	} catch (e) {
 		const split = splitErrors(e.fields)
 		errors.value = split.form
-		testResult.value = { ok: false, kind: 'settings', error: e.message }
+		testResult.value = { ok: false, kind: 'settings', error: errorText(e) }
 	} finally {
 		testing.value = false
 	}
@@ -394,7 +394,7 @@ async function save() {
 		if (errors.value.fileTypes) {
 			errors.value.type_pdf = errors.value.fileTypes
 		}
-		message.value = { type: 'error', text: Object.keys(e.fields ?? {}).length ? t('faktura', 'Please check the highlighted fields.') : e.message }
+		message.value = { type: 'error', text: Object.keys(e.fields ?? {}).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e) }
 		const first = tabs.value.findIndex(tabHasError)
 		if (first >= 0) {
 			activeTab.value = first

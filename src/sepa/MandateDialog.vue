@@ -102,7 +102,7 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatIban } from '../sepa.js'
 
 const props = defineProps({
@@ -224,7 +224,7 @@ async function save() {
 		emit('saved', saved)
 	} catch (e) {
 		fields.value = e.fields ?? {}
-		error.value = Object.keys(fields.value).length ? '' : e.message
+		error.value = Object.keys(fields.value).length ? '' : errorText(e)
 	} finally {
 		busy.value = false
 	}

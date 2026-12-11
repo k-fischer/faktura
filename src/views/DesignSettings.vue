@@ -150,7 +150,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import { api, errorText, hasFieldErrors } from '../api.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -227,7 +227,7 @@ async function load() {
 	try {
 		apply(await api.companies.design(props.companyId))
 	} catch (e) {
-		message.value = { type: 'error', text: e.message }
+		message.value = { type: 'error', text: errorText(e) }
 	}
 }
 
@@ -261,6 +261,9 @@ async function renderPreview() {
 	} catch (e) {
 		errors.value = e.fields ?? {}
 		previewLoading.value = false
+		if (!hasFieldErrors(e)) {
+			showError(errorText(e))
+		}
 	}
 }
 
@@ -273,7 +276,7 @@ async function save() {
 		showSuccess(t('faktura', 'Design saved'))
 	} catch (e) {
 		errors.value = e.fields ?? {}
-		message.value = { type: 'error', text: e.message }
+		message.value = { type: 'error', text: errorText(e) }
 	} finally {
 		busy.value = false
 	}
@@ -299,7 +302,7 @@ async function chooseLogo() {
 		logoVersion.value++
 		schedulePreview()
 	} catch (e) {
-		showError(e.fields?.logo ? t('faktura', e.fields.logo) : e.message)
+		showError(e.fields?.logo ? t('faktura', e.fields.logo) : errorText(e))
 	} finally {
 		busy.value = false
 	}
@@ -311,7 +314,7 @@ async function removeLogo() {
 		hasLogo.value = (await api.companies.removeLogo(props.companyId)).hasLogo
 		schedulePreview()
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}

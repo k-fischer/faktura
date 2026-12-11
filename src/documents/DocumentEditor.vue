@@ -470,7 +470,7 @@ import RecurringDialog from '../recurring/RecurringDialog.vue'
 import LineGrid from './LineGrid.vue'
 import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
@@ -658,7 +658,7 @@ async function toggleSchedule() {
 	try {
 		schedule.value = await api.recurring.update(props.companyId, schedule.value.id, { ...schedule.value, active: !schedule.value.active })
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -823,7 +823,7 @@ async function persist(quiet) {
 		// A background save only marks the fields; the banner is for explicit saves
 		message.value = quiet && fieldErrors
 			? null
-			: { type: 'error', text: fieldErrors ? t('faktura', 'Please check the highlighted fields.') : e.message }
+			: { type: 'error', text: fieldErrors ? t('faktura', 'Please check the highlighted fields.') : errorText(e) }
 		return false
 	} finally {
 		saving.value = false
@@ -923,7 +923,7 @@ async function downloadPeppol() {
 		await api.documents.ublCheck(props.companyId, props.id)
 		window.location.assign(api.documents.ublUrl(props.companyId, props.id))
 	} catch (e) {
-		message.value = { type: 'error', text: e.missing?.length ? missingDataText(e.missing, 'peppol') : e.message }
+		message.value = { type: 'error', text: e.missing?.length ? missingDataText(e.missing, 'peppol') : errorText(e) }
 	} finally {
 		busy.value = false
 	}
@@ -968,7 +968,7 @@ function finalizeError(e) {
 			? t('faktura', 'With this invoice the turnover exceeds the small business limit, so it must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply again.')
 			: e.code === 'direct_debit'
 				? t('faktura', 'The invoice is to be paid by direct debit, but the customer has no usable SEPA mandate (or the creditor identifier or IBAN of the company is missing).')
-				: (missing.length ? missingDataText(missing) : e.message),
+				: (missing.length ? missingDataText(missing) : errorText(e)),
 		fix: {
 			company: missing.some((k) => k.startsWith('seller.')) || e.code === 'small_business_limit',
 			customer: missing.some((k) => k.startsWith('buyer.')),
@@ -1031,7 +1031,7 @@ async function saveCustomer() {
 		showSuccess(t('faktura', 'Saved'))
 	} catch (e) {
 		customerEditErrors.value = e.fields ?? {}
-		customerEditError.value = Object.keys(customerEditErrors.value).length ? t('faktura', 'Please check the highlighted fields.') : e.message
+		customerEditError.value = Object.keys(customerEditErrors.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
 		return false
 	}
 }
@@ -1048,7 +1048,7 @@ async function setStatus(status) {
 	try {
 		apply(await api.documents.setStatus(props.companyId, props.id, status))
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}
@@ -1064,7 +1064,7 @@ async function derive(type) {
 		const created = await api.documents.derive(props.companyId, props.id, type)
 		emit('open', created.id)
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}
@@ -1080,7 +1080,7 @@ async function remove() {
 		deleted = true
 		emit('close')
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}
@@ -1148,7 +1148,7 @@ onBeforeUnmount(() => {
 			api.documents.remove(props.companyId, props.id).catch(() => {})
 		} else if (dirty.value) {
 			api.documents.update(props.companyId, props.id, payload())
-				.catch((e) => showError(t('faktura', 'Your changes to the draft could not be saved: {error}', { error: e.message })))
+				.catch((e) => showError(t('faktura', 'Your changes to the draft could not be saved: {error}', { error: errorText(e) })))
 		}
 	}
 })

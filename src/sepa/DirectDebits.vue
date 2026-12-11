@@ -277,7 +277,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import MandateDialog from './MandateDialog.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { blockedReasonLabel, defaultSelection, formatIban, returnReasonLabel, runStatusLabel, selectedTotal, sequenceTypeLabel } from '../sepa.js'
@@ -362,7 +362,7 @@ async function load() {
 			mandates.value = await api.sepa.mandates(props.companyId)
 		}
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}
@@ -376,7 +376,7 @@ onMounted(load)
  * @param e
  */
 function message(e) {
-	return Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || t('faktura', e.message)
+	return Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || errorText(e)
 }
 
 async function createRun() {

@@ -1145,7 +1145,22 @@
   "SEPA mandates and direct debit runs (pain.008).": "SEPA-Mandate und Lastschrifteinzüge (pain.008).",
   "Exports": "Exporte",
   "E-invoice XML (ZUGFeRD/XRechnung, ebInterface, UBL/Peppol), accounting exports (DATEV, RZL), cash-basis CSV.": "E-Rechnungs-XML (ZUGFeRD/XRechnung, ebInterface, UBL/Peppol), Buchhaltungsexporte (DATEV, RZL), Einnahmen-Ausgaben-CSV.",
-  "Change company data, design, dunning and accounting settings, members and roles.": "Firmendaten, Design, Mahn- und Buchhaltungseinstellungen, Mitglieder und Rollen ändern."
+  "Change company data, design, dunning and accounting settings, members and roles.": "Firmendaten, Design, Mahn- und Buchhaltungseinstellungen, Mitglieder und Rollen ändern.",
+  "Something went wrong. Please try again.": "Etwas ist schiefgelaufen. Bitte erneut versuchen.",
+  "The server cannot be reached. Please check the connection and try again.": "Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und erneut versuchen.",
+  "The server could not process the request (error {status}). Please try again later.": "Der Server konnte die Anfrage nicht verarbeiten (Fehler {status}). Bitte später erneut versuchen.",
+  "Not found": "Nicht gefunden",
+  "Set up the mail server": "Mailserver einrichten",
+  "No mail server is set up in this Nextcloud yet, so Faktura cannot send e-mails.": "In dieser Nextcloud ist noch kein Mailserver eingerichtet, daher kann Faktura keine E-Mails senden.",
+  "Sending e-mails is switched off in this Nextcloud.": "Der E-Mail-Versand ist in dieser Nextcloud abgeschaltet.",
+  "The mail server settings of this Nextcloud have not been confirmed with a test e-mail. If sending fails, send a test e-mail there first.": "Die Mailserver-Einstellungen dieser Nextcloud wurden noch nicht mit einer Test-E-Mail bestätigt. Falls der Versand scheitert, dort zuerst eine Test-E-Mail senden.",
+  "Please ask the administrator of this Nextcloud to enter a mail server under Administration settings > Basic settings > Email server.": "Bitte die Administration dieser Nextcloud bitten, unter Verwaltungseinstellungen › Grundeinstellungen › E-Mail-Server einen Mailserver einzutragen.",
+  "The e-mail could not be sent: no mail server is set up in Nextcloud yet. An administrator can set it up under Administration settings > Basic settings > Email server.": "Die E-Mail wurde nicht gesendet: In der Nextcloud ist noch kein Mailserver eingerichtet. Die Administration kann ihn unter Verwaltungseinstellungen › Grundeinstellungen › E-Mail-Server eintragen.",
+  "The e-mail could not be sent. Please check the mail server settings of Nextcloud (Administration settings > Basic settings > Email server).": "Die E-Mail konnte nicht gesendet werden. Bitte die Mailserver-Einstellungen der Nextcloud prüfen (Verwaltungseinstellungen › Grundeinstellungen › E-Mail-Server).",
+  "The customer has no e-mail address; the invoice was finalized but not sent.": "Der Kunde hat keine E-Mail-Adresse; die Rechnung wurde festgeschrieben, aber nicht gesendet.",
+  "Only finalized invoices and credit notes can be sent.": "Nur festgeschriebene Rechnungen und Stornos können gesendet werden.",
+  "The schedule was paused: its owner is no longer a member of the company or the template is missing.": "Der Zeitplan wurde pausiert: Die anlegende Person ist nicht mehr Mitglied der Firma oder die Vorlage fehlt.",
+  "The invoice was created but could not be completed. Please check it.": "Die Rechnung wurde angelegt, konnte aber nicht abgeschlossen werden. Bitte prüfen."
  },
  "pluralForm": "nplurals=2; plural=(n != 1);"
 }

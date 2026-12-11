@@ -217,7 +217,7 @@ import AssignDialog from './AssignDialog.vue'
 import BankAccountsDialog from './BankAccountsDialog.vue'
 import CsvMappingDialog from './CsvMappingDialog.vue'
 import ImportPreviewDialog from './ImportPreviewDialog.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { reasonLabel } from '../bank.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
@@ -299,7 +299,7 @@ async function load() {
 	try {
 		entries.value = await api.bank.entries(props.companyId, status.value)
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}
@@ -376,7 +376,7 @@ async function uploadFailed(e, file) {
 		previewing.value = null
 		mappingRequest.value = { file, preview: e.body.preview, delimiter: e.body.delimiter, mapping: stored, presets: e.body.presets ?? [] }
 	} else {
-		showError(Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || e.message)
+		showError(Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || errorText(e))
 	}
 }
 
@@ -394,7 +394,7 @@ async function confirm(entry, proposal) {
 		showSuccess(t('faktura', 'Payment booked'))
 		await load()
 	} catch (e) {
-		showError(Object.values(e.fields ?? {}).join(' ') || e.message)
+		showError(Object.values(e.fields ?? {}).join(' ') || errorText(e))
 	} finally {
 		busy.value = null
 	}
@@ -405,7 +405,7 @@ async function ignore(entry) {
 		await api.bank.ignore(props.companyId, entry.id)
 		await load()
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -417,7 +417,7 @@ async function reopen(entry, booked) {
 		await api.bank.reopen(props.companyId, entry.id)
 		await load()
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -430,7 +430,7 @@ async function revokeMandate(mandate) {
 		showSuccess(t('faktura', 'Mandate revoked'))
 		await load()
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
