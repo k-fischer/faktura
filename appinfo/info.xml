@@ -13,7 +13,7 @@
 Built for freelancers and small businesses in the DACH region, with first-class support for Austria and Germany.
 
 **Status:** beta. Test it with your own data and keep backups; check the generated invoices before you send them.]]></description>
-	<version>0.4.2</version>
+	<version>0.4.3</version>
 	<licence>agpl</licence>
 	<author homepage="https://kfischer.dev">Klaus Fischer</author>
 	<namespace>Faktura</namespace>
@@ -31,9 +31,11 @@ Built for freelancers and small businesses in the DACH region, with first-class 
 	<background-jobs>
 		<job>OCA\Faktura\BackgroundJob\RecurringInvoiceJob</job>
 		<job>OCA\Faktura\BackgroundJob\AuditAnchorJob</job>
+		<job>OCA\Faktura\BackgroundJob\ExpenseInboxJob</job>
 	</background-jobs>
 	<commands>
 		<command>OCA\Faktura\Command\AuditVerify</command>
+		<command>OCA\Faktura\Command\InboxCheck</command>
 	</commands>
 	<navigations>
 		<navigation>

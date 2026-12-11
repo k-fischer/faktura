@@ -51,7 +51,9 @@
 - [x] Advance VAT return figures: AT U 30 (UVA) and DE UStVA per month or quarter, accrual or cash basis (company setting)
 - [x] Incoming e-invoices: ZUGFeRD/Factur-X PDF, XRechnung CII and UBL are read when the receipt file is chosen; the editor fills empty fields and takes the lines from the VAT breakdown
 - [x] Suggestions from the PDF text layer and OCR (Nextcloud task processing, needs an OCR provider app); receipt import from a folder, upload and drag and drop, duplicate hint
-- [ ] OCR during bulk import (background job), inbox folder watched automatically
+- [x] Receipt inbox (docs/expense-inbox.md): IMAP mailboxes and folders in Nextcloud Files are checked in the background; rules (sender, recipient, subject, file name, exclusions, regular expressions), file types, intervals, mark read / flag / move mails, move imported files; password encrypted with ICrypto; no duplicates (per mail attachment and by content); history, notifications, `occ faktura:inbox:check`
+- [ ] Receipt inbox follow-ups: OAuth login for Gmail / Microsoft 365 (only app passwords now), invoices sent as download links instead of attachments, one draft per mail when a mail carries PDF and XML of the same invoice, default category per rule, IMAP IDLE (push) instead of polling
+- [ ] OCR during bulk import (background job)
 - [ ] Asset register with depreciation schedules, manual income entries, PDF of the summary
 ## Phase 3 – Payments (CSV, CAMT.053, PayPal, SEPA pain.008)
 - [x] CAMT.052/053/054 parser

@@ -1,0 +1,94 @@
+# Receipt inbox
+
+Incoming invoices become expense drafts without manual upload. Two kinds of
+sources are configured per company under *Company settings > Receipt inbox*
+(owners only):
+
+- **Mailbox (IMAP)**: the app logs in to the mailbox itself, looks at new
+  mails and stores the matching attachments.
+- **Folder**: a folder in the files of the user who set it up, e.g. the target
+  folder of a scanner, a desktop sync folder or a shared upload link.
+
+Nothing is booked automatically: every receipt is a draft that is checked and
+booked in the expense editor. E-invoices (ZUGFeRD, XRechnung, Peppol UBL) and
+PDF text are read as with a manual upload, so supplier, number, date and
+amounts are usually prefilled.
+
+## How a mailbox is checked
+
+1. `UID SEARCH` for mails since the last check (UID above the last one seen),
+   not older than *maxAgeDays*, optionally only unread ones.
+2. Only the headers (From, To, Cc, Delivered-To, Subject, Message-ID, Date)
+   are fetched and matched against the rules.
+3. Matching mails are downloaded with `BODY.PEEK[]` (checking never marks a
+   mail as read by itself); attachments of the chosen kinds are stored in the
+   target folder (default `<receipts folder>/Eingang`) and become drafts with a
+   note "imported from the e-mail of …".
+4. The mail is marked as read, flagged and/or moved, as configured. A mail
+   whose import failed is left alone.
+
+Rules: a mail is taken when any rule matches; a rule matches when all its
+filled fields (sender, recipient, subject, file name) contain the text
+(case-insensitive), and its "not if" text appears neither in the sender nor in
+the subject. `/…/` is a regular expression. Without rules every mail with a
+suitable attachment is taken.
+
+File kinds are detected from the content, not from the declared type: PDF,
+images (minimum size against signature logos) and XML only if it is a CII or
+UBL invoice. Forwarded mails (inline or as attachment) are searched as well.
+
+The IMAP client (`lib/Inbox/Imap`) and the MIME parser (`lib/Inbox/Mime`) are
+small own implementations: PHP's imap extension is gone since PHP 8.4, and the
+mail libraries are large (Horde) or pull in Laravel components. Supported:
+SSL/TLS, STARTTLS, LOGIN with literals, MOVE (fallback COPY + UID EXPUNGE),
+folder names in modified UTF-7, missing target folders are created
+(TRYCREATE).
+
+Not supported (ROADMAP): OAuth (Gmail and Microsoft 365 need an app password;
+Microsoft has switched off basic authentication for most tenants), invoices
+sent as download links, IMAP IDLE.
+
+Nextcloud Mail accounts are not reused: the Mail app has no public API to
+read other apps' accounts, its stored credentials are its own, and the inbox
+should work without Mail installed.
+
+## Duplicates
+
+Every taken attachment or file is a row in `faktura_inbox_items`, inserted
+before the draft is created (unique per source and key), so two runs at the
+same time cannot import twice. Keys: Message-ID (or UIDVALIDITY:UID) plus the
+SHA-256 of the attachment; `file:<id>` for folders. With "skip files that were
+already imported" (default) the SHA-256 is also compared across all sources of
+the company. Files that are already the receipt of an expense are skipped.
+
+"Check all mails again" forgets the position in the mailbox and failed items;
+imported items stay, so nothing is imported twice.
+
+## Security
+
+- The IMAP password is encrypted with `OCP\Security\ICrypto` (instance secret)
+  and never sent back to the browser.
+- Hosts in local networks are refused unless the admin sets
+  `allow_local_remote_servers` (Nextcloud's `IRemoteHostValidator`), so the
+  feature cannot be used to probe the internal network.
+- A source belongs to the user who created it: receipts are stored in their
+  files and drafts are created in their name. Other owners can pause, check or
+  delete it, but not change its settings (which could point into someone
+  else's files). The source stops working when its user loses write access
+  and is deleted with the user.
+
+## Background job
+
+`ExpenseInboxJob` runs every 5 minutes and checks the sources whose interval
+(5–1440 minutes) has passed. A source is claimed with `running_since`, a run
+older than 30 minutes counts as crashed. With AJAX background jobs the check
+only runs while someone uses Nextcloud; system cron is recommended.
+
+`occ faktura:inbox:check [source-id]` checks all (or one) sources at once,
+including paused ones.
+
+## Tests
+
+Unit tests replay IMAP transcripts (`tests/Unit/Inbox`). The integration test
+`InboxServiceTest` runs against GreenMail, which `build-tools/ci-integration.sh`
+starts next to Nextcloud.
