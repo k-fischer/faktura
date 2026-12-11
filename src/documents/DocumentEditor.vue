@@ -431,22 +431,19 @@
 			@close="sendMail = false"
 			@sent="onSent" />
 
-		<NcDialog
+		<EntityDialog
 			v-if="customerEdit"
+			v-model="customerEdit"
 			:name="t('faktura', 'Edit customer')"
-			size="large"
+			:fields="customerFieldList"
+			:errors="customerEditErrors"
+			:error="customerEditError"
+			:preview="customerPreview(customerEdit)"
 			:buttons="[
 				{ label: t('faktura', 'Cancel'), callback: () => { customerEdit = null } },
 				{ label: t('faktura', 'Save'), variant: 'primary', callback: saveCustomer },
 			]"
-			@update:open="(open) => { if (!open) customerEdit = null }">
-			<NcNoteCard v-if="customerEditError" type="error" :text="customerEditError" />
-			<EntityForm
-				v-model="customerEdit"
-				:fields="customerFieldList"
-				:errors="customerEditErrors"
-				tabbed />
-		</NcDialog>
+			@update:open="(open) => { if (!open) customerEdit = null }" />
 	</div>
 </template>
 
@@ -467,15 +464,15 @@ import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import DateField from '../components/DateField.vue'
 import EditorBar from '../components/EditorBar.vue'
-import EntityForm from '../components/EntityForm.vue'
+import EntityDialog from '../components/EntityDialog.vue'
 import RecurringDialog from '../recurring/RecurringDialog.vue'
 import LineGrid from './LineGrid.vue'
 import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { api } from '../api.js'
 import { listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
-import { customerFields } from '../fields.js'
-import { addDays, formatDate, formatDecimal, inputDecimal, periodPreset } from '../format.js'
+import { customerFields, customerPreview } from '../fields.js'
+import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
 import { centsToDecimal, lineNetCents, totals } from '../money.js'
 import { frequencyLabel, modeLabel } from '../recurring.js'
 import { isViewer, returnTo, setLeaveGuard } from '../store.js'
@@ -638,11 +635,6 @@ function isBlankLine(line) {
 /** @param {object} line editor line */
 function lineNet(line) {
 	return lineNetCents(line.quantity, line.unitPrice, line.discountPercent || '0')
-}
-
-/** @param {string} name customer name */
-function initials(name) {
-	return (name ?? '').split(/\s+/).filter((w) => /^\p{L}/u.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?'
 }
 
 /**

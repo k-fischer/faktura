@@ -26,32 +26,35 @@ describe('EntityForm', () => {
 	})
 })
 
-describe('EntityForm tabs', () => {
-	const tabbed = [
+describe('EntityForm sections', () => {
+	const sectioned = [
 		{ key: 'a', type: 'section', label: 'Address' },
-		{ key: 'name', label: 'Name' },
+		{ key: 'name', label: 'Name', span: 4 },
 		{ key: 'b', type: 'section', label: 'Tax' },
 		{ key: 'vatId', label: 'VAT ID', helper: 'e.g. ATU12345678' },
 	]
 
-	it('shows one section at a time', async () => {
-		const wrapper = mount(EntityForm, { props: { fields: tabbed, modelValue: {}, tabbed: true } })
-		expect(wrapper.findAll('[role="tab"]').map((b) => b.text())).toEqual(['Address', 'Tax'])
-		expect(wrapper.text()).toContain('Name')
-		expect(wrapper.text()).not.toContain('VAT ID')
-		await wrapper.findAll('[role="tab"]')[1].trigger('click')
+	it('shows every section as a card with a navigation', () => {
+		const wrapper = mount(EntityForm, { props: { fields: sectioned, modelValue: { name: 'A' }, sectioned: true } })
+		expect(wrapper.findAll('.entity-form__nav-label').map((b) => b.text())).toEqual(['Address', 'Tax'])
+		expect(wrapper.findAll('section').map((s) => s.attributes('aria-label'))).toEqual(['Address', 'Tax'])
 		expect(wrapper.text()).toContain('VAT ID')
+		// filled fields are counted per section
+		expect(wrapper.find('.entity-form__nav-count').text()).toBe('1')
 	})
 
-	it('jumps to the tab with an error', async () => {
-		const wrapper = mount(EntityForm, { props: { fields: tabbed, modelValue: {}, tabbed: true } })
+	it('marks the section with an error and makes it active', async () => {
+		const wrapper = mount(EntityForm, { props: { fields: sectioned, modelValue: {}, sectioned: true } })
 		await wrapper.setProps({ errors: { vatId: 'Invalid VAT ID' } })
+		await new Promise((resolve) => setTimeout(resolve))
 		expect(wrapper.text()).toContain('Invalid VAT ID')
-		expect(wrapper.findAll('[role="tab"]')[1].attributes('aria-selected')).toBe('true')
+		const items = wrapper.findAll('.entity-form__nav-item')
+		expect(items[1].find('.entity-form__nav-error').exists()).toBe(true)
+		expect(items[1].attributes('aria-current')).toBe('true')
 	})
 
 	it('shows a helper text only while its field has the focus', async () => {
-		const wrapper = mount(EntityForm, { props: { fields: tabbed, modelValue: {} } })
+		const wrapper = mount(EntityForm, { props: { fields: sectioned, modelValue: {} } })
 		expect(wrapper.text()).not.toContain('e.g. ATU12345678')
 		const field = wrapper.find('[data-key="vatId"]')
 		await (field.element.tagName === 'INPUT' ? field : field.find('input')).trigger('focusin')

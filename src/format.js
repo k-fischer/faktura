@@ -95,3 +95,13 @@ export function inputDecimal(value, locale = getCanonicalLocale()) {
 	const decimal = new Intl.NumberFormat(locale).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.'
 	return String(value).replace('.', decimal)
 }
+
+/**
+ * Up to two initials of a name, for avatars
+ *
+ * @param {string|null} name person or company name
+ * @return {string}
+ */
+export function initials(name) {
+	return (name ?? '').split(/\s+/).filter((w) => /^\p{L}/u.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?'
+}

@@ -971,6 +971,12 @@ OC.L10N.register(
  "has errors": "enthält Fehler",
  "Address": "Adresse",
  "Tax and e-invoice": "Steuer & E-Rechnung",
- "Empty: 14 days": "Leer: 14 Tage"
+ "Empty: 14 days": "Leer: 14 Tage",
+ "Sections": "Abschnitte",
+ "Article": "Artikel",
+ "Price and tax": "Preis & Steuer",
+ "Printed below the name on the invoice line": "Steht auf der Rechnung unter dem Artikelnamen",
+ "{price} net per {unit}": "{price} netto je {unit}",
+ "{price} gross": "{price} brutto"
 },
 "nplurals=2; plural=(n != 1);");
