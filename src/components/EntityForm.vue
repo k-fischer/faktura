@@ -6,82 +6,100 @@
 <!--
   Renders a form from a field list, so the master data forms share layout,
   error display and input handling.
-  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'section', options, required, wide, helper }
+  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'section', options, required, wide, span (1-6 in steps of 0.5, sectioned layout), helper }
 -->
 <template>
-	<div class="entity-form" :class="{ 'entity-form--tabbed': tabbed }">
-		<div v-if="tabbed && groups.length > 1" class="entity-form__tabs" role="tablist">
+	<div class="entity-form" :class="{ 'entity-form--sectioned': sectioned }">
+		<nav v-if="sectioned && groups.length > 1" class="entity-form__nav" :aria-label="t('faktura', 'Sections')">
 			<button
 				v-for="(group, i) in groups"
 				:key="group.key"
 				type="button"
-				role="tab"
-				class="entity-form__tab"
-				:class="{ 'entity-form__tab--active': i === activeTab }"
-				:aria-selected="i === activeTab ? 'true' : 'false'"
-				@click="activeTab = i">
-				{{ group.label }}
-				<span v-if="groupHasError(group)" class="entity-form__tab-error" :aria-label="t('faktura', 'has errors')">!</span>
+				class="entity-form__nav-item"
+				:class="{ 'entity-form__nav-item--active': i === active }"
+				:aria-current="i === active ? 'true' : undefined"
+				@click="jump(i)">
+				<span class="entity-form__nav-label">{{ group.label }}</span>
+				<span
+					v-if="groupHasError(group)"
+					class="entity-form__nav-error"
+					:title="t('faktura', 'has errors')"
+					:aria-label="t('faktura', 'has errors')" />
+				<span v-else-if="groupFilled(group)" class="entity-form__nav-count">{{ groupFilled(group) }}</span>
 			</button>
-		</div>
+		</nav>
 		<div
-			class="entity-form__grid"
-			:role="tabbed && groups.length > 1 ? 'tabpanel' : undefined"
+			ref="scroller"
+			class="entity-form__body"
+			@scroll.passive="onScroll"
 			@focusin="onFocus"
 			@focusout="focused = null">
-			<template v-for="field in visibleFields" :key="field.key">
-				<h3 v-if="field.type === 'section'" class="entity-form__section">
-					{{ field.label }}
+			<component
+				:is="sectioned ? 'section' : 'div'"
+				v-for="group in renderGroups"
+				:key="group.key"
+				:ref="(el) => { if (el) sectionEls[group.key] = el }"
+				:class="sectioned ? 'entity-form__card' : 'entity-form__flat'"
+				:aria-label="sectioned ? group.label : undefined">
+				<h3 v-if="sectioned && groups.length > 1" class="entity-form__card-title">
+					{{ group.label }}
 				</h3>
-				<NcSelect
-					v-else-if="field.type === 'select'"
-					class="entity-form__field"
-					:class="{ 'entity-form__field--wide': field.wide }"
-					:data-key="field.key"
-					:inputLabel="label(field)"
-					:options="field.options"
-					:modelValue="field.options.find((o) => o.value === modelValue[field.key]) ?? null"
-					:clearable="!field.required"
-					label="label"
-					@update:modelValue="set(field.key, $event?.value ?? null)" />
-				<NcCheckboxRadioSwitch
-					v-else-if="field.type === 'switch'"
-					class="entity-form__field entity-form__field--wide"
-					type="switch"
-					:modelValue="!!modelValue[field.key]"
-					@update:modelValue="set(field.key, $event)">
-					{{ field.label }}
-				</NcCheckboxRadioSwitch>
-				<NcTextArea
-					v-else-if="field.type === 'textarea'"
-					class="entity-form__field entity-form__field--wide"
-					:data-key="field.key"
-					:label="label(field)"
-					:modelValue="modelValue[field.key] ?? ''"
-					:error="!!errors[field.key]"
-					:helperText="errorText(field)"
-					resize="vertical"
-					@update:modelValue="set(field.key, $event)" />
-				<NcTextField
-					v-else
-					class="entity-form__field"
-					:class="{ 'entity-form__field--wide': field.wide }"
-					:data-key="field.key"
-					:type="field.type ?? 'text'"
-					:label="label(field)"
-					:modelValue="modelValue[field.key] ?? ''"
-					:error="!!errors[field.key]"
-					:helperText="errorText(field)"
-					:inputmode="field.inputmode"
-					@update:modelValue="set(field.key, $event)" />
-			</template>
+				<div class="entity-form__grid">
+					<template v-for="field in group.fields" :key="field.key">
+						<h3 v-if="field.type === 'section'" class="entity-form__section">
+							{{ field.label }}
+						</h3>
+						<NcSelect
+							v-else-if="field.type === 'select'"
+							class="entity-form__field"
+							:class="spanClass(field)"
+							:data-key="field.key"
+							:inputLabel="label(field)"
+							:options="field.options"
+							:modelValue="field.options.find((o) => o.value === modelValue[field.key]) ?? null"
+							:clearable="!field.required"
+							label="label"
+							@update:modelValue="set(field.key, $event?.value ?? null)" />
+						<NcCheckboxRadioSwitch
+							v-else-if="field.type === 'switch'"
+							class="entity-form__field entity-form__field--wide"
+							type="switch"
+							:modelValue="!!modelValue[field.key]"
+							@update:modelValue="set(field.key, $event)">
+							{{ field.label }}
+						</NcCheckboxRadioSwitch>
+						<NcTextArea
+							v-else-if="field.type === 'textarea'"
+							class="entity-form__field entity-form__field--wide"
+							:data-key="field.key"
+							:label="label(field)"
+							:modelValue="modelValue[field.key] ?? ''"
+							:error="!!errors[field.key]"
+							:helperText="errorText(field)"
+							resize="vertical"
+							@update:modelValue="set(field.key, $event)" />
+						<NcTextField
+							v-else
+							class="entity-form__field"
+							:class="spanClass(field)"
+							:data-key="field.key"
+							:type="field.type ?? 'text'"
+							:label="label(field)"
+							:modelValue="modelValue[field.key] ?? ''"
+							:error="!!errors[field.key]"
+							:helperText="errorText(field)"
+							:inputmode="field.inputmode"
+							@update:modelValue="set(field.key, $event)" />
+					</template>
+				</div>
+			</component>
 		</div>
 	</div>
 </template>
 
 <script setup>
 import { t } from '@nextcloud/l10n'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
@@ -91,15 +109,18 @@ const props = defineProps({
 	fields: { type: Array, required: true },
 	modelValue: { type: Object, required: true },
 	errors: { type: Object, default: () => ({}) },
-	/** one tab per section instead of one long form */
-	tabbed: { type: Boolean, default: false },
+	/** one card per section with a section navigation on the side, for dialogs */
+	sectioned: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['update:modelValue'])
 
 /** Field key that has the focus: its helper text is shown only then */
 const focused = ref(null)
-const activeTab = ref(0)
+/** Section that is scrolled into view */
+const active = ref(0)
+const scroller = ref(null)
+const sectionEls = {}
 
 /** Fields split at their section headings */
 const groups = computed(() => {
@@ -116,20 +137,70 @@ const groups = computed(() => {
 	return result
 })
 
-const visibleFields = computed(() => (props.tabbed && groups.value.length > 1
-	? groups.value[Math.min(activeTab.value, groups.value.length - 1)].fields
-	: props.fields))
+const renderGroups = computed(() => (props.sectioned ? groups.value : [{ key: 'all', label: '', fields: props.fields }]))
 
-/** @param {{fields: object[]}} group tab */
+/** @param {{fields: object[]}} group section */
 function groupHasError(group) {
 	return group.fields.some((f) => props.errors[f.key])
 }
 
-// After a failed save, show the first tab with an error
-watch(() => props.errors, () => {
+/**
+ * Number of filled fields of a section, shown in the navigation
+ *
+ * @param {{fields: object[]}} group section
+ */
+function groupFilled(group) {
+	return group.fields.filter((f) => f.type !== 'switch' && props.modelValue[f.key] !== undefined && props.modelValue[f.key] !== null && String(props.modelValue[f.key]).trim() !== '').length
+}
+
+/**
+ * Column span: wide fields take the whole row, in the sectioned layout
+ * the others 1 to 6 sixths of the row (half steps allowed)
+ *
+ * @param {object} field field definition
+ */
+function spanClass(field) {
+	if (field.wide) {
+		return 'entity-form__field--wide'
+	}
+	return props.sectioned ? 'entity-form__field--span-' + Math.round((field.span ?? 3) * 2) : undefined
+}
+
+/** @param {number} i section index */
+function jump(i) {
+	active.value = i
+	const el = sectionEls[groups.value[i].key]
+	el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+	el?.querySelector('input, textarea')?.focus({ preventScroll: true })
+}
+
+/** Highlights the section at the top of the scrolled area */
+function onScroll() {
+	const box = scroller.value
+	if (!box) {
+		return
+	}
+	if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) {
+		active.value = groups.value.length - 1
+		return
+	}
+	const top = box.getBoundingClientRect().top + 48
+	let current = 0
+	groups.value.forEach((g, i) => {
+		if ((sectionEls[g.key]?.getBoundingClientRect().top ?? Infinity) <= top) {
+			current = i
+		}
+	})
+	active.value = current
+}
+
+// After a failed save, show the first section with an error
+watch(() => props.errors, async () => {
 	const i = groups.value.findIndex(groupHasError)
-	if (props.tabbed && i >= 0) {
-		activeTab.value = i
+	if (props.sectioned && i >= 0) {
+		await nextTick()
+		active.value = i
+		sectionEls[groups.value[i].key]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
 	}
 })
 
@@ -181,59 +252,6 @@ function errorText(field) {
 	align-items: start;
 }
 
-.entity-form--tabbed .entity-form__grid {
-	min-height: 260px;
-	align-content: start;
-}
-
-.entity-form__tabs {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-	margin-bottom: 16px;
-}
-
-.entity-form__tab {
-	margin: 0;
-	padding: 4px 14px;
-	min-height: 34px;
-	border: none;
-	border-radius: var(--border-radius-pill);
-	background-color: var(--color-background-dark);
-	color: var(--color-main-text);
-	font-weight: normal;
-	cursor: pointer;
-}
-
-.entity-form__tab:focus-visible {
-	outline: 2px solid var(--color-primary-element);
-	outline-offset: 2px;
-}
-
-.entity-form__tab:hover {
-	background-color: var(--color-background-hover);
-}
-
-.entity-form .entity-form__tab--active,
-.entity-form .entity-form__tab--active:hover,
-.entity-form .entity-form__tab--active:focus {
-	background-color: var(--color-primary-element);
-	color: var(--color-primary-element-text);
-}
-
-.entity-form__tab-error {
-	display: inline-grid;
-	place-items: center;
-	width: 18px;
-	height: 18px;
-	margin-inline-start: 4px;
-	border-radius: 50%;
-	background-color: var(--color-error);
-	color: #fff;
-	font-size: 0.8em;
-	font-weight: bold;
-}
-
 .entity-form__section {
 	grid-column: 1 / -1;
 	margin: 12px 0 0;
@@ -246,5 +264,143 @@ function errorText(field) {
 
 .entity-form__field--wide {
 	grid-column: 1 / -1;
+}
+
+/* Sectioned layout: navigation on the side, one card per section */
+.entity-form--sectioned {
+	display: flex;
+	gap: 20px;
+	height: 100%;
+	min-height: 0;
+	padding-top: 0;
+	container-type: inline-size;
+}
+
+.entity-form__nav {
+	flex: 0 0 216px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding-top: 4px;
+}
+
+.entity-form__nav-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 8px 12px;
+	min-height: 40px;
+	border: none;
+	border-radius: var(--border-radius-element, 8px);
+	background: transparent;
+	color: var(--color-main-text);
+	font-weight: normal;
+	text-align: start;
+	cursor: pointer;
+}
+
+.entity-form__nav-item:hover {
+	background-color: var(--color-background-hover);
+}
+
+.entity-form__nav-item:focus-visible {
+	outline: 2px solid var(--color-primary-element);
+	outline-offset: -2px;
+}
+
+.entity-form .entity-form__nav-item--active,
+.entity-form .entity-form__nav-item--active:hover {
+	background-color: var(--color-primary-element-light);
+	color: var(--color-primary-element-light-text);
+	font-weight: 600;
+}
+
+.entity-form__nav-label {
+	flex: 1;
+}
+
+.entity-form__nav-count {
+	min-width: 20px;
+	padding: 0 6px;
+	border-radius: var(--border-radius-pill);
+	background-color: var(--color-background-dark);
+	color: var(--color-text-maxcontrast);
+	font-size: 0.8em;
+	font-weight: normal;
+	text-align: center;
+}
+
+.entity-form__nav-error {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background-color: var(--color-error);
+}
+
+.entity-form--sectioned .entity-form__body {
+	flex: 1;
+	min-width: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	/* room for focus rings and floating labels */
+	padding: 4px 6px 24px 2px;
+	scroll-padding-top: 4px;
+}
+
+.entity-form__card {
+	padding: 14px 18px 18px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-container, 12px);
+	background-color: var(--color-main-background);
+}
+
+.entity-form__card-title {
+	margin: 0 0 14px;
+	font-size: 1em;
+	font-weight: 600;
+	color: var(--color-text-maxcontrast);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.entity-form--sectioned .entity-form__grid {
+	grid-template-columns: repeat(12, minmax(0, 1fr));
+	gap: 16px 14px;
+}
+
+.entity-form--sectioned .entity-form__field {
+	grid-column: span 6;
+	width: 100%;
+	min-width: 0 !important;
+	max-width: none;
+}
+
+.entity-form--sectioned .entity-form__field--span-1 { grid-column: span 1; }
+.entity-form--sectioned .entity-form__field--span-2 { grid-column: span 2; }
+.entity-form--sectioned .entity-form__field--span-3 { grid-column: span 3; }
+.entity-form--sectioned .entity-form__field--span-4 { grid-column: span 4; }
+.entity-form--sectioned .entity-form__field--span-5 { grid-column: span 5; }
+.entity-form--sectioned .entity-form__field--span-7 { grid-column: span 7; }
+.entity-form--sectioned .entity-form__field--span-8 { grid-column: span 8; }
+.entity-form--sectioned .entity-form__field--span-9 { grid-column: span 9; }
+.entity-form--sectioned .entity-form__field--span-10 { grid-column: span 10; }
+.entity-form--sectioned .entity-form__field--span-11 { grid-column: span 11; }
+.entity-form--sectioned .entity-form__field--span-12 { grid-column: span 12; }
+
+.entity-form--sectioned .entity-form__field--wide {
+	grid-column: 1 / -1;
+}
+
+@container (max-width: 640px) {
+	.entity-form__nav {
+		display: none;
+	}
+
+	.entity-form--sectioned .entity-form__field {
+		grid-column: 1 / -1;
+	}
 }
 </style>

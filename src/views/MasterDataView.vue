@@ -65,28 +65,20 @@
 			</tbody>
 		</table>
 
-		<NcDialog
+		<EntityDialog
 			v-if="editing"
+			v-model="editing"
 			:name="editing.id ? editTitle : newLabel"
-			size="large"
+			:fields="fields"
+			:errors="errors"
+			:error="saveError"
+			:preview="preview(editing)"
+			:placeholder="newLabel"
+			:archivable="!!editing.id"
 			isForm
 			:buttons="dialogButtons"
 			@submit="save"
-			@update:open="(open) => { if (!open) editing = null }">
-			<NcNoteCard v-if="saveError" type="error" :text="saveError" />
-			<EntityForm
-				v-model="editing"
-				:fields="fields"
-				:errors="errors"
-				tabbed />
-			<NcCheckboxRadioSwitch
-				v-if="editing.id"
-				v-model="editing.archived"
-				type="switch"
-				class="master-data__archived">
-				{{ t('faktura', 'Archived') }}
-			</NcCheckboxRadioSwitch>
-		</NcDialog>
+			@update:open="(open) => { if (!open) editing = null }" />
 	</div>
 </template>
 
@@ -98,12 +90,11 @@ import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import EntityForm from '../components/EntityForm.vue'
+import EntityDialog from '../components/EntityDialog.vue'
 import { isViewer } from '../store.js'
 
 const props = defineProps({
@@ -118,6 +109,8 @@ const props = defineProps({
 	service: { type: Object, required: true },
 	/** Extra actions per row: { label, visible(row)?, run(row) }; the list reloads afterwards */
 	rowActions: { type: Array, default: () => [] },
+	/** (entry) => { title, subtitle } for the dialog header */
+	preview: { type: Function, default: (entry) => ({ title: entry.name ?? '', subtitle: '' }) },
 })
 
 const rows = ref([])
@@ -287,9 +280,5 @@ async function remove(row) {
 
 .actions {
 	width: 44px;
-}
-
-.master-data__archived {
-	margin-top: 12px;
 }
 </style>

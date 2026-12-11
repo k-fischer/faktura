@@ -739,6 +739,12 @@ T = {
  "Address": "Adresse",
  "Tax and e-invoice": "Steuer & E-Rechnung",
  "Empty: 14 days": "Leer: 14 Tage",
+ "Sections": "Abschnitte",
+ "Article": "Artikel",
+ "Price and tax": "Preis & Steuer",
+ "Printed below the name on the invoice line": "Steht auf der Rechnung unter dem Artikelnamen",
+ "{price} net per {unit}": "{price} netto je {unit}",
+ "{price} gross": "{price} brutto",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Customer and article dialogs are larger and laid out like the new editors: a header that previews the entry while it is typed (name, customer number and place, or net and gross price per unit), every section as a card with a section list on the side that shows filled fields and errors, and fields sized to their content (postal code narrow, street wide). The archive switch moved into the header. Replaces the tabs of 0.4.1
+
 ## [0.4.1] - 2026-12-11
 
 ### Changed

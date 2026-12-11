@@ -86,7 +86,8 @@
 				:fields="customerFields()"
 				:defaults="{ kind: 'business', countryCode: currentCompany.countryCode }"
 				:service="customerService"
-				:rowActions="customerActions" />
+				:rowActions="customerActions"
+				:preview="customerPreview" />
 			<MasterDataView
 				v-else-if="view === 'articles'"
 				:key="'articles-' + state.companyId"
@@ -97,7 +98,8 @@
 				:columns="articleColumns"
 				:fields="articleFields(state.options)"
 				:defaults="{ unitCode: 'C62', vatRateKey: 'standard', unitPrice: '' }"
-				:service="articleService" />
+				:service="articleService"
+				:preview="(a) => articlePreview(a, state.options, currentCompany.currency || 'EUR')" />
 			<ExpenseEditor
 				v-else-if="view === 'expenses' && documentId"
 				:id="documentId"
@@ -218,7 +220,7 @@ import CompanySettings from './views/CompanySettings.vue'
 import MasterDataView from './views/MasterDataView.vue'
 import OverviewView from './views/OverviewView.vue'
 import { api } from './api.js'
-import { articleFields, customerFields } from './fields.js'
+import { articleFields, articlePreview, customerFields, customerPreview } from './fields.js'
 import { formatDecimal } from './format.js'
 import { canLeave, currentCompany, loadCompanies, returnTo, selectCompany, state } from './store.js'
 

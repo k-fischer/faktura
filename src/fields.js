@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Klaus Fischer
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { t } from '@nextcloud/l10n'
+import { getCanonicalLocale, t } from '@nextcloud/l10n'
 
 /** Countries offered in forms; the server accepts any ISO code. */
 export function countryOptions() {
@@ -70,24 +70,25 @@ export function companyFields() {
 export function customerFields() {
 	return [
 		{ key: 'section-address', type: 'section', label: t('faktura', 'Address') },
-		{ key: 'name', label: t('faktura', 'Name'), required: true, wide: true },
+		{ key: 'name', label: t('faktura', 'Name'), required: true, span: 4 },
 		{
 			key: 'kind',
 			label: t('faktura', 'Customer type'),
 			type: 'select',
 			required: true,
+			span: 2,
 			options: [
 				{ value: 'business', label: t('faktura', 'Business') },
 				{ value: 'consumer', label: t('faktura', 'Consumer') },
 				{ value: 'public', label: t('faktura', 'Public authority') },
 			],
 		},
-		{ key: 'customerNumber', label: t('faktura', 'Customer number'), helper: t('faktura', 'Leave empty for the next number') },
-		{ key: 'contactName', label: t('faktura', 'Contact person') },
+		{ key: 'customerNumber', label: t('faktura', 'Customer number'), span: 2, helper: t('faktura', 'Leave empty for the next number') },
+		{ key: 'contactName', label: t('faktura', 'Contact person'), span: 4 },
 		{ key: 'street', label: t('faktura', 'Street'), wide: true },
-		{ key: 'postalCode', label: t('faktura', 'Postal code') },
-		{ key: 'city', label: t('faktura', 'City') },
-		{ key: 'countryCode', label: t('faktura', 'Country'), type: 'select', options: countryOptions(), required: true },
+		{ key: 'postalCode', label: t('faktura', 'Postal code'), span: 1 },
+		{ key: 'city', label: t('faktura', 'City'), span: 3 },
+		{ key: 'countryCode', label: t('faktura', 'Country'), type: 'select', options: countryOptions(), required: true, span: 2 },
 		{ key: 'section-contact', type: 'section', label: t('faktura', 'Contact') },
 		{ key: 'email', label: t('faktura', 'E-mail'), type: 'email' },
 		{ key: 'phone', label: t('faktura', 'Phone'), type: 'tel' },
@@ -106,14 +107,18 @@ export function customerFields() {
 /** @param {{ vatRates: Array, units: object }} options */
 export function articleFields(options) {
 	return [
-		{ key: 'name', label: t('faktura', 'Name'), required: true, wide: true },
-		{ key: 'articleNumber', label: t('faktura', 'Article number') },
-		{ key: 'unitPrice', label: t('faktura', 'Net unit price'), required: true, inputmode: 'decimal' },
+		{ key: 'section-article', type: 'section', label: t('faktura', 'Article') },
+		{ key: 'name', label: t('faktura', 'Name'), required: true, span: 4 },
+		{ key: 'articleNumber', label: t('faktura', 'Article number'), span: 2 },
+		{ key: 'description', label: t('faktura', 'Description'), type: 'textarea', helper: t('faktura', 'Printed below the name on the invoice line') },
+		{ key: 'section-price', type: 'section', label: t('faktura', 'Price and tax') },
+		{ key: 'unitPrice', label: t('faktura', 'Net unit price'), required: true, inputmode: 'decimal', span: 1.5 },
 		{
 			key: 'unitCode',
 			label: t('faktura', 'Unit'),
 			type: 'select',
 			required: true,
+			span: 1.5,
 			options: Object.entries(options.units).map(([value, label]) => ({ value, label })),
 		},
 		{
@@ -121,8 +126,47 @@ export function articleFields(options) {
 			label: t('faktura', 'VAT rate'),
 			type: 'select',
 			required: true,
+			span: 3,
 			options: options.vatRates.map((r) => ({ value: r.key, label: r.label })),
 		},
-		{ key: 'description', label: t('faktura', 'Description'), type: 'textarea' },
 	]
+}
+
+/**
+ * Header line of the customer dialog, so the entry reads like a card while it is typed
+ *
+ * @param {object} c customer being edited
+ * @return {{ title: string, subtitle: string }}
+ */
+export function customerPreview(c) {
+	const kind = customerFields().find((f) => f.key === 'kind').options.find((o) => o.value === c.kind)?.label
+	const place = [[c.postalCode, c.city].filter(Boolean).join(' '), c.countryCode].filter(Boolean).join(', ')
+	return {
+		title: c.name ?? '',
+		subtitle: [c.customerNumber, kind, place, c.email].filter(Boolean).join(' · '),
+	}
+}
+
+/**
+ * Header line of the article dialog: net and gross price per unit
+ *
+ * @param {object} a article being edited
+ * @param {{ vatRates: Array, units: object }} options company options
+ * @param {string} currency ISO currency code
+ * @return {{ title: string, subtitle: string }}
+ */
+export function articlePreview(a, options, currency) {
+	const rate = options.vatRates.find((r) => r.key === a.vatRateKey)
+	const unit = options.units[a.unitCode] ?? ''
+	const net = Number(String(a.unitPrice ?? '').replace(',', '.'))
+	const parts = [a.articleNumber]
+	if (String(a.unitPrice ?? '').trim() !== '' && Number.isFinite(net)) {
+		const money = (v) => new Intl.NumberFormat(getCanonicalLocale(), { style: 'currency', currency }).format(v)
+		parts.push(t('faktura', '{price} net per {unit}', { price: money(net), unit }))
+		if (rate && Number(rate.rate) > 0) {
+			parts.push(t('faktura', '{price} gross', { price: money(net * (1 + Number(rate.rate) / 100)) }))
+		}
+	}
+	parts.push(rate?.label)
+	return { title: a.name ?? '', subtitle: parts.filter(Boolean).join(' · ') }
 }
