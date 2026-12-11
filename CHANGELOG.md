@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Drafts are saved automatically a moment after a change; the head bar stays visible and shows the save state
 - Line items: Enter goes to the next line or adds one, Alt+↑/↓ or dragging reorders, article search fills the empty line, discount and VAT columns only show when they apply, quantities and prices use the local decimal separator, one card per line on narrow screens
 - Quick choices for the service period (last month, this month, today); corrections link to the original invoice
+- Expense editor: the receipt (PDF or image) is shown large beside the form, values read from the receipt are marked until saved, lines are laid out as cards, totals in their own panel; booking, reversing and deleting ask in a dialog instead of a browser prompt
+- Templates of recurring invoices show their schedule (frequency, next invoice, status) beside the template, with "Edit schedule" and "Pause"/"Resume"
 
 ### Fixed
 - An empty scrollbar appeared next to the "New invoice" button in the navigation on systems with always visible scrollbars (Windows)

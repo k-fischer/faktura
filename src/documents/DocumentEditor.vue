@@ -6,7 +6,7 @@
 <template>
 	<div class="editor">
 		<EditorBar
-			:backLabel="t('faktura', 'Back')"
+			:backLabel="isTemplate ? t('faktura', 'Recurring invoices') : t('faktura', 'Back')"
 			:title="barTitle"
 			:status="doc && !isTemplate ? statusLabel(doc.status) : ''"
 			:statusClass="doc?.status === 'final' ? 'final' : ''"
@@ -307,6 +307,34 @@
 						</p>
 					</section>
 
+					<section v-if="isTemplate && schedule" class="sidecard">
+						<h3>{{ t('faktura', 'Schedule') }}</h3>
+						<dl class="schedule">
+							<dt>{{ t('faktura', 'Frequency') }}</dt>
+							<dd>{{ frequencyLabel(schedule.frequency) }}</dd>
+							<dt>{{ t('faktura', 'Next invoice') }}</dt>
+							<dd>{{ schedule.nextDate ? formatDate(schedule.nextDate) : '–' }}</dd>
+							<dt>{{ t('faktura', 'Status') }}</dt>
+							<dd>
+								{{ !schedule.active ? t('faktura', 'Paused') : !schedule.nextDate ? t('faktura', 'Ended') : t('faktura', 'Active') }}
+							</dd>
+						</dl>
+						<p class="muted">
+							{{ modeLabel(schedule.mode) }}
+						</p>
+						<p v-if="schedule.lastError" class="schedule__error">
+							{{ schedule.lastError }}
+						</p>
+						<div v-if="!isViewer" class="check__fix">
+							<NcButton size="small" @click="scheduleEdit = true">
+								{{ t('faktura', 'Edit schedule') }}
+							</NcButton>
+							<NcButton size="small" variant="tertiary" @click="toggleSchedule">
+								{{ schedule.active ? t('faktura', 'Pause') : t('faktura', 'Resume') }}
+							</NcButton>
+						</div>
+					</section>
+
 					<section v-if="checkable" class="sidecard" aria-live="polite">
 						<h3>{{ t('faktura', 'Ready to finalize?') }}</h3>
 						<p v-if="!form.customerId" class="check check--todo">
@@ -383,6 +411,13 @@
 		</NcDialog>
 
 		<RecurringDialog
+			v-if="scheduleEdit && schedule"
+			:companyId="companyId"
+			:profile="schedule"
+			@close="scheduleEdit = false"
+			@saved="(saved) => { schedule = saved; scheduleEdit = false }" />
+
+		<RecurringDialog
 			v-if="repeat"
 			:companyId="companyId"
 			:documentId="doc.id"
@@ -414,7 +449,7 @@
 <script setup>
 import { mdiEmailOutline, mdiFilePdfBox } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
-import { t } from '@nextcloud/l10n'
+import { n, t } from '@nextcloud/l10n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
@@ -438,6 +473,7 @@ import { listStatus, localToday, missingDataText, openCents, statusLabel, typeLa
 import { customerFields } from '../fields.js'
 import { addDays, formatDate, formatDecimal, inputDecimal, periodPreset } from '../format.js'
 import { centsToDecimal, lineNetCents, totals } from '../money.js'
+import { frequencyLabel, modeLabel } from '../recurring.js'
 import { isViewer, returnTo, setLeaveGuard } from '../store.js'
 
 const props = defineProps({
@@ -467,6 +503,9 @@ const showMore = ref(false)
 const customerBox = ref(null)
 const changingCustomer = ref(false)
 const referenced = ref(null)
+/** recurring schedule of a template */
+const schedule = ref(null)
+const scheduleEdit = ref(false)
 /** state of the background save: in flight, failed */
 const saving = ref(false)
 const saveFailed = ref(false)
@@ -503,7 +542,9 @@ const checkable = computed(() => editable.value && !isTemplate.value && doc.valu
 const paymentDays = computed(() => selectedCustomer.value?.paymentTermsDays ?? DEFAULT_PAYMENT_DAYS)
 const dueDateText = computed(() => formatDate(form.value.dueDate || addDays(form.value.issueDate || localToday(), paymentDays.value)))
 /** Shown in the empty due date: what the finalization will fill in */
-const dueHint = computed(() => t('faktura', '+{days} days · {date}', { days: paymentDays.value, date: dueDateText.value }))
+const dueHint = computed(() => (isTemplate.value
+	? n('faktura', '+%n day', '+%n days', paymentDays.value)
+	: t('faktura', '+{days} days · {date}', { days: paymentDays.value, date: dueDateText.value })))
 
 /** Finalized invoices and sent quotes are shown as the document, not as a form */
 const viewMode = computed(() => !!doc.value && !editable.value && !isTemplate.value && doc.value.status !== 'draft')
@@ -615,6 +656,15 @@ function customerLines(c) {
 	].filter((l) => l && l.trim() && l.trim() !== ',')
 }
 
+/** Pauses or resumes the schedule of a template */
+async function toggleSchedule() {
+	try {
+		schedule.value = await api.recurring.update(props.companyId, schedule.value.id, { ...schedule.value, active: !schedule.value.active })
+	} catch (e) {
+		showError(e.message)
+	}
+}
+
 /** Lets the user pick another customer */
 async function changeCustomer() {
 	changingCustomer.value = true
@@ -687,6 +737,12 @@ async function load() {
 			.catch(() => {})
 	}
 	runCheck()
+	schedule.value = null
+	if (d.status === 'template') {
+		api.recurring.list(props.companyId)
+			.then((rows) => { schedule.value = rows.find((r) => r.template?.id === d.id) ?? null })
+			.catch(() => {})
+	}
 	if (editable.value && form.value.lines.length === 0) {
 		// Start with one line to type into; blank lines are not saved
 		addLine()
@@ -1533,6 +1589,28 @@ onBeforeUnmount(() => {
 	flex-wrap: wrap;
 	gap: 6px;
 	margin-top: 8px;
+}
+
+.schedule {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 2px 12px;
+	margin: 0;
+}
+
+.schedule dt,
+.schedule dd {
+	margin: 0;
+	padding: 0;
+}
+
+.schedule dt {
+	color: var(--color-text-maxcontrast);
+	text-align: start;
+}
+
+.schedule__error {
+	color: var(--color-error-text, var(--color-error));
 }
 
 .more summary {

@@ -915,6 +915,10 @@ OC.L10N.register(
   "%n Rechnungen"
  ],
  "{amount} this year": "{amount} im laufenden Jahr",
+ "_+%n day_::_+%n days_": [
+  "+%n Tag",
+  "+%n Tage"
+ ],
  "as date": "wie Datum",
  "Unsaved changes": "Ungespeicherte Änderungen",
  "Saving …": "Speichert …",
@@ -951,6 +955,17 @@ OC.L10N.register(
  "Drag to reorder (or Alt+↑/↓)": "Ziehen zum Umsortieren (oder Alt+↑/↓)",
  "Line": "Zeile",
  "Search article …": "Artikel suchen …",
- "+ Discount column": "+ Rabattspalte"
+ "+ Discount column": "+ Rabattspalte",
+ "Book …": "Buchen …",
+ "Reverse …": "Stornieren …",
+ "No receipt file yet. E-invoices and PDFs are read automatically.": "Noch keine Belegdatei. E-Rechnungen und PDFs werden automatisch gelesen.",
+ "Replace": "Ersetzen",
+ "Split": "Aufteilung",
+ "Book expense?": "Ausgabe buchen?",
+ "Reverse expense?": "Ausgabe stornieren?",
+ "A reversal is booked on this date. The original stays unchanged.": "Zu diesem Datum wird ein Storno gebucht. Das Original bleibt unverändert.",
+ "Date of the reversal": "Datum des Stornos",
+ "The expense gets a receipt number, the receipt file is copied to the archive and the expense can no longer be changed.": "Die Ausgabe erhält eine Belegnummer, die Belegdatei wird ins Archiv kopiert und die Ausgabe kann danach nicht mehr geändert werden.",
+ "Schedule": "Zeitplan"
 },
 "nplurals=2; plural=(n != 1);");
