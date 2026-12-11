@@ -14,6 +14,9 @@ use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\EInvoice\InvoiceDataFactory;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Inbox\Imap\ImapClient;
+use OCA\Faktura\Inbox\Mime\MailHeaders;
+use OCA\Faktura\Inbox\Mime\MimeParser;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\CompanyAccess;
 use OCA\Faktura\Service\CompanyService;
@@ -22,6 +25,7 @@ use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\MailAccountService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
@@ -106,6 +110,50 @@ final class DocumentMailServiceTest extends TestCase {
 			'type' => $type, 'customerId' => $customerId, 'issueDate' => '2026-12-09',
 			'lines' => [['name' => 'Beratung', 'quantity' => '2', 'unitCode' => 'HUR', 'unitPrice' => '100', 'vatRateKey' => 'standard']],
 		] + $extra)->getId();
+	}
+
+	public function testSendsThroughOwnAccountAndStoresSentCopy(): void {
+		$host = getenv('FAKTURA_TEST_IMAP_HOST');
+		if (!is_string($host) || $host === '') {
+			$this->markTestSkipped('No mail test server (FAKTURA_TEST_IMAP_HOST)');
+		}
+		[$companyId, $customerId] = $this->setUpCompany();
+		$id = $this->document($companyId, $customerId);
+		$this->documents->finalize(self::USER, $companyId, $id);
+		$sender = 'rechnung-' . bin2hex(random_bytes(4)) . '@muster.example';
+		$accounts = Server::get(MailAccountService::class);
+		$settings = [
+			'enabled' => true, 'host' => $host, 'port' => 3025, 'security' => 'none', 'username' => $sender, 'password' => 'secret',
+			'fromAddress' => $sender, 'saveSent' => true, 'imapHost' => $host, 'imapPort' => 3143, 'imapSecurity' => 'none', 'sentFolder' => 'Gesendet',
+		];
+		$check = $accounts->test(self::USER, $companyId, $settings);
+		self::assertTrue($check['ok'], (string)$check['message']);
+		self::assertSame('office@muster.example', $check['sentTo']);
+		$saved = $accounts->save(self::USER, $companyId, $settings);
+		self::assertTrue($saved['hasPassword']);
+		self::assertArrayNotHasKey('password', $saved);
+
+		$mail = Server::get(DocumentMailService::class);
+		$suggestion = $mail->suggestion(self::USER, $companyId, $id);
+		self::assertSame('company', $suggestion['mailServer']['state']);
+		$customer = 'kunde-' . bin2hex(random_bytes(4)) . '@beispiel.example';
+		$mail->send(self::USER, $companyId, $id, ['to' => $customer] + $suggestion);
+
+		$inbox = ImapClient::connect($host, 3143, 'none', false, $customer, 'secret');
+		$inbox->select('INBOX');
+		$uids = $inbox->search([]);
+		self::assertCount(1, $uids);
+		$raw = $inbox->fetchMessage($uids[0]);
+		$inbox->logout();
+		self::assertSame($sender, MailHeaders::fromRaw($raw)->fromAddress());
+		self::assertStringContainsString('Reply-To: "Muster IT e.U." <office@muster.example>', $raw);
+		self::assertSame('RE-2026-0001.pdf', MimeParser::attachments($raw)[0]->name);
+
+		// Test e-mail and invoice are in the sent folder
+		$own = ImapClient::connect($host, 3143, 'none', false, $sender, 'secret');
+		$own->select('Gesendet');
+		self::assertCount(2, $own->search([]));
+		$own->logout();
 	}
 
 	public function testDraftInvoicesCannotBeSent(): void {

@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 Klaus Fischer
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Signs a published GitHub release and puts it into the Nextcloud App Store:
+# code signature (appinfo/signature.json) into the tarball, tarball replaced
+# in the GitHub release, then the App Store fetches it from there.
+# Runs after every release (called by release.yml) and by hand for an
+# existing tag (Actions → App Store → Run workflow).
+#
+# Secrets: APP_PRIVATE_KEY + APP_CERTIFICATE (faktura.key / faktura.crt),
+# APPSTORE_TOKEN (https://apps.nextcloud.com/account/token).
+name: App Store
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v0.4.4'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sign-and-upload:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Secrets present
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          APP_CERTIFICATE: ${{ secrets.APP_CERTIFICATE }}
+          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+        run: |
+          for name in APP_PRIVATE_KEY APP_CERTIFICATE APPSTORE_TOKEN; do
+            eval "value=\${$name}"
+            if [ -z "$value" ]; then
+              echo "::error::Secret $name is missing"
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@v4
+      - name: Download the release
+        run: |
+          mkdir -p build/release
+          gh release download "$TAG" --pattern 'faktura-*.tar.gz' --dir build/release
+      - name: Sign
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          APP_CERTIFICATE: ${{ secrets.APP_CERTIFICATE }}
+        run: |
+          umask 077
+          printf '%s\n' "$APP_PRIVATE_KEY" > "$RUNNER_TEMP/app.key"
+          printf '%s\n' "$APP_CERTIFICATE" > "$RUNNER_TEMP/app.crt"
+          build-tools/sign-release.sh build/release/faktura-*.tar.gz "$RUNNER_TEMP/app.key" "$RUNNER_TEMP/app.crt"
+          rm -f "$RUNNER_TEMP/app.key"
+      - name: Replace the tarball in the GitHub release
+        run: gh release upload "$TAG" build/release/faktura-*.tar.gz build/release/faktura-*.tar.gz.sha256 --clobber
+      - name: Upload to the App Store
+        env:
+          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+        run: |
+          tarball="$(basename build/release/faktura-*.tar.gz)"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${tarball}"
+          # The App Store downloads it right away: make sure the new file is served
+          curl -fsSL "$url" -o /tmp/served.tar.gz
+          cmp /tmp/served.tar.gz "build/release/$tarball"
+          build-tools/appstore-upload.sh "$url" "build/release/$tarball.sig"

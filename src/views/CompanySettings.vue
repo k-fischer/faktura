@@ -35,9 +35,16 @@
 				</div>
 			</form>
 		</template>
-		<DesignSettings v-else-if="activeTab === 'design'" :companyId="company.id" :canEdit="canEdit" />
+		<DesignSettings
+			v-else-if="activeTab === 'design'"
+			:companyId="company.id"
+			:canEdit="canEdit"
+			:missingIban="!company.iban"
+			:currency="company.currency || 'EUR'" />
 		<DunningSettings v-else-if="activeTab === 'dunning'" :companyId="company.id" :canEdit="canEdit" />
+		<MailAccountSettings v-else-if="activeTab === 'mail'" :companyId="company.id" :canEdit="canEdit" />
 		<InboxSettings v-else-if="activeTab === 'inbox'" :companyId="company.id" :canEdit="canEdit" />
+		<BackupSettings v-else-if="activeTab === 'backup'" :companyId="company.id" :canEdit="canEdit" />
 		<MemberSettings v-else-if="activeTab === 'members'" :companyId="company.id" :canEdit="canEdit" />
 	</div>
 </template>
@@ -47,19 +54,21 @@ import { t } from '@nextcloud/l10n'
 import { computed, ref, watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import BackupSettings from '../backup/BackupSettings.vue'
 import EntityForm from '../components/EntityForm.vue'
 import DunningSettings from '../dunning/DunningSettings.vue'
 import InboxSettings from '../inbox/InboxSettings.vue'
+import MailAccountSettings from '../mail/MailAccountSettings.vue'
 import DesignSettings from './DesignSettings.vue'
 import MemberSettings from './MemberSettings.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { companyFields } from '../fields.js'
 import { selectCompany, upsertCompany } from '../store.js'
 
 const props = defineProps({
 	/** null to create a new company */
 	company: { type: Object, default: null },
-	/** Section: company, design, dunning, inbox or members */
+	/** Section: company, design, dunning, mail, inbox, backup or members */
 	tab: { type: String, default: 'company' },
 })
 
@@ -69,7 +78,9 @@ const tabs = [
 	{ value: 'company', label: t('faktura', 'Company') },
 	{ value: 'design', label: t('faktura', 'Invoice design') },
 	{ value: 'dunning', label: t('faktura', 'Payment reminders') },
+	{ value: 'mail', label: t('faktura', 'E-mail') },
 	{ value: 'inbox', label: t('faktura', 'Receipt inbox') },
+	{ value: 'backup', label: t('faktura', 'Backup') },
 	{ value: 'members', label: t('faktura', 'Members') },
 ]
 
@@ -113,7 +124,7 @@ async function save() {
 		message.value = { type: 'success', text: t('faktura', 'Saved') }
 	} catch (error) {
 		errors.value = error.fields ?? {}
-		message.value = { type: 'error', text: Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : error.message }
+		message.value = { type: 'error', text: Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(error) }
 	} finally {
 		saving.value = false
 	}

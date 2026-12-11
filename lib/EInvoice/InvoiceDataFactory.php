@@ -61,7 +61,14 @@ class InvoiceDataFactory {
 		$module = $this->countries->has($company->getCountryCode()) ? $this->countries->get($company->getCountryCode()) : null;
 		$language = $d->getLanguage() ?: 'de';
 		$notes = static fn (string $category): ?string => $category === 'S' ? null : $module?->getExemptionNote($category, $language);
-		return $this->build($d, $d->getNumber() ?? $placeholderNumber, DocumentFinalizer::companySnapshot($company), $buyer, $notes);
+		// Drafts get their due date only when issued: show the one they would get
+		// today, so the preview has the payment box and QR code of the real invoice
+		$dueDate = null;
+		if ($d->getType() === 'invoice' && $d->getDueDate() === null) {
+			$days = $customer?->getPaymentTermsDays() ?? DocumentFinalizer::DEFAULT_PAYMENT_DAYS;
+			$dueDate = (self::date($d->getIssueDate()) ?? new DateTimeImmutable('today'))->modify('+' . $days . ' days');
+		}
+		return $this->build($d, $d->getNumber() ?? $placeholderNumber, DocumentFinalizer::companySnapshot($company), $buyer, $notes, $dueDate);
 	}
 
 	/**
@@ -69,7 +76,7 @@ class InvoiceDataFactory {
 	 * @param array<string, mixed> $buyer
 	 */
 	/** @param (callable(string): ?string)|null $draftNotes exemption notes for drafts, by category */
-	private function build(Document $d, string $number, array $seller, array $buyer, ?callable $draftNotes): InvoiceData {
+	private function build(Document $d, string $number, array $seller, array $buyer, ?callable $draftNotes, ?DateTimeImmutable $dueDate = null): InvoiceData {
 		$companyId = $d->getCompanyId();
 		$currency = $d->getCurrency();
 		$money = static fn (int $minor): Money => Money::ofMinor($minor, $currency);
@@ -134,7 +141,7 @@ class InvoiceDataFactory {
 			smallBusinessNote: $d->getSmallBusiness() ? $exemption : null,
 			serviceDateFrom: self::date($d->getServiceDateFrom()),
 			serviceDateTo: self::date($d->getServiceDateTo()),
-			dueDate: self::date($d->getDueDate()),
+			dueDate: self::date($d->getDueDate()) ?? $dueDate,
 			title: $d->getTitle(),
 			introText: $d->getIntroText(),
 			outroText: $d->getOutroText(),

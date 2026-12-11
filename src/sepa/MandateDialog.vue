@@ -4,7 +4,7 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="mandate ? t('faktura', 'Edit mandate') : t('faktura', 'New SEPA mandate')"
 		size="normal"
 		:buttons="buttons"
@@ -91,18 +91,18 @@
 				{{ t('faktura', fields.scheme) }}
 			</p>
 		</form>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, reactive, ref } from 'vue'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import AppDialog from '../components/AppDialog.vue'
+import { api, errorText } from '../api.js'
 import { formatIban } from '../sepa.js'
 
 const props = defineProps({
@@ -200,7 +200,7 @@ function onCustomer(c) {
 }
 
 const buttons = computed(() => [
-	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{
 		label: t('faktura', 'Save'),
 		variant: 'primary',
@@ -224,7 +224,7 @@ async function save() {
 		emit('saved', saved)
 	} catch (e) {
 		fields.value = e.fields ?? {}
-		error.value = Object.keys(fields.value).length ? '' : e.message
+		error.value = Object.keys(fields.value).length ? '' : errorText(e)
 	} finally {
 		busy.value = false
 	}

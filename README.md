@@ -7,7 +7,13 @@ Austria and Germany, as a Nextcloud app. Licensed under AGPL-3.0-or-later.
 > check the generated invoices before you send them.
 
 AI assistants such as Claude can work with Faktura through its built-in
-MCP server, see [docs/mcp.md](docs/mcp.md).
+MCP server, see [docs/mcp.md](docs/mcp.md). It is off until an admin
+enables it under Administration settings → Faktura.
+
+![Overview with open and overdue invoices](screenshots/overview.png)
+
+More screenshots in [screenshots/](screenshots/) (made with fictional demo
+data from `build-tools/demo-data.py`).
 
 ## Installation
 
@@ -75,15 +81,11 @@ docker compose -f docker-compose.dev.yml exec -u www-data nextcloud-pgsql \
 Runtime libraries are scoped into `vendor-scoped/` (see docs/architecture.md);
 import them as `OCA\Faktura\Vendor\...`.
 
-## Releases
+## Contributing and releases
 
-1. Set the version in `appinfo/info.xml`, move the CHANGELOG entries from
-   "Unreleased" to a section `## [x.y.z] - date`.
-2. Tag and push: `git tag vx.y.z && git push origin vx.y.z`.
-3. The workflow `.github/workflows/release.yml` builds
-   `faktura-x.y.z.tar.gz` (`build-tools/release.sh`), installs it into fresh
-   Nextcloud 35 and 34, updates from the previous release
-   (`build-tools/test-release.sh`) and publishes the GitHub release.
+Work happens on `develop`; `main` holds released code only. Releases are
+merged from `develop` into `main` and tagged `vx.y.z`, which publishes the
+GitHub release. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Architecture
 

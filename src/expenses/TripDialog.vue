@@ -4,7 +4,7 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="t('faktura', 'Add business trip')"
 		size="normal"
 		:buttons="buttons"
@@ -35,16 +35,16 @@
 				{{ t('faktura', 'Flat rates as known to Faktura for the trip date; please check that they apply to you.') }}
 			</NcNoteCard>
 		</form>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
 import { t } from '@nextcloud/l10n'
 import { computed, ref } from 'vue'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import AppDialog from '../components/AppDialog.vue'
+import { api, errorText } from '../api.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -58,7 +58,7 @@ const error = ref('')
 const busy = ref(false)
 
 const buttons = computed(() => [
-	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{ label: t('faktura', 'Add to expense'), variant: 'primary', disabled: busy.value, callback: () => {
 		calculate()
 		return false
@@ -78,7 +78,7 @@ async function calculate() {
 		emit('add', { lines: result.lines, date: form.value.end.slice(0, 10), note: result.note })
 	} catch (e) {
 		errors.value = e.fields ?? {}
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		busy.value = false
 	}

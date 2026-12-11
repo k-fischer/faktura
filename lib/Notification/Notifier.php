@@ -62,6 +62,11 @@ class Notifier implements INotifier {
 				$notification->setParsedMessage($l->t('See Company settings > Receipt inbox for details.'));
 				$notification->setLink($page . '#/settings/inbox');
 				break;
+			case 'backup_failed':
+				$notification->setParsedSubject($l->t('The backup of "%s" failed', [(string)($params['company'] ?? '')]));
+				$notification->setParsedMessage($l->t('See Company settings > Backup for details.'));
+				$notification->setLink($page . '#/settings/backup');
+				break;
 			default:
 				throw new UnknownNotificationException();
 		}

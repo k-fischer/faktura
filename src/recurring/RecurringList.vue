@@ -45,7 +45,7 @@
 							{{ modeLabel(row.mode) }}
 						</div>
 						<div v-if="row.lastError" class="recurring-list__error">
-							{{ row.lastError }}
+							{{ t('faktura', row.lastError) }}
 						</div>
 					</td>
 					<td class="recurring-list__actions">
@@ -90,7 +90,7 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import RecurringDialog from './RecurringDialog.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
@@ -123,7 +123,7 @@ async function load() {
 		rows.value = list
 		customers.value = Object.fromEntries(customerList.map((c) => [c.id, c.name]))
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}
@@ -140,7 +140,7 @@ async function toggle(row) {
 	try {
 		onSaved(await api.recurring.update(props.companyId, row.id, { ...row, active: !row.active }))
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -153,7 +153,7 @@ async function remove(row) {
 		await api.recurring.remove(props.companyId, row.id)
 		rows.value = rows.value.filter((r) => r.id !== row.id)
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 

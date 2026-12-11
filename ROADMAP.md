@@ -97,8 +97,13 @@
 - [ ] Receiving Peppol invoices through the same provider into the expense import
 - [ ] UBL: order reference (BT-13) and order line references (BT-132) from the ebInterface fields
 
+## Backup
+- [x] Backup export per company (docs/backup.md): ZIP with all tables as JSON and CSV, all referenced files, manifest with SHA-256; by hand, as download or on a schedule (daily/weekly/monthly) into a Files folder with retention; check of stored backups; `occ faktura:backup:run|verify`; MCP group "backup"
+- [ ] Restore: import a backup into an empty company (new ids, files re-uploaded, finalized documents keep number, content hash and audit chain)
+- [ ] Backup target outside Nextcloud (e.g. WebDAV/S3/SFTP) or encrypted ZIP, if needed
+
 ## AI assistants (MCP)
-- [x] MCP server in the app (Streamable HTTP, protocol 2024-11-05 to 2026-07-28) with tools for all areas, Nextcloud app password as login, tool groups switchable by admins (default: read and drafts only), see docs/mcp.md
+- [x] MCP server in the app (Streamable HTTP, protocol 2024-11-05 to 2026-07-28) with tools for all areas, Nextcloud app password as login, off until an admin enables it, tool groups switchable by admins (default: read and drafts only), see docs/mcp.md
 - [ ] OAuth login for clients that do not support static headers (claude.ai custom connectors): needs protected resource metadata, authorization server metadata and dynamic client registration or client ID metadata documents; Nextcloud's oauth2 app offers none of these (and no PKCE), so either an OIDC provider app or our own small authorization layer
 - [ ] Tool groups per user or per company (today only instance-wide)
 - [ ] Resources/prompts (e.g. "monthly closing" prompt) if clients make use of them
@@ -110,6 +115,7 @@
 
 ## Open tax / legal questions
 - Incoming reverse charge / intra-community acquisitions (VAT category AE or K on a received e-invoice): the expense is taken over with 0 % and a warning. The buyer's own VAT liability and the matching input tax (AT KZ 057/066 or 070/065, DE Kz 46/47, 89/93, 61/67) are not booked yet; needs a decision how to record them.
+- Small businesses: the advance VAT return (UVA / UStVA) is hidden from the navigation unless "Show advance VAT return for small businesses" is turned on. Assumption: a small business only has to file when VAT is owed anyway, e.g. as recipient of EU services (reverse charge, AT § 19 Abs. 1 UStG, DE § 13b UStG), domestic reverse charge (construction) or intra-Community acquisitions above the acquisition threshold (AT EUR 11,000, DE EUR 12,500). Whether the tax office can still request returns from an AT small business, and whether a zero return is ever needed, is not confirmed. Showing the entry automatically needs reverse-charge purchases to be recorded first (see above).
 - AT/ebInterface: does e-rechnung.gv.at accept `CreditMemo` with positive amounts for corrections; when to use `CancelledOriginalDocument` (see docs/ebinterface.md).
 - AT: invoices without service date: may the date of supply be implied as the invoice date (§ 11 Abs. 1 Z 4 UStG)? Currently no `Delivery` element is exported.
 - AT: 0 % rate for photovoltaic systems (2024/2025) not modelled; verify whether still relevant for invoices issued now.
@@ -140,6 +146,7 @@
 - SEPA: whether AT banks (STUZZA) still accept pain.008.001.02; .08 is the default, .02 can be chosen per file.
 - SEPA: invoices of a new (FRST) or one-off mandate are combined into one collection per file; check whether banks accept several FRST transactions of one mandate instead.
 - SEPA: "today" for lead times uses the Europe/Vienna calendar day for both AT and DE. The pre-notification text (amount, date, masked IBAN, mandate reference, creditor ID) follows common practice; to be checked against the bank's or EPC wording. Structured debtor address/BIC requirements for non-EEA debtors.
+- Backup export and tax audits: DE data access by data carrier (GoBD Z3) usually expects the GDPdU "Beschreibungsstandard" (CSV plus index.xml describing tables and columns); the backup's CSV/JSON are documented in docs/backup.md but have no index.xml. AT (BAO § 131 Abs. 3, § 132) asks for data to be readable and provided on request, without a fixed format. Whether an index.xml export is worth adding is open.
 - PayPal: column names of the activity export change without notice; only German and English exports are recognised.
 
 ## Decisions

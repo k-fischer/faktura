@@ -219,12 +219,12 @@ import DirectDebits from './sepa/DirectDebits.vue'
 import CompanySettings from './views/CompanySettings.vue'
 import MasterDataView from './views/MasterDataView.vue'
 import OverviewView from './views/OverviewView.vue'
-import { api } from './api.js'
+import { api, errorText } from './api.js'
 import { articleFields, articlePreview, customerFields, customerPreview } from './fields.js'
 import { formatDecimal } from './format.js'
 import { canLeave, currentCompany, loadCompanies, returnTo, selectCompany, state } from './store.js'
 
-const navigation = [
+const allNavigation = [
 	{ caption: '', items: [{ view: 'overview', name: t('faktura', 'Overview'), icon: mdiViewDashboardOutline }] },
 	{
 		caption: t('faktura', 'Sales'),
@@ -259,6 +259,19 @@ const navigation = [
 		],
 	},
 ]
+
+/**
+ * Small businesses usually file no advance VAT return, so its entry is hidden
+ * unless the company settings ask for it (e.g. reverse charge as recipient)
+ */
+const navigation = computed(() => {
+	const company = currentCompany.value
+	const hideVatReturn = !!company?.smallBusiness && !company?.showVatReturn
+	return allNavigation.map((group) => ({
+		...group,
+		items: group.items.filter((item) => !(hideVatReturn && item.view === 'vat-return')),
+	}))
+})
 
 /** Badges in the navigation: things waiting for the user */
 const counters = reactive({ dunning: 0, bank: 0 })
@@ -321,7 +334,7 @@ async function newInvoice() {
 		const doc = await api.documents.create(state.companyId, { type: 'invoice', lines: [] })
 		go('invoices', doc.id)
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -344,7 +357,7 @@ onMounted(async () => {
 	try {
 		await loadCompanies()
 	} catch (error) {
-		loadError.value = error.message
+		loadError.value = errorText(error)
 	}
 })
 onUnmounted(() => window.removeEventListener('hashchange', fromHash))
@@ -434,7 +447,7 @@ const customerActions = [{
 				showError(t('faktura', 'VAT ID {vatId} is not valid according to VIES.', { vatId: vies.vatId }))
 			}
 		} catch (e) {
-			showError(e.message)
+			showError(errorText(e))
 		}
 	},
 }]
@@ -447,6 +460,20 @@ const articleColumns = computed(() => [
 	{ key: 'vatRateKey', label: t('faktura', 'VAT'), format: (r) => state.options.vatRates.find((v) => v.key === r.vatRateKey)?.label ?? r.vatRateKey },
 ])
 </script>
+
+<style>
+/* Dialog buttons keep their full label: wrap to a new row instead of
+   shrinking and cutting the text with an ellipsis. */
+.dialog__actions {
+	flex-wrap: wrap;
+	row-gap: 8px;
+}
+
+.dialog__actions .button-vue {
+	flex-shrink: 0;
+	max-width: 100%;
+}
+</style>
 
 <style scoped>
 .faktura-loading {

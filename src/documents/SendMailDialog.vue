@@ -4,14 +4,26 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="t('faktura', 'Send by e-mail')"
 		size="normal"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<NcLoadingIcon v-if="!form" :size="32" />
 		<form v-else class="send-mail" @submit.prevent="send">
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<MailServerNote :status="form.mailServer" />
+			<NcNoteCard v-if="error" type="error">
+				<p>{{ error }}</p>
+				<p v-if="errorCode === 'mail_not_configured' && form.mailServer?.settingsUrl">
+					<a
+						:href="form.mailServer.settingsUrl"
+						target="_blank"
+						rel="noopener"
+						class="send-mail__link">
+						{{ t('faktura', 'Set up the mail server') }} ↗
+					</a>
+				</p>
+			</NcNoteCard>
 			<NcTextField
 				v-model="form.to"
 				:label="t('faktura', 'To') + ' *'"
@@ -39,6 +51,9 @@
 			<p class="send-mail__attachments">
 				{{ t('faktura', 'Attachments') }}: {{ form.attachments.join(', ') }}
 			</p>
+			<p v-if="form.mailServer?.state === 'company'" class="send-mail__hint">
+				{{ t('faktura', 'Sent from {email}.', { email: form.mailServer.from }) }}
+			</p>
 			<p v-if="form.replyTo" class="send-mail__hint">
 				{{ t('faktura', 'Replies go to {email}.', { email: form.replyTo }) }}
 			</p>
@@ -46,19 +61,21 @@
 				{{ t('faktura', 'Your company has no e-mail address, so replies go to the address of this Nextcloud.') }}
 			</p>
 		</form>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import AppDialog from '../components/AppDialog.vue'
+import MailServerNote from '../components/MailServerNote.vue'
+import { api, errorText, hasFieldErrors } from '../api.js'
+import { mailBlocked } from '../mail.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -71,14 +88,15 @@ const emit = defineEmits(['close', 'sent'])
 const form = ref(null)
 const busy = ref(false)
 const error = ref('')
+const errorCode = ref('')
 const fieldErrors = ref({})
 
 const buttons = computed(() => [
-	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{
 		label: busy.value ? t('faktura', 'Sending …') : t('faktura', 'Send'),
 		variant: 'primary',
-		disabled: !form.value || busy.value,
+		disabled: !form.value || busy.value || mailBlocked(form.value.mailServer),
 		callback: () => {
 			send()
 			// keep the dialog open until the server has answered
@@ -94,8 +112,8 @@ onMounted(async () => {
 			: await api.documents.mailSuggestion(props.companyId, props.documentId)
 		form.value = { ...suggestion, copyToCompany: false }
 	} catch (e) {
-		form.value = { to: '', cc: '', subject: '', body: '', attachments: [], replyTo: null, copyToCompany: false }
-		error.value = e.message
+		form.value = { to: '', cc: '', subject: '', body: '', attachments: [], replyTo: null, mailServer: null, copyToCompany: false }
+		error.value = errorText(e)
 	}
 })
 
@@ -106,6 +124,7 @@ async function send() {
 	}
 	busy.value = true
 	error.value = ''
+	errorCode.value = ''
 	fieldErrors.value = {}
 	try {
 		const { to, cc, subject, body, copyToCompany } = form.value
@@ -116,7 +135,8 @@ async function send() {
 		emit('sent', result)
 	} catch (e) {
 		fieldErrors.value = e.fields ?? {}
-		error.value = e.fields ? '' : e.message
+		errorCode.value = e.code ?? ''
+		error.value = hasFieldErrors(e) ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
 	} finally {
 		busy.value = false
 	}
@@ -131,6 +151,11 @@ async function send() {
 	flex-direction: column;
 	gap: 12px;
 	padding-bottom: 8px;
+}
+
+.send-mail__link {
+	font-weight: bold;
+	text-decoration: underline;
 }
 
 .send-mail__attachments,

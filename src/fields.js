@@ -53,6 +53,12 @@ export function companyFields() {
 		{ key: 'registerNumber', label: t('faktura', 'Company register number') },
 		{ key: 'registerCourt', label: t('faktura', 'Register court') },
 		{ key: 'smallBusiness', label: t('faktura', 'Small business (no VAT charged)'), type: 'switch' },
+		{
+			key: 'showVatReturn',
+			label: t('faktura', 'Show advance VAT return for small businesses'),
+			type: 'switch',
+			helper: t('faktura', 'Small businesses usually file none, so the entry is hidden. Turn on if you still owe VAT, e.g. for services from other EU countries (reverse charge) or intra-Community acquisitions above the threshold'),
+		},
 		{ key: 'vatCashBasis', label: t('faktura', 'VAT on payments received (cash basis, Ist-Besteuerung)'), type: 'switch' },
 		{ key: 'section-bank', type: 'section', label: t('faktura', 'Bank account') },
 		{ key: 'iban', label: 'IBAN' },

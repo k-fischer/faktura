@@ -44,6 +44,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setSmallBusiness(?bool $smallBusiness)
  * @method ?bool getVatCashBasis() VAT due on payment (Ist) instead of invoice (Soll)
  * @method void setVatCashBasis(?bool $vatCashBasis)
+ * @method ?bool getShowVatReturn() show the advance VAT return although the company is a small business
+ * @method void setShowVatReturn(?bool $showVatReturn)
  * @method string getCurrency()
  * @method void setCurrency(string $currency)
  * @method ?string getIban()
@@ -66,6 +68,14 @@ use OCP\AppFramework\Db\Entity;
  * @method void setReceiptsFolder(?string $receiptsFolder)
  * @method ?string getArchiveUserId() Nextcloud user whose files hold the archive
  * @method void setArchiveUserId(?string $archiveUserId)
+ * @method ?string getMailAccount() JSON, see Mail\MailAccountSettings
+ * @method void setMailAccount(?string $mailAccount)
+ * @method ?string getMailSecret() SMTP password, encrypted with ICrypto
+ * @method void setMailSecret(?string $mailSecret)
+ * @method ?string getBackupSettings() JSON, see Backup\BackupSettings
+ * @method void setBackupSettings(?string $backupSettings)
+ * @method ?string getBackupState() JSON, last run of the backup export
+ * @method void setBackupState(?string $backupState)
  * @method int getCreatedAt()
  * @method void setCreatedAt(int $createdAt)
  * @method int getUpdatedAt()
@@ -88,6 +98,7 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $registerCourt = null;
 	protected ?bool $smallBusiness = false;
 	protected ?bool $vatCashBasis = false;
+	protected ?bool $showVatReturn = false;
 	protected string $currency = '';
 	protected ?string $iban = null;
 	protected ?string $bic = null;
@@ -99,6 +110,10 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $bankCsvMapping = null;
 	protected ?string $accountingSettings = null;
 	protected ?string $sepaCreditorId = null;
+	protected ?string $mailAccount = null;
+	protected ?string $mailSecret = null;
+	protected ?string $backupSettings = null;
+	protected ?string $backupState = null;
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
 
@@ -119,6 +134,7 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('registerCourt', 'string');
 		$this->addType('smallBusiness', 'boolean');
 		$this->addType('vatCashBasis', 'boolean');
+		$this->addType('showVatReturn', 'boolean');
 		$this->addType('currency', 'string');
 		$this->addType('iban', 'string');
 		$this->addType('bic', 'string');
@@ -130,6 +146,10 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('bankCsvMapping', 'string');
 		$this->addType('accountingSettings', 'string');
 		$this->addType('sepaCreditorId', 'string');
+		$this->addType('mailAccount', 'string');
+		$this->addType('mailSecret', 'string');
+		$this->addType('backupSettings', 'string');
+		$this->addType('backupState', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');
 	}
@@ -137,8 +157,8 @@ class Company extends Entity implements \JsonSerializable {
 	public function jsonSerialize(): array {
 		$data = ['id' => $this->getId()];
 		foreach (array_keys($this->getFieldTypes()) as $field) {
-			// the design has its own endpoint
-			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings'], true)) {
+			// these have their own endpoints; the mail password never leaves the server
+			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState'], true)) {
 				$data[$field] = $this->$field;
 			}
 		}

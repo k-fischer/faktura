@@ -6,6 +6,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+### Added
+- Backup export (Company settings → Backup): one ZIP per company with all records as JSON and CSV and all invoices (PDF/A-3 with ZUGFeRD XML), e-invoice XML, reminders and receipts, plus a manifest with SHA-256 checksums. Readable without Faktura, e.g. for a tax audit or to move to another program. "Back up now" stores it in a folder of your Nextcloud files (default `Faktura/Sicherungen`), "Download a backup" downloads it directly. Optional automatic backups daily, weekly or monthly as a background job, keeping the last N backups (default 12); failures are shown and notified. "Check" verifies a stored backup. Admins: `occ faktura:backup:run` and `occ faktura:backup:verify`. New MCP tool group "Backup" (off by default). See docs/backup.md
+- Own sender account per company (Company settings → E-mail): invoices, quotes and reminders go out through the company's SMTP server, e.g. from invoice@your-company.com, instead of the address of the Nextcloud instance. Optional copy in the "Sent" folder of the mailbox (IMAP), connection test with test e-mail, server and password can be taken over from the receipt inbox (docs/mail.md).
+- Releases are signed and published in the Nextcloud App Store automatically
+  (code signature in `appinfo/signature.json`).
+- App Store page: detailed description in English and German, screenshots
+  (fictional demo data, `build-tools/demo-data.py`).
+- "Show advance VAT return for small businesses" in the company settings (Tax): small businesses no longer see the advance VAT return (UVA / UStVA) in the navigation unless this is turned on, e.g. because they owe VAT for services from other EU countries (reverse charge). The report explains when a small business still has to file.
+
+### Fixed
+- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
+- Sending by e-mail failed without any message when Nextcloud has no mail server (the dialog swallowed every error that was not about a single field). The send dialogs now warn as soon as they open when no mail server is set up, disable "Send" in that case and link admins to the mail server settings; the same silent error is fixed when booking payments, saving bank accounts and dunning settings, and in the design preview.
+- Error messages from the server are shown translated everywhere; requests that fail without a message (network, proxy, PHP error page) show a readable text instead of "Request failed with status code …", and a failed request nobody handles still shows a notification.
+- Dialog buttons no longer get cut off with "…" (e.g. "Finalize document?" showed "Abbre…", "Nur festsc…"). Buttons keep their full label and wrap to a new row when space runs out; the finalize dialog is wider.
+- Invoices of a company without an IBAN no longer ask to pay "to the account below" when no account is shown. The design settings now warn that payment box and QR code need an IBAN and link to the company settings.
+
+### Changed
+- **The MCP server is now off by default and is switched off by this update**, also where it was on before: only admins whose users really want to work with Faktura through an AI assistant should enable it again (Administration settings → Faktura → "Enable MCP server"). The switch sits prominently above the tool groups, which are greyed out while the server is off; the tool group selection is kept (read and drafts once enabled). While off, the endpoint answers HTTP 403 with "The Faktura MCP server is disabled".
+- Buttons that do more than their main step say so: "Finalize and send by e-mail", "Accept and create invoice" (marks the quote as accepted), "Mark as rejected", "Book payment" instead of "Confirm" in the bank import.
+- Confirmation dialogs (finalize document, book/reverse/delete expense) have more room: left-aligned title, the consequences as a short list, "Cancel" as a quiet button.
+- All dialogs share one layout (`AppDialog`): left-aligned title, more padding, buttons in their own row, "Cancel"/"Close" as quiet buttons, intro texts muted. The bank accounts dialog shows each account as a card, an empty state and a "Close" button; the receipt inbox dialog has its buttons on the right.
+- Buttons no longer end with "…" ("Assign manually", "Adjust suggestion", "Book as paid", "Edit").
+
 ## [0.4.4] - 2026-12-11
 
 ### Fixed

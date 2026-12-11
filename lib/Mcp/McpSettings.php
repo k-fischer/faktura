@@ -12,8 +12,9 @@ use OCP\IAppConfig;
 
 /**
  * Admin settings of the MCP server: on/off and which tool groups are
- * offered. Only reading and creating drafts is enabled by default; anything
- * that issues, sends, books or deletes has to be switched on by an admin.
+ * offered. The server itself is off until an admin switches it on. Once on,
+ * only reading and creating drafts is enabled by default; anything that
+ * issues, sends, books or deletes has to be switched on by an admin.
  */
 class McpSettings {
 	public const KEY_ENABLED = 'mcp_enabled';
@@ -33,6 +34,7 @@ class McpSettings {
 		'bank' => ['Bank', 'Bank accounts, bank statement import, matching transactions to invoices.', false],
 		'sepa' => ['SEPA direct debit', 'SEPA mandates and direct debit runs (pain.008).', false],
 		'exports' => ['Exports', 'E-invoice XML (ZUGFeRD/XRechnung, ebInterface, UBL/Peppol), accounting exports (DATEV, RZL), cash-basis CSV.', false],
+		'backup' => ['Backup', 'Backup export of a company: settings of the automatic backup, back up now, list and check stored backups.', false],
 		'settings' => ['Company settings', 'Change company data, design, dunning and accounting settings, members and roles.', false],
 	];
 
@@ -42,7 +44,7 @@ class McpSettings {
 	}
 
 	public function isEnabled(): bool {
-		return $this->config->getValueBool(Application::APP_ID, self::KEY_ENABLED, true);
+		return $this->config->getValueBool(Application::APP_ID, self::KEY_ENABLED, false);
 	}
 
 	/** @return list<string> */

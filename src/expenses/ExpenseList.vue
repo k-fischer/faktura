@@ -107,7 +107,7 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { expenseStatusLabel, importSummary } from '../expenses.js'
@@ -157,7 +157,7 @@ async function upload(files) {
 			result.created.push(...r.created)
 			result.skipped.push(...r.skipped)
 		} catch (e) {
-			result.skipped.push({ name: file.name, reason: 'error', message: e.message })
+			result.skipped.push({ name: file.name, reason: 'error', message: errorText(e) })
 		}
 	}
 	importing.value = false
@@ -208,7 +208,7 @@ async function importFolder() {
 	try {
 		await showImport(await api.expenses.importPaths(props.companyId, [path]))
 	} catch (e) {
-		importMessage.value = { type: 'error', text: e.message }
+		importMessage.value = { type: 'error', text: errorText(e) }
 	} finally {
 		importing.value = false
 	}
@@ -220,7 +220,7 @@ async function load() {
 		// The server also returns drafts without payment date in every year
 		rows.value = await api.expenses.list(props.companyId, { year: year.value })
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}

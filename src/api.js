@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import axios from '@nextcloud/axios'
+import { t } from '@nextcloud/l10n'
 import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 
 /**
@@ -21,6 +22,37 @@ export class ApiError extends Error {
 		/** full error response, for errors that carry extra data */
 		this.body = body
 	}
+}
+
+/**
+ * Whether the error carries messages for single form fields.
+ *
+ * @param {Error} e failed request
+ * @return {boolean}
+ */
+export function hasFieldErrors(e) {
+	return Object.keys(e?.fields ?? {}).length > 0
+}
+
+/**
+ * Text for a failed request that is shown to the user: the translated server
+ * message, or a generic text when the server sent none (network error,
+ * PHP error page, proxy timeout). Never empty, so no error stays silent.
+ *
+ * @param {Error} e failed request
+ * @return {string}
+ */
+export function errorText(e) {
+	if (!(e instanceof ApiError)) {
+		return e?.message ? t('faktura', e.message) : t('faktura', 'Something went wrong. Please try again.')
+	}
+	if (e.code === 'network' && e.status === 0) {
+		return t('faktura', 'The server cannot be reached. Please check the connection and try again.')
+	}
+	if (!e.body?.message) {
+		return t('faktura', 'The server could not process the request (error {status}). Please try again later.', { status: e.status })
+	}
+	return t('faktura', e.message)
 }
 
 const url = (path) => generateUrl('/apps/faktura/api' + path)
@@ -102,11 +134,17 @@ export const api = {
 		derive: (companyId, id, type) => request('post', `/companies/${companyId}/documents/${id}/derive`, { type }),
 		pdfUrl: (companyId, id, download = false) => url(`/companies/${companyId}/documents/${id}/pdf`) + (download ? '?download=1' : ''),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/mail`),
+		mailServer: (companyId) => request('get', `/companies/${companyId}/mail-server`),
 		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/documents/${id}/mail`, data),
 		xmlUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/xml`),
 		ebInterfaceUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/ebinterface`),
 		ublUrl: (companyId, id, profile = 'peppol') => url(`/companies/${companyId}/documents/${id}/ubl`) + `?profile=${profile}`,
 		ublCheck: (companyId, id, profile = 'peppol') => request('get', `/companies/${companyId}/documents/${id}/ubl`, undefined, { profile, check: 1 }),
+	},
+	mailAccount: {
+		get: (companyId) => request('get', `/companies/${companyId}/mail-account`),
+		save: (companyId, data) => request('put', `/companies/${companyId}/mail-account`, data),
+		test: (companyId, data) => request('post', `/companies/${companyId}/mail-account/test`, data),
 	},
 	inbox: {
 		list: (companyId) => request('get', `/companies/${companyId}/inbox-sources`),
@@ -117,6 +155,13 @@ export const api = {
 		run: (companyId, id, rescan = false) => request('post', `/companies/${companyId}/inbox-sources/${id}/run`, { rescan }),
 		items: (companyId, id) => request('get', `/companies/${companyId}/inbox-sources/${id}/items`),
 		test: (companyId, settings, password, id = null) => request('post', `/companies/${companyId}/inbox-test`, { settings, password, id }),
+	},
+	backup: {
+		get: (companyId) => request('get', `/companies/${companyId}/backup`),
+		save: (companyId, data) => request('put', `/companies/${companyId}/backup`, data),
+		run: (companyId) => request('post', `/companies/${companyId}/backup/run`),
+		verify: (companyId, fileId) => request('post', `/companies/${companyId}/backup/${fileId}/verify`),
+		downloadUrl: (companyId) => url(`/companies/${companyId}/backup/download`),
 	},
 	members: {
 		list: (companyId) => request('get', `/companies/${companyId}/members`),

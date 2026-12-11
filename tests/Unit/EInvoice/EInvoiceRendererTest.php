@@ -126,6 +126,7 @@ final class EInvoiceRendererTest extends TestCase {
 		$html = $this->pdf->renderHtml($noIban);
 		$this->assertStringNotContainsString('class="pay"', $html);
 		$this->assertStringContainsString('Bitte überweisen Sie den Betrag bis 23.12.2026', $html);
+		$this->assertStringNotContainsString('unten angeführte Konto', $html);
 	}
 
 	public function testDraftShowsWatermarkInsteadOfNumber(): void {

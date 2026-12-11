@@ -181,6 +181,13 @@ class DocumentController extends Controller {
 		return $response;
 	}
 
+	/** Whether Nextcloud can send e-mail (hint before sending). */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/mail-server')]
+	public function mailServer(int $companyId): Response {
+		return $this->handle(fn () => $this->mail->mailServerStatusOf($this->userId(), $companyId));
+	}
+
 	/** Suggested recipient, subject and text for sending the document. */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/documents/{id}/mail')]

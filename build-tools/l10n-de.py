@@ -9,6 +9,14 @@ Interim solution until the app is on Nextcloud's Transifex. Wording avoids
 import json, pathlib
 
 T = {
+ "Close": "Schließen",
+ "No bank account yet. Add the accounts whose statements you import.": "Noch kein Bankkonto angelegt. Hier die Konten anlegen, deren Kontoauszüge importiert werden.",
+ "The document gets the next number.": "Der Beleg bekommt die nächste Nummer.",
+ "It can no longer be changed afterwards.": "Danach ist keine Änderung mehr möglich.",
+ "PDF and e-invoice are stored in your files.": "PDF und E-Rechnung werden in den Dateien abgelegt.",
+ "The expense gets the next receipt number.": "Die Ausgabe bekommt die nächste Belegnummer.",
+ "The receipt file is copied to the archive.": "Die Belegdatei wird ins Archiv kopiert.",
+ "Accept and create invoice": "Annehmen & Rechnung erstellen", "Mark as rejected": "Als abgelehnt markieren",
  "Faktura": "Faktura",
  "Archived": "Archiviert", "Article number": "Artikelnummer", "Articles": "Artikel",
  "Austria": "Österreich", "Bank": "Bank", "Bank account": "Bankverbindung", "Belgium": "Belgien",
@@ -307,8 +315,8 @@ T = {
  "No matching document": "Kein passender Beleg",
  "by {user}": "von {user}",
  "automatically": "automatisch",
- "Assign manually …": "Manuell zuordnen …",
- "Adjust suggestion …": "Vorschlag anpassen …",
+ "Assign manually": "Manuell zuordnen",
+ "Adjust suggestion": "Vorschlag anpassen",
  "Ignore (not an invoice payment)": "Ignorieren (keine Rechnungszahlung)",
  "Undo booking": "Buchung rückgängig machen",
  "Back to open": "Wieder öffnen",
@@ -365,7 +373,9 @@ T = {
     'Period': 'Zeitraum',
     'Quarter {q}': '{q}. Quartal',
     'Figures to transfer to FinanzOnline or ELSTER by hand. Faktura does not file the return. Please check them, ideally with a tax advisor.': 'Werte zum Übertragen in FinanzOnline oder ELSTER. Faktura reicht die Voranmeldung nicht ein. Bitte prüfen, am besten mit einer Steuerberatung.',
-    'The company is a small business: usually no advance VAT return is required.': 'Die Firma ist Kleinunternehmer: in der Regel ist keine Voranmeldung nötig.',
+    'The company is a small business: usually no advance VAT return is required. It is needed when you owe VAT anyway, e.g. for services from other EU countries (reverse charge) or intra-Community acquisitions above the threshold. Faktura does not include such purchases yet: add them to the return yourself.': 'Die Firma ist Kleinunternehmer: in der Regel ist keine Voranmeldung nötig. Sie ist trotzdem fällig, wenn Sie Umsatzsteuer schulden, etwa für Leistungen aus anderen EU-Ländern (Reverse Charge) oder für innergemeinschaftliche Erwerbe über der Erwerbsschwelle. Faktura erfasst solche Einkäufe noch nicht: tragen Sie diese selbst in die Voranmeldung ein.',
+    'Show advance VAT return for small businesses': 'Umsatzsteuervoranmeldung auch als Kleinunternehmer anzeigen',
+    'Small businesses usually file none, so the entry is hidden. Turn on if you still owe VAT, e.g. for services from other EU countries (reverse charge) or intra-Community acquisitions above the threshold': 'Kleinunternehmer geben in der Regel keine ab, daher ist der Menüpunkt ausgeblendet. Einschalten, wenn Sie trotzdem Umsatzsteuer schulden, etwa für Leistungen aus anderen EU-Ländern (Reverse Charge) oder für innergemeinschaftliche Erwerbe über der Erwerbsschwelle',
     'VAT on payments received (cash basis) from {from} to {to}; input tax by receipt date.': 'Umsatzsteuer nach Zahlungseingang (Ist-Besteuerung) vom {from} bis {to}; Vorsteuer nach Belegdatum.',
     'VAT on invoices issued from {from} to {to}; input tax by receipt date.': 'Umsatzsteuer nach Rechnungsdatum (Soll-Besteuerung) vom {from} bis {to}; Vorsteuer nach Belegdatum.',
     'Assessment basis': 'Bemessungsgrundlage',
@@ -425,7 +435,7 @@ T = {
  "Already in a direct debit file": "Bereits in einer Lastschriftdatei",
  "BIC (optional)": "BIC (optional)",
  "Book all invoices of this file as paid on their collection date?": "Alle Rechnungen dieser Datei zum Einzugstag als bezahlt buchen?",
- "Book as paid …": "Als bezahlt buchen …",
+ "Book as paid": "Als bezahlt buchen",
  "Booked as paid": "Als bezahlt gebucht",
  "Cancel (not sent to the bank)": "Stornieren (nicht an die Bank gesendet)",
  "Cancel this file? Only do this if it was not uploaded to the bank. The invoices can then be collected again.": "Diese Datei stornieren? Nur wenn sie nicht bei der Bank hochgeladen wurde. Die Rechnungen können dann erneut eingezogen werden.",
@@ -441,7 +451,6 @@ T = {
  "Direct debits need the IBAN and the SEPA creditor ID of the company.": "Für Lastschriften braucht die Firma eine IBAN und eine SEPA-Gläubiger-ID.",
  "Download": "Herunterladen",
  "Edit mandate": "Mandat bearbeiten",
- "Edit …": "Bearbeiten …",
  "File format": "Dateiformat",
  "Final collection": "Letzter Einzug",
  "First collection": "Erstlastschrift",
@@ -674,8 +683,8 @@ T = {
  "_Overdue · %n day_::_Overdue · %n days_": ["Überfällig · %n Tag", "Überfällig · %n Tage"],
  "_due in %n day_::_due in %n days_": ["fällig in %n Tag", "fällig in %n Tagen"],
  "due today": "heute fällig", "Past due": "Überfällig", "{number} is marked as paid.": "{number} ist als bezahlt markiert.",
- "\"Finalize and send\" then opens the e-mail to {email}.": "„Festschreiben & senden“ öffnet danach die E-Mail an {email}.",
- "Finalize and send": "Festschreiben & senden", "Finalize only": "Nur festschreiben", "Finalized": "Festgeschrieben",
+ "\"Finalize and send by e-mail\" then opens the e-mail to {email} for review before sending.": "„Festschreiben & per E-Mail senden“ öffnet danach die E-Mail an {email} zum Prüfen und Absenden.",
+ "Finalize and send by e-mail": "Festschreiben & per E-Mail senden", "Finalize only": "Nur festschreiben", "Finalized": "Festgeschrieben",
  "History": "Verlauf", "PDF of {number}": "PDF von {number}",
  "Sent quotes cannot be changed. For a new version, create a new quote.": "Versendete Angebote sind nicht mehr änderbar. Für eine neue Fassung ein neues Angebot anlegen.",
  "with embedded e-invoice": "mit eingebetteter E-Rechnung", "{amount} open": "{amount} offen",
@@ -725,7 +734,7 @@ T = {
  "No receipt file yet. E-invoices and PDFs are read automatically.": "Noch keine Belegdatei. E-Rechnungen und PDFs werden automatisch gelesen.",
  "Replace": "Ersetzen",
  "Split": "Aufteilung",
- "Book expense?": "Ausgabe buchen?",
+ "Book expense?": "Ausgabe festschreiben?",
  "Reverse expense?": "Ausgabe stornieren?",
  "A reversal is booked on this date. The original stays unchanged.": "Zu diesem Datum wird ein Storno gebucht. Das Original bleibt unverändert.",
  "Date of the reversal": "Datum des Stornos",
@@ -874,6 +883,10 @@ T = {
  "With the Model Context Protocol (MCP), AI assistants such as Claude can work with Faktura: answer questions about invoices and customers or prepare drafts. Every user connects with their own Nextcloud app password and only sees the companies they are a member of, with the same rights as in the app.":
    "Über das Model Context Protocol (MCP) können KI-Assistenten wie Claude mit Faktura arbeiten: Fragen zu Rechnungen und Kunden beantworten oder Entwürfe vorbereiten. Jede Person verbindet sich mit dem eigenen Nextcloud-App-Passwort und sieht nur die Firmen, in denen sie Mitglied ist, mit denselben Rechten wie in der App.",
  "Enable MCP server": "MCP-Server aktivieren",
+ "The MCP server is off: AI assistants cannot access Faktura. Only enable it if users of this Nextcloud really want to work with Faktura through an AI assistant.":
+   "Der MCP-Server ist aus: KI-Assistenten haben keinen Zugriff auf Faktura. Nur aktivieren, wenn Benutzer dieser Nextcloud wirklich mit einem KI-Assistenten in Faktura arbeiten wollen.",
+ "The MCP server is on: users can connect AI assistants with an app password, limited to the tools allowed below.":
+   "Der MCP-Server ist an: Benutzer können KI-Assistenten mit einem App-Passwort verbinden, beschränkt auf die unten erlaubten Werkzeuge.",
  "Server address for MCP clients": "Serveradresse für MCP-Clients",
  "Authentication: create an app password under Personal settings → Security → Devices & sessions and send it as \"Authorization: Bearer <app password>\" (or with HTTP Basic auth and the user name).":
    "Anmeldung: unter Persönliche Einstellungen → Sicherheit → Geräte & Sitzungen ein App-Passwort erstellen und als „Authorization: Bearer <App-Passwort>“ mitsenden (oder per HTTP-Basic-Auth mit dem Benutzernamen).",
@@ -910,6 +923,115 @@ T = {
    "E-Rechnungs-XML (ZUGFeRD/XRechnung, ebInterface, UBL/Peppol), Buchhaltungsexporte (DATEV, RZL), Einnahmen-Ausgaben-CSV.",
  "Change company data, design, dunning and accounting settings, members and roles.":
    "Firmendaten, Design, Mahn- und Buchhaltungseinstellungen, Mitglieder und Rollen ändern.",
+ # Errors and the mail server hint
+ "Something went wrong. Please try again.": "Etwas ist schiefgelaufen. Bitte erneut versuchen.",
+ "The server cannot be reached. Please check the connection and try again.": "Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und erneut versuchen.",
+ "The server could not process the request (error {status}). Please try again later.": "Der Server konnte die Anfrage nicht verarbeiten (Fehler {status}). Bitte später erneut versuchen.",
+ "Not found": "Nicht gefunden",
+ "Set up the mail server": "Mailserver einrichten",
+ "No mail server is set up in this Nextcloud yet, so Faktura cannot send e-mails.": "In dieser Nextcloud ist noch kein Mailserver eingerichtet, daher kann Faktura keine E-Mails senden.",
+ "Sending e-mails is switched off in this Nextcloud.": "Der E-Mail-Versand ist in dieser Nextcloud abgeschaltet.",
+ "The mail server settings of this Nextcloud have not been confirmed with a test e-mail. If sending fails, send a test e-mail there first.":
+   "Die Mailserver-Einstellungen dieser Nextcloud wurden noch nicht mit einer Test-E-Mail bestätigt. Falls der Versand scheitert, dort zuerst eine Test-E-Mail senden.",
+ "Please ask the administrator of this Nextcloud to enter a mail server under Administration settings > Basic settings > Email server.":
+   "Bitte die Administration dieser Nextcloud bitten, unter Verwaltungseinstellungen › Grundeinstellungen › E-Mail-Server einen Mailserver einzutragen.",
+ "The e-mail could not be sent: no mail server is set up in Nextcloud yet. An administrator can set it up under Administration settings > Basic settings > Email server. Or set up an own sender account under Company settings > E-mail.":
+   "Die E-Mail wurde nicht gesendet: In der Nextcloud ist noch kein Mailserver eingerichtet. Die Administration kann ihn unter Verwaltungseinstellungen › Grundeinstellungen › E-Mail-Server eintragen. Oder unter Firmeneinstellungen › E-Mail ein eigenes Absenderkonto einrichten.",
+ "The e-mail could not be sent. Please check the mail server settings of Nextcloud (Administration settings > Basic settings > Email server).":
+   "Die E-Mail konnte nicht gesendet werden. Bitte die Mailserver-Einstellungen der Nextcloud prüfen (Verwaltungseinstellungen › Grundeinstellungen › E-Mail-Server).",
+ "The customer has no e-mail address; the invoice was finalized but not sent.": "Der Kunde hat keine E-Mail-Adresse; die Rechnung wurde festgeschrieben, aber nicht gesendet.",
+ "Only finalized invoices and credit notes can be sent.": "Nur festgeschriebene Rechnungen und Stornos können gesendet werden.",
+ "The schedule was paused: its owner is no longer a member of the company or the template is missing.": "Der Zeitplan wurde pausiert: Die anlegende Person ist nicht mehr Mitglied der Firma oder die Vorlage fehlt.",
+ "The invoice was created but could not be completed. Please check it.": "Die Rechnung wurde angelegt, konnte aber nicht abgeschlossen werden. Bitte prüfen.",
+ # Own sender account (company settings > e-mail)
+ "Sender account": "Absenderkonto", "Sender": "Absender", "Sender address": "Absenderadresse",
+ "Sender name (empty: company name)": "Absendername (leer: Firmenname)",
+ "Send through an own e-mail account": "Über ein eigenes E-Mail-Konto senden",
+ "Invoices, quotes and reminders are sent by e-mail from this account, e.g. from invoice@your-company.com. Without it they go out through the mail server of Nextcloud, with the address of this Nextcloud as sender.":
+   "Rechnungen, Angebote und Mahnungen werden von diesem Konto aus per E-Mail verschickt, z. B. von rechnung@ihre-firma.at. Ohne eigenes Konto gehen sie über den Mailserver der Nextcloud hinaus, mit der Adresse dieser Nextcloud als Absender.",
+ "Take over from the receipt inbox": "Vom Belegeingang übernehmen", "Mailbox": "Postfach",
+ "Fills in server, user name and password of a mailbox from the receipt inbox. Please check the SMTP server afterwards.":
+   "Übernimmt Server, Benutzername und Passwort eines Postfachs aus dem Belegeingang. Den SMTP-Server danach bitte prüfen.",
+ "SMTP server (outgoing mail)": "SMTP-Server (Postausgang)", "SMTP server": "SMTP-Server",
+ "e.g. smtp.example.org": "z. B. smtp.example.org",
+ "Usually 587 with STARTTLS, 465 with SSL/TLS.": "Meist 587 mit STARTTLS, 465 mit SSL/TLS.",
+ "Sent folder": "Gesendet-Ordner",
+ "Store a copy in the sent folder of the mailbox (IMAP)": "Kopie im Gesendet-Ordner des Postfachs ablegen (IMAP)",
+ "Folder for sent e-mails": "Ordner für gesendete E-Mails",
+ "Often \"Sent\" or \"Gesendet\". The test lists the folders of the mailbox.": "Oft „Sent“ oder „Gesendet“. Der Test zeigt die Ordner des Postfachs.",
+ "A copy of every sent e-mail is stored in this folder of the mailbox, with the same user name and password.":
+   "Eine Kopie jeder gesendeten E-Mail wird in diesem Ordner des Postfachs abgelegt, mit demselben Benutzernamen und Passwort.",
+ "Replies go to the e-mail address of the company (company data).": "Antworten gehen an die E-Mail-Adresse der Firma (Firmendaten).",
+ "Test and send a test e-mail": "Testen und Test-E-Mail senden", "Testing the connection": "Verbindung wird getestet",
+ "Save e-mail settings": "E-Mail-Einstellungen speichern", "E-mail settings saved": "E-Mail-Einstellungen gespeichert",
+ "The connection works. A test e-mail was sent to {email}.": "Die Verbindung funktioniert. Eine Test-E-Mail wurde an {email} gesendet.",
+ "A copy is in the folder \"{folder}\". Save the settings to use the account.": "Eine Kopie liegt im Ordner „{folder}“. Zum Verwenden des Kontos die Einstellungen speichern.",
+ "Save the settings to use the account.": "Zum Verwenden des Kontos die Einstellungen speichern.",
+ "The copy could not be stored in the sent folder: {error}": "Die Kopie konnte nicht im Gesendet-Ordner abgelegt werden: {error}",
+ "The test failed.": "Der Test ist fehlgeschlagen.",
+ "The SMTP server cannot be reached. Check the server name and port.": "Der SMTP-Server ist nicht erreichbar. Servername und Port prüfen.",
+ "The encrypted connection to the SMTP server failed. Check the encryption setting; for servers with their own certificate turn off \"Verify certificate\".":
+   "Die verschlüsselte Verbindung zum SMTP-Server ist fehlgeschlagen. Verschlüsselung prüfen; bei Servern mit eigenem Zertifikat „Zertifikat prüfen“ ausschalten.",
+ "The SMTP server refused the login. Check user name and password; many providers need an app password for this.":
+   "Der SMTP-Server hat die Anmeldung abgelehnt. Benutzername und Passwort prüfen; viele Anbieter verlangen dafür ein App-Passwort.",
+ "The SMTP server did not accept the test e-mail. Often the sender address does not belong to the account.":
+   "Der SMTP-Server hat die Test-E-Mail nicht angenommen. Oft gehört die Absenderadresse nicht zum Konto.",
+ "Sending works, but the copy could not be stored in the folder \"{folder}\".": "Der Versand funktioniert, aber die Kopie konnte nicht im Ordner „{folder}“ abgelegt werden.",
+ "The folder \"{folder}\" did not exist and was created; a copy is in it. If your mail program uses another folder for sent e-mails, choose it under \"Folder for sent e-mails\". Save the settings to use the account.":
+   "Den Ordner „{folder}“ gab es noch nicht, er wurde angelegt; eine Kopie liegt darin. Falls das Mailprogramm einen anderen Ordner für gesendete E-Mails verwendet, diesen unter „Ordner für gesendete E-Mails“ wählen. Zum Verwenden des Kontos die Einstellungen speichern.",
+ "Sending works, but the IMAP server for the sent folder cannot be reached. Check its server name, port and encryption.":
+   "Der Versand funktioniert, aber der IMAP-Server für den Gesendet-Ordner ist nicht erreichbar. Servername, Port und Verschlüsselung prüfen.",
+ "Sending works, but the IMAP server refused the login for the sent folder.": "Der Versand funktioniert, aber der IMAP-Server hat die Anmeldung für den Gesendet-Ordner abgelehnt.",
+ "Sent from {email}.": "Wird von {email} gesendet.",
+ "Or send through an own e-mail account of the company:": "Oder über ein eigenes E-Mail-Konto der Firma senden:",
+ "Company settings › E-mail": "Firmeneinstellungen › E-Mail",
+ "Enter the server name, e.g. smtp.example.org": "Servernamen eingeben, z. B. smtp.example.org",
+ "Enter the server name, e.g. imap.example.org": "Servernamen eingeben, z. B. imap.example.org",
+ "Enter a port between 1 and 65535": "Einen Port zwischen 1 und 65535 eingeben",
+ "The stored password cannot be decrypted (was the instance secret changed?). Enter it again.": "Das gespeicherte Passwort kann nicht entschlüsselt werden (wurde das Instanz-Secret geändert?). Bitte neu eingeben.",
+ "The password of the sender account cannot be read. Please enter it again under Company settings > E-mail.":
+   "Das Passwort des Absenderkontos kann nicht gelesen werden. Bitte unter Firmeneinstellungen › E-Mail neu eingeben.",
+ "The sender account of the company is not complete. Please check it under Company settings > E-mail.":
+   "Das Absenderkonto der Firma ist unvollständig. Bitte unter Firmeneinstellungen › E-Mail prüfen.",
+ "The e-mail could not be sent: the mail server of the sender account refused the user name or password. Please check them under Company settings > E-mail.":
+   "Die E-Mail wurde nicht gesendet: Der Mailserver des Absenderkontos hat Benutzername oder Passwort abgelehnt. Bitte unter Firmeneinstellungen › E-Mail prüfen.",
+ "The e-mail could not be sent: the mail server of the sender account cannot be reached. Please check server name, port and encryption under Company settings > E-mail.":
+   "Die E-Mail wurde nicht gesendet: Der Mailserver des Absenderkontos ist nicht erreichbar. Bitte Servername, Port und Verschlüsselung unter Firmeneinstellungen › E-Mail prüfen.",
+ "The e-mail could not be sent: the mail server of the sender account did not accept it. Often the sender address does not belong to the account.":
+   "Die E-Mail wurde nicht gesendet: Der Mailserver des Absenderkontos hat sie nicht angenommen. Oft gehört die Absenderadresse nicht zum Konto.",
+ "The e-mail could not be sent through the sender account of the company. Please check it under Company settings > E-mail.":
+   "Die E-Mail konnte nicht über das Absenderkonto der Firma gesendet werden. Bitte unter Firmeneinstellungen › E-Mail prüfen.",
+ # Backup
+ "Backup": "Sicherung", "Daily": "Täglich", "Check": "Prüfen", "Checking": "Wird geprüft",
+ "Backup export of a company: settings of the automatic backup, back up now, list and check stored backups.":
+   "Datensicherung einer Firma: Einstellungen der automatischen Sicherung, jetzt sichern, gespeicherte Sicherungen auflisten und prüfen.",
+ "A backup is a ZIP file with all data of this company in readable formats (JSON and CSV) and all invoices, e-invoices, reminders and receipts. It can be opened without Faktura, e.g. for a tax audit or to move to another program.":
+   "Eine Sicherung ist eine ZIP-Datei mit allen Daten dieser Firma in lesbaren Formaten (JSON und CSV) und allen Rechnungen, E-Rechnungen, Mahnungen und Belegen. Sie lässt sich ohne Faktura öffnen, z. B. für eine Betriebsprüfung oder einen Umstieg auf ein anderes Programm.",
+ "The ZIP is stored in this Nextcloud. It complements the backup of your Nextcloud server; to have a copy elsewhere, sync the folder with the desktop client or download a backup.":
+   "Die ZIP-Datei wird in dieser Nextcloud abgelegt. Sie ergänzt die Sicherung des Nextcloud-Servers; für eine Kopie an einem anderen Ort den Ordner mit dem Desktop-Client synchronisieren oder eine Sicherung herunterladen.",
+ "Only owners can see and change the backup settings.": "Nur Inhaber:innen können die Sicherung sehen und einstellen.",
+ "Back up automatically": "Automatisch sichern", "How often": "Wie oft", "Target folder": "Zielordner",
+ "In the files of the user who holds the archive. Empty: {folder}": "In den Dateien der Person, bei der das Archiv liegt. Leer: {folder}",
+ "Backups to keep": "Aufzubewahrende Sicherungen",
+ "Older backups go to the trash bin. 0 keeps all of them.": "Ältere Sicherungen kommen in den Papierkorb. 0 behält alle.",
+ "The backup runs as a Nextcloud background job; with \"AJAX\" background jobs it only runs while someone has Nextcloud open, so \"Cron\" is recommended (Administration settings > Basic settings).":
+   "Die Sicherung läuft als Nextcloud-Hintergrundjob; mit „AJAX“-Hintergrundjobs nur, solange jemand Nextcloud geöffnet hat, daher wird „Cron“ empfohlen (Verwaltungseinstellungen > Grundeinstellungen).",
+ "Save backup settings": "Sicherungseinstellungen speichern", "Backup settings saved": "Sicherungseinstellungen gespeichert",
+ "The last backup on {time} failed: {error}": "Die letzte Sicherung am {time} ist fehlgeschlagen: {error}",
+ "Last backup: {time}, {size}": "Letzte Sicherung: {time}, {size}",
+ "_%n file was missing in Nextcloud_::_%n files were missing in Nextcloud_": ["%n Datei fehlte in Nextcloud", "%n Dateien fehlten in Nextcloud"],
+ "No backup yet": "Noch keine Sicherung", "Next automatic backup: from {time}": "Nächste automatische Sicherung: ab {time}",
+ "Automatic backup is off.": "Die automatische Sicherung ist aus.", "Backing up": "Wird gesichert",
+ "Back up now to {folder}": "Jetzt sichern nach {folder}", "Download a backup": "Sicherung herunterladen",
+ "Backups in {folder}": "Sicherungen in {folder}", "No backups in this folder yet.": "Noch keine Sicherungen in diesem Ordner.",
+ "Backup stored: {file}": "Sicherung gespeichert: {file}", "The backup failed.": "Die Sicherung ist fehlgeschlagen.",
+ "The backup is damaged or incomplete.": "Die Sicherung ist beschädigt oder unvollständig.",
+ "The backup is complete and intact.": "Die Sicherung ist vollständig und unverändert.",
+ "_%n record_::_%n records_": ["%n Datensatz", "%n Datensätze"], "_%n file_::_%n files_": ["%n Datei", "%n Dateien"],
+ "The backup of \"%s\" failed": "Die Sicherung von „%s“ ist fehlgeschlagen",
+ "See Company settings > Backup for details.": "Details unter Firmeneinstellungen > Sicherung.",
+ "A backup of this company is running right now": "Gerade läuft bereits eine Sicherung dieser Firma",
+
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

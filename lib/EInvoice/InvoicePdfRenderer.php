@@ -351,8 +351,9 @@ class InvoicePdfRenderer {
 				(string)($debit['creditor_id'] ?? ''),
 			);
 		} elseif ($d->type === 'invoice' && $d->dueDate !== null) {
-			$payment = sprintf($t['payment'], $f->date($d->dueDate), $d->number);
 			$iban = (string)($d->seller['iban'] ?? '');
+			// Without an IBAN there is no account "below" to refer to
+			$payment = sprintf($t[$iban !== '' ? 'payment' : 'payment_no_account'], $f->date($d->dueDate), $d->number);
 			if ($iban !== '' && !$d->grossTotal->isZero()) {
 				$paymentDetails = [
 					'amount' => $f->money($d->grossTotal),

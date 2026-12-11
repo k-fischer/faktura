@@ -4,7 +4,7 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="t('faktura', 'Assign transaction')"
 		size="normal"
 		:buttons="buttons"
@@ -43,19 +43,19 @@
 				</p>
 			</template>
 		</div>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import AppDialog from '../components/AppDialog.vue'
+import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'
 import { centsToDecimal, parseE6 } from '../money.js'
 
@@ -97,14 +97,14 @@ onMounted(async () => {
 			}))
 		}
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}
 })
 
 const buttons = computed(() => [
-	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{
 		label: t('faktura', 'Book payment'),
 		variant: 'primary',
@@ -124,7 +124,7 @@ async function book() {
 		await api.bank.confirm(props.companyId, props.entry.id, allocations)
 		emit('booked')
 	} catch (e) {
-		error.value = Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || e.message
+		error.value = Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || errorText(e)
 	} finally {
 		busy.value = false
 	}

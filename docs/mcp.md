@@ -2,6 +2,8 @@
 
 Faktura contains a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server. MCP is an open protocol with which AI assistants (Claude, ChatGPT, IDE agents, …) call "tools" of an application: list the open invoices, prepare a quote, and so on. The server is part of the Nextcloud app; no extra service has to run.
 
+**The server is off by default.** An admin enables it under **Administration settings → Faktura** ("Enable MCP server"). While it is off, every request to the endpoint is answered with HTTP 403 and the JSON-RPC error "The Faktura MCP server is disabled. An administrator can enable it under Administration settings → Faktura." Installations that had the server on before this change have it switched off by the update as well; the tool group selection is kept.
+
 - Endpoint: `https://<nextcloud>/index.php/apps/faktura/mcp` (without `index.php` when pretty URLs are on). The exact address is shown under **Administration settings → Faktura**.
 - Transport: Streamable HTTP, JSON responses only, stateless (no MCP session, no server-sent events). `GET` and `DELETE` answer 405.
 - Protocol versions: `2024-11-05` to `2025-11-25` (with `initialize` handshake) and `2026-07-28` (version per request in `_meta`, `server/discover`).
@@ -22,7 +24,7 @@ OAuth is not offered yet: Nextcloud's OAuth 2.0 server has neither dynamic clien
 
 ## Tool groups
 
-Admins choose under **Administration settings → Faktura** which groups are offered. Only reading and creating drafts is on by default. The other groups change data, issue documents or send e-mail on behalf of the user; switching one on applies to all users.
+Admins choose under **Administration settings → Faktura** which groups are offered (the groups are greyed out while the server is off). Once the server is on, only reading and creating drafts is allowed by default. The other groups change data, issue documents or send e-mail on behalf of the user; switching one on applies to all users.
 
 | Group | Default | Tools |
 |---|---|---|
@@ -38,6 +40,7 @@ Admins choose under **Administration settings → Faktura** which groups are off
 | Bank | off | bank accounts, statement import (CSV, CAMT.053, MT940), booking and ignoring transactions |
 | SEPA direct debit | off | mandates, direct debit runs and pain.008 files |
 | Exports | off | e-invoice XML (CII, ebInterface, UBL), DATEV/RZL export, cash-basis CSV |
+| Backup | off | backup settings, back up now, list and check stored backups (docs/backup.md) |
 | Company settings | off | company data, design, dunning and accounting settings, members |
 
 The admin page lists the tool names of every group. A disabled tool is not listed and a call returns an error.

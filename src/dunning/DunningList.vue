@@ -105,7 +105,7 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import SendMailDialog from '../documents/SendMailDialog.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { isViewer } from '../store.js'
@@ -125,7 +125,7 @@ async function load() {
 	try {
 		rows.value = await api.dunning.overdue(props.companyId)
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}
@@ -145,7 +145,7 @@ async function remind(row) {
 			mailing.value = created.id
 		}
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = null
 	}

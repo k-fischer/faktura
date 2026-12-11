@@ -132,7 +132,7 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import InboxSourceDialog from './InboxSourceDialog.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { errorHint, itemStatus, resultSummary } from './inbox.js'
 
 const props = defineProps({
@@ -153,7 +153,7 @@ async function load() {
 	try {
 		sources.value = await api.inbox.list(props.companyId)
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 		sources.value = []
 	}
 }
@@ -211,7 +211,7 @@ async function run(s, rescan = false) {
 			history.value[s.id] = await api.inbox.items(props.companyId, s.id)
 		}
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = { ...busy.value, [s.id]: false }
 	}
@@ -222,7 +222,7 @@ async function toggle(s) {
 	try {
 		saved(await api.inbox.update(props.companyId, s.id, { enabled: !s.enabled }))
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -237,7 +237,7 @@ async function showHistory(s) {
 	try {
 		history.value = { ...history.value, [s.id]: await api.inbox.items(props.companyId, s.id) }
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -250,7 +250,7 @@ async function remove(s) {
 		await api.inbox.remove(props.companyId, s.id)
 		sources.value = sources.value.filter((x) => x.id !== s.id)
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 </script>

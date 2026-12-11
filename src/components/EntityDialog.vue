@@ -12,7 +12,7 @@
 	<NcDialog
 		:name="name"
 		size="large"
-		:dialogClasses="['entity-dialog', { 'entity-dialog--compact': compact }]"
+		:dialogClasses="['entity-dialog', 'fk-dialog', { 'entity-dialog--compact': compact }]"
 		contentClasses="entity-dialog__content">
 		<header class="entity-dialog__hero">
 			<span class="entity-dialog__avatar" :class="{ 'entity-dialog__avatar--empty': !preview.title }" aria-hidden="true">
