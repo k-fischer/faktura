@@ -125,7 +125,8 @@ const saving = ref(false)
 
 const dialogButtons = computed(() => [
 	{ label: t('faktura', 'Cancel'), callback: () => { editing.value = null } },
-	{ label: t('faktura', 'Save'), type: 'submit', variant: 'primary', disabled: saving.value },
+	// The submit event saves; save() closes the dialog itself, so it stays open with the server's errors
+	{ label: t('faktura', 'Save'), type: 'submit', variant: 'primary', disabled: saving.value, callback: () => false },
 ])
 
 /**

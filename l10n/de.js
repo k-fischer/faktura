@@ -977,6 +977,14 @@ OC.L10N.register(
  "Price and tax": "Preis & Steuer",
  "Printed below the name on the invoice line": "Steht auf der Rechnung unter dem Artikelnamen",
  "{price} net per {unit}": "{price} netto je {unit}",
- "{price} gross": "{price} brutto"
+ "{price} gross": "{price} brutto",
+ "Recurring mandate": "Wiederkehrend",
+ "Remove account": "Konto entfernen",
+ "Add account": "Konto hinzufügen",
+ "Other account": "Anderes Konto",
+ "Account of the customer": "Konto des Kunden",
+ "Save this account at the customer": "Dieses Konto beim Kunden speichern",
+ "No account yet. Accounts saved here can be picked when you record a SEPA mandate.": "Noch kein Konto. Hier gespeicherte Konten kannst du beim Anlegen eines SEPA-Mandats auswählen.",
+ "At most 10 accounts": "Höchstens 10 Konten"
 },
 "nplurals=2; plural=(n != 1);");

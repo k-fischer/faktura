@@ -190,6 +190,69 @@ class CustomerService {
 		$c->setPaymentTermsDays($v->int('paymentTermsDays', 0, 365));
 		$c->setNotes($v->string('notes', false, 10000));
 		$c->setArchived($v->bool('archived'));
+		if ($v->has('bankAccounts')) {
+			$c->setBankAccountList(self::bankAccounts($input['bankAccounts'], $v));
+		}
 		$v->throwIfInvalid();
+	}
+
+	public const MAX_BANK_ACCOUNTS = 10;
+
+	/**
+	 * Validates the account list of a customer form; errors are reported as
+	 * "bankAccounts.<index>.<field>". Empty rows are dropped, an IBAN only once.
+	 *
+	 * @return list<array{holder: ?string, iban: string, bic: ?string}>
+	 */
+	public static function bankAccounts(mixed $rows, Validator $v): array {
+		if ($rows === null || $rows === '') {
+			return [];
+		}
+		if (!is_array($rows) || !array_is_list($rows)) {
+			$v->addError('bankAccounts', 'Invalid value');
+			return [];
+		}
+		$result = [];
+		foreach ($rows as $i => $row) {
+			if (!is_array($row)) {
+				$v->addError("bankAccounts.$i.iban", 'Invalid value');
+				continue;
+			}
+			$rv = new Validator($row);
+			$holder = $rv->string('holder', false, 140);
+			$iban = $rv->iban('iban');
+			$bic = $rv->bic('bic');
+			if ($iban === null && $holder === null && $bic === null && $rv->errors() === []) {
+				continue;
+			}
+			if ($iban === null && !isset($rv->errors()['iban'])) {
+				$rv->addError('iban', 'Required');
+			}
+			foreach ($rv->errors() as $field => $message) {
+				$v->addError("bankAccounts.$i.$field", $message);
+			}
+			if ($iban === null || in_array($iban, array_column($result, 'iban'), true)) {
+				continue;
+			}
+			$result[] = ['holder' => $holder, 'iban' => $iban, 'bic' => $bic];
+		}
+		if (count($result) > self::MAX_BANK_ACCOUNTS) {
+			$v->addError('bankAccounts', 'At most 10 accounts');
+		}
+		return $result;
+	}
+
+	/**
+	 * Adds an account to the customer's list unless its IBAN is already there
+	 * (used when a mandate is recorded for a new account).
+	 */
+	public static function rememberBankAccount(Customer $c, string $iban, ?string $holder, ?string $bic): bool {
+		$list = $c->getBankAccountList();
+		if (in_array($iban, array_column($list, 'iban'), true) || count($list) >= self::MAX_BANK_ACCOUNTS) {
+			return false;
+		}
+		$list[] = ['holder' => $holder, 'iban' => $iban, 'bic' => $bic];
+		$c->setBankAccountList($list);
+		return true;
 	}
 }
