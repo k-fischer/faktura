@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Releases are signed and published in the Nextcloud App Store automatically
   (code signature in `appinfo/signature.json`).
 
+## [0.4.4] - 2026-12-11
+
+### Fixed
+- After updating from an earlier 0.4 release, lists of invoices, quotes and other pages could fail with "Request failed with status code 500" ("bankAccounts is not a valid attribute") until the web server was restarted. All release archives gave their files the same date, so PHP kept running the previous version's code. Files in the archive now carry the release's date
+
+### Changed
+- The main buttons of the document and expense editors read "Finalize", "Book" and "Reverse" without trailing dots
+
 ## [0.4.3] - 2026-12-11
 
 ### Added
