@@ -4,7 +4,7 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="t('faktura', 'Send by e-mail')"
 		size="normal"
 		:buttons="buttons"
@@ -58,18 +58,18 @@
 				{{ t('faktura', 'Your company has no e-mail address, so replies go to the address of this Nextcloud.') }}
 			</p>
 		</form>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AppDialog from '../components/AppDialog.vue'
 import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { mailBlocked } from '../mail.js'
@@ -89,7 +89,7 @@ const errorCode = ref('')
 const fieldErrors = ref({})
 
 const buttons = computed(() => [
-	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{
 		label: busy.value ? t('faktura', 'Sending …') : t('faktura', 'Send'),
 		variant: 'primary',

@@ -4,13 +4,13 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="profile ? t('faktura', 'Edit schedule') : t('faktura', 'Set up recurring invoice')"
 		size="normal"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<form class="recurring-dialog" @submit.prevent="save">
-			<p v-if="!profile" class="recurring-dialog__hint">
+			<p v-if="!profile" class="fk-dialog__intro">
 				{{ t('faktura', 'The items and texts of this document are copied into a template. You can change the template at any time; invoices already created stay as they are.') }}
 			</p>
 			<NcNoteCard v-if="error" type="error" :text="error" />
@@ -51,17 +51,17 @@
 				{{ t('faktura', 'Placeholders in title, texts and items: {month}, {quarter}, {year} and {period} are replaced with the service period of each invoice.', {}, undefined, { escape: false }) }}
 			</p>
 		</form>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AppDialog from '../components/AppDialog.vue'
 import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText } from '../api.js'
 import { frequencyOptions, modeOptions } from '../recurring.js'
@@ -106,7 +106,7 @@ onMounted(async () => {
 })
 
 const buttons = computed(() => [
-	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{
 		label: t('faktura', 'Save'),
 		variant: 'primary',

@@ -4,7 +4,7 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="t('faktura', 'Check import')"
 		size="large"
 		:buttons="buttons"
@@ -67,14 +67,14 @@
 				</table>
 			</div>
 		</div>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
 import { n, t } from '@nextcloud/l10n'
 import { computed, ref } from 'vue'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import AppDialog from '../components/AppDialog.vue'
 import { previewCounts, skippedIndexes } from '../bank.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
@@ -109,7 +109,7 @@ function statusLabel(row) {
 const toImport = computed(() => props.rows.length - skippedIndexes(props.rows, included.value).length - counts.value.duplicates)
 
 const buttons = computed(() => [
-	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{
 		label: n('faktura', 'Import %n transaction', 'Import %n transactions', toImport.value),
 		variant: 'primary',

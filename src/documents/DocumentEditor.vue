@@ -404,7 +404,7 @@
 				{ label: t('faktura', 'Finalize and send by e-mail'), variant: 'primary', callback: () => finalize(true) },
 			]"
 			@update:open="(open) => { if (!open) confirmFinalize = false }">
-			<ul class="confirm-dialog__facts">
+			<ul class="fk-dialog__facts">
 				<li>{{ t('faktura', 'The document gets the next number.') }}</li>
 				<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
 				<li>{{ t('faktura', 'PDF and e-invoice are stored in your files.') }}</li>
@@ -444,7 +444,7 @@
 			:error="customerEditError"
 			:preview="customerPreview(customerEdit)"
 			:buttons="[
-				{ label: t('faktura', 'Cancel'), callback: () => { customerEdit = null } },
+				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { customerEdit = null } },
 				{ label: t('faktura', 'Save'), variant: 'primary', callback: saveCustomer },
 			]"
 			@update:open="(open) => { if (!open) customerEdit = null }" />
