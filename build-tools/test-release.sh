@@ -91,7 +91,20 @@ wait_for_app
 [ "$CODE" = 200 ] || { echo "App page failed: HTTP $CODE" >&2; docker exec "$P" tail -20 /var/www/html/data/nextcloud.log; exit 1; }
 JS="$(docker exec "$P" curl -s -o /dev/null -w "%{http_code}" http://localhost/custom_apps/faktura/js/faktura-main.mjs)"
 [ "$JS" = 200 ] || { echo "Frontend bundle not served: HTTP $JS" >&2; exit 1; }
-COMPANIES="$(docker exec "$P" curl -sf -u admin:admin -H 'OCS-APIRequest: true' http://localhost/apps/faktura/api/companies)"
+# After an update Apache may still run the previous release's PHP code for up
+# to opcache.revalidate_freq (60 s in the Nextcloud image), e.g. an entity class
+# that does not know a new column yet. `occ upgrade` cannot reset Apache's
+# opcache, so wait for the new code instead of failing on the first request.
+i=0
+until COMPANIES="$(docker exec "$P" curl -sf -u admin:admin -H 'OCS-APIRequest: true' http://localhost/apps/faktura/api/companies)"; do
+	i=$((i + 1))
+	if [ "$i" -gt 45 ]; then
+		echo "Companies API failed" >&2
+		docker exec "$P" tail -5 /var/www/html/data/nextcloud.log >&2
+		exit 1
+	fi
+	sleep 2
+done
 if [ -n "$OLD" ] && ! printf '%s' "$COMPANIES" | grep -q 'Update-Test GmbH'; then
 	echo "Data lost in the update: $COMPANIES" >&2
 	exit 1
