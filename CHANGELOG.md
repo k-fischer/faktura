@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - "Show advance VAT return for small businesses" in the company settings (Tax): small businesses no longer see the advance VAT return (UVA / UStVA) in the navigation unless this is turned on, e.g. because they owe VAT for services from other EU countries (reverse charge). The report explains when a small business still has to file.
 
 ### Fixed
+- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - Sending by e-mail failed without any message when Nextcloud has no mail server (the dialog swallowed every error that was not about a single field). The send dialogs now warn as soon as they open when no mail server is set up, disable "Send" in that case and link admins to the mail server settings; the same silent error is fixed when booking payments, saving bank accounts and dunning settings, and in the design preview.
 - Error messages from the server are shown translated everywhere; requests that fail without a message (network, proxy, PHP error page) show a readable text instead of "Request failed with status code …", and a failed request nobody handles still shows a notification.
 - Dialog buttons no longer get cut off with "…" (e.g. "Finalize document?" showed "Abbre…", "Nur festsc…"). Buttons keep their full label and wrap to a new row when space runs out; the finalize dialog is wider.
@@ -32,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.4.4] - 2026-12-11
 
 ### Fixed
+- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - After updating from an earlier 0.4 release, lists of invoices, quotes and other pages could fail with "Request failed with status code 500" ("bankAccounts is not a valid attribute") until the web server was restarted. All release archives gave their files the same date, so PHP kept running the previous version's code. Files in the archive now carry the release's date
 
 ### Changed
@@ -54,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Customer and article dialogs are larger and laid out like the new editors: a header that previews the entry while it is typed (name, customer number and place, or net and gross price per unit), every section as a card with a section list on the side that shows filled fields and errors, and fields sized to their content (postal code narrow, street wide). The archive switch moved into the header. Replaces the tabs of 0.4.1
 
 ### Fixed
+- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - The customer and article dialogs closed after a save the server rejected, so its error messages were never shown
 - The mandate type "Recurring" was shown as "Abo-Rechnungen" in German
 
@@ -70,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Templates of recurring invoices show their schedule (frequency, next invoice, status) beside the template, with "Edit schedule" and "Pause"/"Resume"
 
 ### Fixed
+- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - An empty scrollbar appeared next to the "New invoice" button in the navigation on systems with always visible scrollbars (Windows)
 
 ## [0.4.0] - 2026-12-10
@@ -99,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Companies without a saved design get the "Klar" layout; saved designs keep their layout
 
 ### Fixed
+- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - Unsaved changes in a draft were lost when leaving it with "Back" or the navigation; they are now saved, and a failed save keeps the editor open
 - "New invoice" followed by "Back" left an empty draft in the list
 - After creating the own company, the app now opens the customer list as intended
