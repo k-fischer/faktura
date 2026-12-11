@@ -9,6 +9,7 @@ namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\Customer;
+use OCA\Faktura\EInvoice\InvoiceDataFactory;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\CompanyService;
@@ -220,6 +221,16 @@ final class DocumentServiceTest extends TestCase {
 		$preview = Server::get(DocumentPreviewService::class)->pdf('alice', $company->getId(), $doc->getId());
 		self::assertStringStartsWith('%PDF-', $preview['pdf']);
 		self::assertSame('ENTWURF.pdf', $preview['filename']);
+	}
+
+	public function testDraftPreviewShowsTheDueDateItWouldGet(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$doc = $this->documents->create('alice', $company->getId(), [
+			'type' => 'invoice', 'customerId' => $customer->getId(), 'lines' => $this->lines(), 'issueDate' => '2026-12-01',
+		]);
+		self::assertNull($doc->getDueDate());
+		$data = Server::get(InvoiceDataFactory::class)->fromDraft($doc, $company, $customer, 'ENTWURF');
+		self::assertSame('2026-12-31', $data->dueDate?->format('Y-m-d'));
 	}
 
 	public function testFinalizeIsRefusedWhenMandatoryDataIsMissing(): void {
