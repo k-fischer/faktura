@@ -256,7 +256,17 @@ class DocumentController extends Controller {
 
 	/** @return array<string, mixed> */
 	private function full(int $companyId, int $id): array {
-		$data = $this->documents->get($this->userId(), $companyId, $id);
+		return self::presentFull($this->documents->get($this->userId(), $companyId, $id));
+	}
+
+	/**
+	 * Document with lines and VAT breakdown, as the API returns it (also
+	 * used by the MCP server).
+	 *
+	 * @param array{document: Document, lines: list<DocumentLine>, taxes: list<DocumentTax>} $data
+	 * @return array<string, mixed>
+	 */
+	public static function presentFull(array $data): array {
 		return self::presentDocument($data['document']) + [
 			'lines' => array_map(self::presentLine(...), $data['lines']),
 			'taxes' => array_map(static fn (DocumentTax $t): array => [
@@ -270,7 +280,7 @@ class DocumentController extends Controller {
 	}
 
 	/** Totals stay integer cents; snapshots are decoded for the client. */
-	private static function presentDocument(Document $d): array {
+	public static function presentDocument(Document $d): array {
 		$data = $d->jsonSerialize();
 		unset($data['companySnapshot'], $data['customerSnapshot']);
 		return $data;

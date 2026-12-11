@@ -1,0 +1,87 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Mcp\Tools;
+
+use OCA\Faktura\Db\Payment;
+use OCA\Faktura\Mcp\Args;
+use OCA\Faktura\Mcp\Schema;
+use OCA\Faktura\Mcp\Tool;
+use OCA\Faktura\Mcp\ToolProvider;
+use OCA\Faktura\Mcp\ToolResult;
+use OCA\Faktura\Service\DunningService;
+use OCA\Faktura\Service\PaymentService;
+
+/** Payments and reminders (dunning). */
+class PaymentTools implements ToolProvider {
+	public function __construct(
+		private PaymentService $payments,
+		private DunningService $dunning,
+		private DocumentTools $documents,
+	) {
+	}
+
+	public function tools(): array {
+		$document = ['id' => Schema::int('ID of the invoice or credit note')];
+		$reminder = ['dunningId' => Schema::int('ID of the reminder (see list_reminders)')];
+		return [
+			new Tool('record_payment', 'payments', 'Record payment',
+				'Records a payment received for an invoice (or paid out for a credit note). Returns the payment state.',
+				Schema::company($document + [
+					'amount' => Schema::decimal('Amount in the document currency.'),
+					'paidOn' => Schema::date('Payment date'),
+					'method' => Schema::string('Payment method, default transfer', Payment::METHODS),
+					'reference' => Schema::string('Reference, e.g. bank transaction text'),
+					'bankAccountId' => Schema::int('Bank account the money went to (see list_bank_accounts)'),
+				], ['id', 'amount', 'paidOn']),
+				function (Args $a, string $u): array {
+					$companyId = $a->companyId();
+					$this->payments->add($u, $companyId, $a->int('id'), $a->input());
+					return $this->documents->paymentState($u, $companyId, $a->int('id'));
+				}),
+			new Tool('delete_payment', 'payments', 'Delete payment',
+				'Deletes a recorded payment.',
+				Schema::company($document + ['paymentId' => Schema::int('ID of the payment (see list_payments)')], ['id', 'paymentId']),
+				function (Args $a, string $u): array {
+					$companyId = $a->companyId();
+					$this->payments->delete($u, $companyId, $a->int('paymentId'));
+					return $this->documents->paymentState($u, $companyId, $a->int('id'));
+				}, destructive: true, idempotent: true),
+			new Tool('create_reminder', 'payments', 'Issue reminder',
+				'Issues the next reminder level (payment reminder, then dunning letters with fees/interest as configured) for an overdue invoice. It is not sent; use send_reminder.',
+				Schema::company($document, ['id']),
+				fn (Args $a, string $u) => $this->dunning->create($u, $a->companyId(), $a->int('id'))),
+			new Tool('get_reminder_pdf', 'payments', 'Get reminder PDF', 'PDF of a reminder letter.',
+				Schema::company($reminder, ['dunningId']),
+				function (Args $a, string $u): ToolResult {
+					$companyId = $a->companyId();
+					$pdf = $this->dunning->pdf($u, $companyId, $a->int('dunningId'));
+					return ToolResult::file('faktura://companies/' . $companyId . '/dunnings/' . $a->int('dunningId') . '/' . rawurlencode($pdf['filename']),
+						'application/pdf', $pdf['pdf'], ['filename' => $pdf['filename']]);
+				}, readOnly: true, idempotent: true),
+			new Tool('get_dunning_settings', 'payments', 'Get dunning settings', 'Reminder levels, days, fees and interest settings.',
+				Schema::company(),
+				fn (Args $a, string $u) => $this->dunning->settings($u, $a->companyId()),
+				readOnly: true, idempotent: true),
+			new Tool('send_reminder', 'mail', 'Send reminder by e-mail',
+				'Sends a reminder letter with the invoice to the customer. Missing fields are taken from the suggestion. This sends real e-mail: confirm with the user first.',
+				Schema::company($reminder + [
+					'to' => Schema::string('Recipients, comma separated'),
+					'cc' => Schema::string('CC recipients, comma separated'),
+					'subject' => Schema::string('Subject'),
+					'body' => Schema::string('Text'),
+					'copyToCompany' => Schema::bool('Send a copy to the company e-mail address'),
+				], ['dunningId']),
+				function (Args $a, string $u) {
+					$companyId = $a->companyId();
+					$suggestion = $this->dunning->mailSuggestion($u, $companyId, $a->int('dunningId'));
+					$input = $a->input(['companyId', 'dunningId']) + ['to' => $suggestion['to'], 'cc' => $suggestion['cc'], 'subject' => $suggestion['subject'], 'body' => $suggestion['body']];
+					return $this->dunning->send($u, $companyId, $a->int('dunningId'), $input);
+				}),
+		];
+	}
+}
