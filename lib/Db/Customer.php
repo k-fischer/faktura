@@ -48,6 +48,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setDebtorAccount(?string $debtorAccount)
  * @method ?int getPaymentTermsDays()
  * @method void setPaymentTermsDays(?int $paymentTermsDays)
+ * @method ?string getBankAccounts() JSON, see getBankAccountList()
+ * @method void setBankAccounts(?string $bankAccounts)
  * @method ?string getNotes()
  * @method void setNotes(?string $notes)
  * @method ?bool getArchived()
@@ -75,6 +77,7 @@ class Customer extends Entity implements \JsonSerializable {
 	protected ?string $supplierNumber = null;
 	protected ?string $debtorAccount = null;
 	protected ?int $paymentTermsDays = null;
+	protected ?string $bankAccounts = null;
 	protected ?string $notes = null;
 	protected ?bool $archived = false;
 	protected ?string $viesResult = null;
@@ -99,6 +102,7 @@ class Customer extends Entity implements \JsonSerializable {
 		$this->addType('supplierNumber', 'string');
 		$this->addType('debtorAccount', 'string');
 		$this->addType('paymentTermsDays', 'integer');
+		$this->addType('bankAccounts', 'string');
 		$this->addType('notes', 'string');
 		$this->addType('archived', 'boolean');
 		$this->addType('viesResult', 'string');
@@ -113,6 +117,21 @@ class Customer extends Entity implements \JsonSerializable {
 				$data[$field] = $this->$field;
 			}
 		}
+		$data['bankAccounts'] = $this->getBankAccountList();
 		return $data;
+	}
+
+	/** @return list<array{holder: ?string, iban: string, bic: ?string}> */
+	public function getBankAccountList(): array {
+		if ($this->bankAccounts === null || $this->bankAccounts === '') {
+			return [];
+		}
+		$list = json_decode($this->bankAccounts, true);
+		return is_array($list) ? array_values($list) : [];
+	}
+
+	/** @param list<array{holder: ?string, iban: string, bic: ?string}> $accounts */
+	public function setBankAccountList(array $accounts): void {
+		$this->setBankAccounts($accounts === [] ? null : json_encode(array_values($accounts), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
 	}
 }

@@ -101,6 +101,8 @@ export function customerFields() {
 		{ key: 'section-payment', type: 'section', label: t('faktura', 'Payment') },
 		{ key: 'paymentTermsDays', label: t('faktura', 'Payment terms (days)'), type: 'number', helper: t('faktura', 'Empty: 14 days') },
 		{ key: 'debtorAccount', label: t('faktura', 'Debtor account'), helper: t('faktura', 'Only for personal debtor accounts in the accounting export; empty: assigned on the next export') },
+		{ key: 'section-bank', type: 'section', label: t('faktura', 'Bank accounts') },
+		{ key: 'bankAccounts', label: t('faktura', 'Bank accounts'), type: 'bankAccounts' },
 	]
 }
 

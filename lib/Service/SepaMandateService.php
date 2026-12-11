@@ -78,6 +78,7 @@ class SepaMandateService {
 			$this->audit->record($companyId, $userId, 'sepa_mandate', $m->getId(), 'create', [
 				'reference' => $m->getMandateReference(), 'customer_id' => $m->getCustomerId(),
 			]);
+			$this->rememberAccount($userId, $m, $input);
 			return $m;
 		}, $this->db);
 	}
@@ -96,6 +97,7 @@ class SepaMandateService {
 			$m->setUpdatedAt($this->time->getTime());
 			$m = $this->mandates->update($m);
 			$this->audit->record($companyId, $userId, 'sepa_mandate', $id, 'update', AuditDiff::changes($before, $m->jsonSerialize()));
+			$this->rememberAccount($userId, $m, $input);
 			return $m;
 		}, $this->db);
 	}
@@ -292,6 +294,28 @@ class SepaMandateService {
 			}
 		}
 		$v->throwIfInvalid();
+	}
+
+	/**
+	 * With "saveAccount", the mandate's account is added to the customer's
+	 * bank accounts, so the next mandate can pick it.
+	 *
+	 * @param array<string, mixed> $input
+	 */
+	private function rememberAccount(string $userId, SepaMandate $m, array $input): void {
+		if (($input['saveAccount'] ?? false) !== true || $m->getDebtorIban() === '') {
+			return;
+		}
+		/** @var Customer $customer */
+		$customer = $this->customers->findInCompany($m->getCompanyId(), $m->getCustomerId());
+		$before = $customer->jsonSerialize();
+		if (CustomerService::rememberBankAccount($customer, $m->getDebtorIban(), $m->getDebtorName(), $m->getDebtorBic())) {
+			$customer->setUpdatedAt($this->time->getTime());
+			$this->customers->update($customer);
+			$this->audit->record($m->getCompanyId(), $userId, 'customer', $customer->getId(), 'update', [
+				'changes' => AuditDiff::changes($before, $customer->jsonSerialize()),
+			]);
+		}
 	}
 
 	/** "<customer number>-<n>", e.g. "K-1007-1". */

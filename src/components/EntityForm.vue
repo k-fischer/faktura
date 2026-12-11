@@ -6,7 +6,7 @@
 <!--
   Renders a form from a field list, so the master data forms share layout,
   error display and input handling.
-  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'section', options, required, wide, span (1-6 in steps of 0.5, sectioned layout), helper }
+  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'bankAccounts'|'section', options, required, wide, span (1-6 in steps of 0.5, sectioned layout), helper }
 -->
 <template>
 	<div class="entity-form" :class="{ 'entity-form--sectioned': sectioned }">
@@ -68,6 +68,13 @@
 							@update:modelValue="set(field.key, $event)">
 							{{ field.label }}
 						</NcCheckboxRadioSwitch>
+						<BankAccountsField
+							v-else-if="field.type === 'bankAccounts'"
+							class="entity-form__field entity-form__field--wide"
+							:modelValue="modelValue[field.key] ?? []"
+							:errors="errors"
+							:holder="modelValue.name ?? ''"
+							@update:modelValue="set(field.key, $event)" />
 						<NcTextArea
 							v-else-if="field.type === 'textarea'"
 							class="entity-form__field entity-form__field--wide"
@@ -104,6 +111,7 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import BankAccountsField from './BankAccountsField.vue'
 
 const props = defineProps({
 	fields: { type: Array, required: true },
@@ -141,7 +149,7 @@ const renderGroups = computed(() => (props.sectioned ? groups.value : [{ key: 'a
 
 /** @param {{fields: object[]}} group section */
 function groupHasError(group) {
-	return group.fields.some((f) => props.errors[f.key])
+	return group.fields.some((f) => props.errors[f.key] || Object.keys(props.errors).some((k) => k.startsWith(f.key + '.')))
 }
 
 /**
@@ -150,7 +158,13 @@ function groupHasError(group) {
  * @param {{fields: object[]}} group section
  */
 function groupFilled(group) {
-	return group.fields.filter((f) => f.type !== 'switch' && props.modelValue[f.key] !== undefined && props.modelValue[f.key] !== null && String(props.modelValue[f.key]).trim() !== '').length
+	return group.fields.reduce((sum, f) => {
+		const value = props.modelValue[f.key]
+		if (Array.isArray(value)) {
+			return sum + value.length
+		}
+		return sum + (f.type !== 'switch' && value !== undefined && value !== null && String(value).trim() !== '' ? 1 : 0)
+	}, 0)
 }
 
 /**

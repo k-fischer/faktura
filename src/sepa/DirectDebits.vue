@@ -212,7 +212,7 @@
 							<td>
 								{{ m.mandateReference }}
 								<div class="sepa__muted">
-									{{ m.mandateType === 'one_off' ? t('faktura', 'One-off') : t('faktura', 'Recurring') }} · {{ m.scheme }}
+									{{ m.mandateType === 'one_off' ? t('faktura', 'One-off') : t('faktura', 'Recurring mandate') }} · {{ m.scheme }}
 								</div>
 							</td>
 							<td>

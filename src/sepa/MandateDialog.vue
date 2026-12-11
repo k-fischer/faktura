@@ -36,6 +36,13 @@
 			<p v-if="fields.customerId" class="mandate__error">
 				{{ t('faktura', fields.customerId) }}
 			</p>
+			<NcSelect
+				v-if="customerAccounts.length"
+				v-model="selectedAccount"
+				:inputLabel="t('faktura', 'Account of the customer')"
+				:options="accountOptions"
+				:clearable="false"
+				label="label" />
 			<NcTextField
 				v-model="form.debtorName"
 				:label="t('faktura', 'Account holder')"
@@ -51,6 +58,9 @@
 				:label="t('faktura', 'BIC (optional)')"
 				:error="!!fields.debtorBic"
 				:helperText="fields.debtorBic ? t('faktura', fields.debtorBic) : t('faktura', 'Only needed for accounts outside the EEA')" />
+			<NcCheckboxRadioSwitch v-if="customer && newAccount" v-model="saveAccount">
+				{{ t('faktura', 'Save this account at the customer') }}
+			</NcCheckboxRadioSwitch>
 			<NcTextField
 				v-model="form.mandateReference"
 				:label="t('faktura', 'Mandate reference')"
@@ -87,6 +97,7 @@
 <script setup>
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, reactive, ref } from 'vue'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
@@ -102,7 +113,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved'])
 
 const typeOptions = [
-	{ value: 'recurring', label: t('faktura', 'Recurring') },
+	{ value: 'recurring', label: t('faktura', 'Recurring mandate') },
 	{ value: 'one_off', label: t('faktura', 'One-off') },
 ]
 const schemeOptions = [
@@ -141,14 +152,47 @@ async function search(query) {
 onMounted(async () => {
 	if (props.mandate) {
 		customer.value = { id: props.mandate.customerId, name: props.mandate.customerName ?? '' }
+		// the full customer, for its saved accounts
+		try {
+			const all = await api.customers.list(props.companyId, undefined, true)
+			customer.value = all.find((c) => c.id === props.mandate.customerId) ?? customer.value
+		} catch {
+			// accounts are only a shortcut
+		}
 	} else {
 		await search('')
 	}
 })
 
+/** Accounts saved at the customer */
+const customerAccounts = computed(() => customer.value?.bankAccounts ?? [])
+const normalizedIban = computed(() => form.debtorIban.replace(/\s+/g, '').toUpperCase())
+const OTHER = { value: '', label: t('faktura', 'Other account') }
+const accountOptions = computed(() => [
+	...customerAccounts.value.map((a) => ({ value: a.iban, label: [formatIban(a.iban), a.holder].filter(Boolean).join(' · '), account: a })),
+	OTHER,
+])
+const selectedAccount = computed({
+	get: () => accountOptions.value.find((o) => o.value && o.value === normalizedIban.value) ?? OTHER,
+	set: (option) => useAccount(option?.account ?? null),
+})
+/** The IBAN typed is not one of the customer's accounts yet */
+const newAccount = computed(() => normalizedIban.value.length >= 15 && !customerAccounts.value.some((a) => a.iban === normalizedIban.value))
+const saveAccount = ref(true)
+
+/** @param {object|null} account saved account, null for another one */
+function useAccount(account) {
+	form.debtorName = account?.holder || customer.value?.name || form.debtorName
+	form.debtorIban = account ? formatIban(account.iban) : ''
+	form.debtorBic = account?.bic ?? ''
+}
+
 function onCustomer(c) {
 	if (c && !form.debtorName) {
 		form.debtorName = c.name
+	}
+	if (c?.bankAccounts?.length && !form.debtorIban) {
+		useAccount(c.bankAccounts[0])
 	}
 	if (c?.kind === 'consumer') {
 		form.scheme = 'CORE'
@@ -172,7 +216,7 @@ async function save() {
 	busy.value = true
 	error.value = ''
 	fields.value = {}
-	const data = { ...form, customerId: customer.value?.id }
+	const data = { ...form, customerId: customer.value?.id, saveAccount: newAccount.value && saveAccount.value }
 	try {
 		const saved = props.mandate
 			? await api.sepa.updateMandate(props.companyId, props.mandate.id, data)

@@ -145,6 +145,26 @@ final class DirectDebitServiceTest extends TestCase {
 		self::assertSame('Beispiel GmbH', $listed[0]['customerName']);
 	}
 
+	public function testMandateCanRememberTheAccountAtTheCustomer(): void {
+		$customers = Server::get(CustomerService::class);
+		$this->mandate(['saveAccount' => true, 'debtorName' => 'Beispiel GmbH', 'debtorBic' => 'SPLNAT21']);
+		$this->mandate(['saveAccount' => true, 'mandateReference' => 'M-2']);
+		$this->mandate(['debtorIban' => 'DE89 3704 0044 0532 0130 00', 'mandateReference' => 'M-3']);
+		self::assertSame(
+			[['holder' => 'Beispiel GmbH', 'iban' => 'AT022050302101023600', 'bic' => 'SPLNAT21']],
+			$customers->get(self::USER, $this->companyId, $this->customerId)->jsonSerialize()['bankAccounts'],
+		);
+
+		// the customer form edits the list; a form without the key keeps it
+		$customer = $customers->update(self::USER, $this->companyId, $this->customerId, [
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT',
+			'bankAccounts' => [['holder' => 'Beispiel GmbH', 'iban' => 'AT022050302101023600'], ['iban' => 'de89370400440532013000']],
+		]);
+		self::assertSame(['AT022050302101023600', 'DE89370400440532013000'], array_column($customer->getBankAccountList(), 'iban'));
+		$customer = $customers->update(self::USER, $this->companyId, $this->customerId, ['name' => 'Beispiel GmbH', 'countryCode' => 'AT']);
+		self::assertCount(2, $customer->getBankAccountList());
+	}
+
 	public function testRunLifecycle(): void {
 		$mandate = $this->mandate();
 		$a = $this->invoice('100'); // 120.00

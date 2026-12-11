@@ -6,8 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Customers can have several bank accounts (holder, IBAN, BIC), edited in the new "Bank accounts" section of the customer dialog. A new SEPA mandate offers the customer's accounts and fills holder, IBAN and BIC; an account typed in the mandate dialog can be saved at the customer. The mandate keeps its own copy of the account
+
 ### Changed
 - Customer and article dialogs are larger and laid out like the new editors: a header that previews the entry while it is typed (name, customer number and place, or net and gross price per unit), every section as a card with a section list on the side that shows filled fields and errors, and fields sized to their content (postal code narrow, street wide). The archive switch moved into the header. Replaces the tabs of 0.4.1
+
+### Fixed
+- The customer and article dialogs closed after a save the server rejected, so its error messages were never shown
+- The mandate type "Recurring" was shown as "Abo-Rechnungen" in German
 
 ## [0.4.1] - 2026-12-11
 
