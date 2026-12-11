@@ -162,7 +162,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
@@ -279,7 +279,7 @@ async function load() {
 		const types = props.kind === 'quotes' ? 'quote' : 'invoice,credit_note'
 		rows.value = await api.documents.list(props.companyId, types)
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}
@@ -293,7 +293,7 @@ async function create() {
 		const doc = await api.documents.create(props.companyId, { type: props.kind === 'quotes' ? 'quote' : 'invoice', lines: [] })
 		emit('open', doc.id)
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	}
 }
 
@@ -315,7 +315,7 @@ async function markPaid(row) {
 		showSuccess(t('faktura', '{number} is marked as paid.', { number: row.number }))
 		await load()
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}
@@ -328,7 +328,7 @@ async function removeDraft(row) {
 		await api.documents.remove(props.companyId, row.id)
 		await load()
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}

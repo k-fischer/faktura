@@ -84,7 +84,7 @@ import { onMounted, ref } from 'vue'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 
@@ -118,7 +118,7 @@ async function load() {
 	try {
 		report.value = await api.vatReturn(props.companyId, year.value, period.value)
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}

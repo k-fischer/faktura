@@ -46,6 +46,7 @@
 					{{ mode.label }}
 				</NcCheckboxRadioSwitch>
 			</div>
+			<MailServerNote v-if="form.mode === 'send'" :status="mailServer" />
 			<p class="recurring-dialog__hint">
 				{{ t('faktura', 'Placeholders in title, texts and items: {month}, {quarter}, {year} and {period} are replaced with the service period of each invoice.', {}, undefined, { escape: false }) }}
 			</p>
@@ -55,13 +56,14 @@
 
 <script setup>
 import { t } from '@nextcloud/l10n'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import MailServerNote from '../components/MailServerNote.vue'
+import { api, errorText } from '../api.js'
 import { frequencyOptions, modeOptions } from '../recurring.js'
 
 const props = defineProps({
@@ -93,6 +95,15 @@ const frequency = computed({
 const busy = ref(false)
 const error = ref('')
 const fields = ref({})
+const mailServer = ref(null)
+
+onMounted(async () => {
+	try {
+		mailServer.value = await api.documents.mailServer()
+	} catch {
+		// only a hint
+	}
+})
 
 const buttons = computed(() => [
 	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
@@ -121,7 +132,7 @@ async function save() {
 		emit('saved', saved)
 	} catch (e) {
 		fields.value = e.fields ?? {}
-		error.value = Object.keys(fields.value).length ? '' : e.message
+		error.value = Object.keys(fields.value).length ? '' : errorText(e)
 	} finally {
 		busy.value = false
 	}

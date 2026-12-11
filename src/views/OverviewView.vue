@@ -123,7 +123,7 @@ import { getCanonicalLocale, n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatDate, listStatus, localToday, openCents, typeLabel } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
@@ -221,7 +221,7 @@ onMounted(async () => {
 		overdue.value = due.status === 'fulfilled' ? due.value : []
 		bankOpen.value = bank.status === 'fulfilled' ? bank.value.length : 0
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}

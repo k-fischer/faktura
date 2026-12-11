@@ -76,7 +76,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import { api, errorText, hasFieldErrors } from '../api.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -114,7 +114,7 @@ async function save() {
 		message.value = { type: 'success', text: t('faktura', 'Saved') }
 	} catch (e) {
 		errors.value = e.fields ?? {}
-		message.value = { type: 'error', text: e.fields ? t('faktura', 'Please check the highlighted fields.') : e.message }
+		message.value = { type: 'error', text: hasFieldErrors(e) ? t('faktura', 'Please check the highlighted fields.') : errorText(e) }
 	} finally {
 		busy.value = false
 	}
@@ -124,7 +124,7 @@ onMounted(async () => {
 	try {
 		form.value = toForm(await api.dunning.settings(props.companyId))
 	} catch (e) {
-		message.value = { type: 'error', text: e.message }
+		message.value = { type: 'error', text: errorText(e) }
 	}
 })
 </script>

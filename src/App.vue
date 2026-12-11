@@ -219,7 +219,7 @@ import DirectDebits from './sepa/DirectDebits.vue'
 import CompanySettings from './views/CompanySettings.vue'
 import MasterDataView from './views/MasterDataView.vue'
 import OverviewView from './views/OverviewView.vue'
-import { api } from './api.js'
+import { api, errorText } from './api.js'
 import { articleFields, articlePreview, customerFields, customerPreview } from './fields.js'
 import { formatDecimal } from './format.js'
 import { canLeave, currentCompany, loadCompanies, returnTo, selectCompany, state } from './store.js'
@@ -321,7 +321,7 @@ async function newInvoice() {
 		const doc = await api.documents.create(state.companyId, { type: 'invoice', lines: [] })
 		go('invoices', doc.id)
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -344,7 +344,7 @@ onMounted(async () => {
 	try {
 		await loadCompanies()
 	} catch (error) {
-		loadError.value = error.message
+		loadError.value = errorText(error)
 	}
 })
 onUnmounted(() => window.removeEventListener('hashchange', fromHash))
@@ -434,7 +434,7 @@ const customerActions = [{
 				showError(t('faktura', 'VAT ID {vatId} is not valid according to VIES.', { vatId: vies.vatId }))
 			}
 		} catch (e) {
-			showError(e.message)
+			showError(errorText(e))
 		}
 	},
 }]

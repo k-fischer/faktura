@@ -263,7 +263,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import TripDialog from './TripDialog.vue'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
 import { applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, missingExpenseText, scanText, splitLine } from '../expenses.js'
@@ -439,7 +439,7 @@ async function save(quiet = false) {
 		return data.expense.id
 	} catch (e) {
 		errors.value = e.fields ?? {}
-		message.value = { type: 'error', text: e.message }
+		message.value = { type: 'error', text: errorText(e) }
 		return null
 	} finally {
 		busy.value = false
@@ -464,7 +464,7 @@ async function doBook() {
 		fill(await api.expenses.book(props.companyId, expense.value.id))
 		showSuccess(t('faktura', 'Expense booked'))
 	} catch (e) {
-		message.value = { type: 'error', text: e.missing?.length ? missingExpenseText(e.missing) : e.message }
+		message.value = { type: 'error', text: e.missing?.length ? missingExpenseText(e.missing) : errorText(e) }
 	} finally {
 		busy.value = false
 	}
@@ -483,7 +483,7 @@ async function doReverse() {
 		showSuccess(t('faktura', 'Reversal {number} booked', { number: data.expense.number }))
 		emit('open', data.expense.id)
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}
@@ -499,7 +499,7 @@ async function doRemove() {
 		await api.expenses.remove(props.companyId, expense.value.id)
 		emit('close')
 	} catch (e) {
-		showError(e.message)
+		showError(errorText(e))
 	}
 }
 
@@ -592,7 +592,7 @@ onMounted(async () => {
 			savedJson.value = JSON.stringify(payload())
 		}
 	} catch (e) {
-		message.value = { type: 'error', text: e.message }
+		message.value = { type: 'error', text: errorText(e) }
 	} finally {
 		loading.value = false
 	}

@@ -55,7 +55,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { api } from '../api.js'
+import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'
 import { centsToDecimal, parseE6 } from '../money.js'
 
@@ -97,7 +97,7 @@ onMounted(async () => {
 			}))
 		}
 	} catch (e) {
-		error.value = e.message
+		error.value = errorText(e)
 	} finally {
 		loading.value = false
 	}
@@ -124,7 +124,7 @@ async function book() {
 		await api.bank.confirm(props.companyId, props.entry.id, allocations)
 		emit('booked')
 	} catch (e) {
-		error.value = Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || e.message
+		error.value = Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || errorText(e)
 	} finally {
 		busy.value = false
 	}

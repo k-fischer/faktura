@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import axios from '@nextcloud/axios'
+import { t } from '@nextcloud/l10n'
 import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 
 /**
@@ -21,6 +22,37 @@ export class ApiError extends Error {
 		/** full error response, for errors that carry extra data */
 		this.body = body
 	}
+}
+
+/**
+ * Whether the error carries messages for single form fields.
+ *
+ * @param {Error} e failed request
+ * @return {boolean}
+ */
+export function hasFieldErrors(e) {
+	return Object.keys(e?.fields ?? {}).length > 0
+}
+
+/**
+ * Text for a failed request that is shown to the user: the translated server
+ * message, or a generic text when the server sent none (network error,
+ * PHP error page, proxy timeout). Never empty, so no error stays silent.
+ *
+ * @param {Error} e failed request
+ * @return {string}
+ */
+export function errorText(e) {
+	if (!(e instanceof ApiError)) {
+		return e?.message ? t('faktura', e.message) : t('faktura', 'Something went wrong. Please try again.')
+	}
+	if (e.code === 'network' && e.status === 0) {
+		return t('faktura', 'The server cannot be reached. Please check the connection and try again.')
+	}
+	if (!e.body?.message) {
+		return t('faktura', 'The server could not process the request (error {status}). Please try again later.', { status: e.status })
+	}
+	return t('faktura', e.message)
 }
 
 const url = (path) => generateUrl('/apps/faktura/api' + path)
@@ -102,6 +134,7 @@ export const api = {
 		derive: (companyId, id, type) => request('post', `/companies/${companyId}/documents/${id}/derive`, { type }),
 		pdfUrl: (companyId, id, download = false) => url(`/companies/${companyId}/documents/${id}/pdf`) + (download ? '?download=1' : ''),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/mail`),
+		mailServer: () => request('get', '/mail-server'),
 		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/documents/${id}/mail`, data),
 		xmlUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/xml`),
 		ebInterfaceUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/ebinterface`),

@@ -201,7 +201,7 @@ class DunningService {
 		return ['pdf' => $this->render($companyId, $dunning), 'filename' => $this->fileName($dunning)];
 	}
 
-	/** @return array{to: string, cc: string, subject: string, body: string, attachments: list<string>, replyTo: ?string} */
+	/** @return array{to: string, cc: string, subject: string, body: string, attachments: list<string>, replyTo: ?string, mailServer: ?array{state: string, canConfigure: bool, settingsUrl: ?string}} */
 	public function mailSuggestion(string $userId, int $companyId, int $dunningId): array {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Dunning $dunning */
@@ -216,6 +216,7 @@ class DunningService {
 			'body' => $d['greeting'] . "\n\n" . $snapshot['letter'] . "\n\n" . $d['closing'] . "\n" . $company->getName(),
 			'attachments' => [$this->fileName($dunning), DocumentExportService::fileBase((string)$snapshot['invoiceNumber']) . '.pdf'],
 			'replyTo' => $company->getEmail(),
+			'mailServer' => $this->mail->mailServerStatus($userId),
 		];
 	}
 
