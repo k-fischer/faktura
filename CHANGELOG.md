@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
 ### Changed
 - "Wiederkehrend" (recurring invoices) is called "Abo-Rechnungen" in the German interface
 - New document editor for invoices, quotes, corrections and recurring templates: the document as a sheet with a customer card, dates in words instead of "dd.mm.yyyy" (e.g. "day of finalizing", "+14 days · 25.12.2026"), a line grid with aligned columns and running amounts, and a side panel with totals, a live finalize check and further details
