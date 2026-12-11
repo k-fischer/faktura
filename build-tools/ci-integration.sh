@@ -14,12 +14,14 @@ P="faktura-ci-$$"
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 cleanup() {
-	docker rm -f "$P-nc" "$P-db" >/dev/null 2>&1 || true
+	docker rm -f "$P-nc" "$P-db" "$P-imap" >/dev/null 2>&1 || true
 	docker network rm "$P" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
 docker network create "$P" >/dev/null
+# IMAP/SMTP test server for the receipt inbox (accepts any login)
+docker run -d --name "$P-imap" --network "$P" --network-alias imap greenmail/standalone:2.1.3 >/dev/null
 case "$DB" in
 	sqlite)
 		DB_ENV="-e SQLITE_DATABASE=nextcloud"
@@ -77,9 +79,11 @@ if [ "$DB" = sqlite ]; then
 	docker exec -u www-data "$P-nc" php occ config:system:set sqlite.journal_mode --value=WAL >/dev/null
 fi
 docker exec -u www-data "$P-nc" php occ app:enable faktura
+# GreenMail runs in the Docker network, which Nextcloud treats as local
+docker exec -u www-data "$P-nc" php occ config:system:set allow_local_remote_servers --value=true --type=boolean >/dev/null
 
 run_tests() {
-	docker exec -u www-data -w /var/www/html/custom_apps/faktura "$P-nc" \
+	docker exec -u www-data -e FAKTURA_TEST_IMAP_HOST=imap -w /var/www/html/custom_apps/faktura "$P-nc" \
 		php vendor/bin/phpunit -c tests/phpunit.integration.xml
 }
 if [ "$DB" != sqlite ]; then

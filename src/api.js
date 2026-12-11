@@ -108,6 +108,16 @@ export const api = {
 		ublUrl: (companyId, id, profile = 'peppol') => url(`/companies/${companyId}/documents/${id}/ubl`) + `?profile=${profile}`,
 		ublCheck: (companyId, id, profile = 'peppol') => request('get', `/companies/${companyId}/documents/${id}/ubl`, undefined, { profile, check: 1 }),
 	},
+	inbox: {
+		list: (companyId) => request('get', `/companies/${companyId}/inbox-sources`),
+		defaults: (companyId, type) => request('get', `/companies/${companyId}/inbox-defaults/${type}`),
+		create: (companyId, data) => request('post', `/companies/${companyId}/inbox-sources`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/inbox-sources/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/inbox-sources/${id}`),
+		run: (companyId, id, rescan = false) => request('post', `/companies/${companyId}/inbox-sources/${id}/run`, { rescan }),
+		items: (companyId, id) => request('get', `/companies/${companyId}/inbox-sources/${id}/items`),
+		test: (companyId, settings, password, id = null) => request('post', `/companies/${companyId}/inbox-test`, { settings, password, id }),
+	},
 	members: {
 		list: (companyId) => request('get', `/companies/${companyId}/members`),
 		add: (companyId, userId, role) => request('post', `/companies/${companyId}/members`, { userId, role }),

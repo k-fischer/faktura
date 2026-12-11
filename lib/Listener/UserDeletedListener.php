@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Listener;
 
+use OCA\Faktura\Service\InboxService;
 use OCA\Faktura\Service\MemberService;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
@@ -16,12 +17,14 @@ use OCP\User\Events\UserDeletedEvent;
 class UserDeletedListener implements IEventListener {
 	public function __construct(
 		private MemberService $members,
+		private InboxService $inbox,
 	) {
 	}
 
 	public function handle(Event $event): void {
 		if ($event instanceof UserDeletedEvent) {
 			$this->members->removeDeletedUser($event->getUser()->getUID());
+			$this->inbox->removeUser($event->getUser()->getUID());
 		}
 	}
 }

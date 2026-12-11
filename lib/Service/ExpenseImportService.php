@@ -50,13 +50,34 @@ class ExpenseImportService {
 		if ($content === '' || strlen($content) > InboundInvoiceReader::MAX_BYTES) {
 			throw new ValidationException(['file' => 'Invalid file size']);
 		}
-		$inbox = $this->inbox($userId, $companyId);
-		$file = $inbox->newFile($inbox->getNonExistingName($name), $content);
+		$file = $this->store($userId, $companyId, $name, $content);
+		return $this->import($userId, $companyId, [$file]);
+	}
+
+	/**
+	 * Saves a receipt in the user's files: in $folder (relative to the
+	 * user's files) or in the inbox folder "<receipts folder>/Eingang".
+	 *
+	 * @throws ValidationException for file types that cannot be receipts
+	 */
+	public function store(string $userId, int $companyId, string $name, string $content, string $folder = ''): File {
+		$target = $folder !== '' ? $this->folder($userId, $folder) : $this->inbox($userId, $companyId);
+		$file = $target->newFile($target->getNonExistingName(self::safeName($name)), $content);
 		if (!in_array($file->getMimetype(), self::MIME, true)) {
 			$file->delete();
 			throw new ValidationException(['file' => 'Unsupported file type']);
 		}
-		return $this->import($userId, $companyId, [$file]);
+		return $file;
+	}
+
+	/**
+	 * Creates a draft for one file (receipt inbox). The note says where it came from.
+	 *
+	 * @return array{created: list<array<string, mixed>>, skipped: list<array{name: string, reason: string}>}
+	 */
+	public function importFile(string $userId, int $companyId, File $file, ?string $note = null): array {
+		$this->access->requireEditor($userId, $companyId);
+		return $this->import($userId, $companyId, [$file], $note);
 	}
 
 	/**
@@ -93,7 +114,7 @@ class ExpenseImportService {
 	 * @param list<File> $files
 	 * @return array{created: list<array<string, mixed>>, skipped: list<array{name: string, reason: string}>}
 	 */
-	private function import(string $userId, int $companyId, array $files): array {
+	private function import(string $userId, int $companyId, array $files, ?string $note = null): array {
 		$userFolder = $this->rootFolder->getUserFolder($userId);
 		$used = array_flip($this->expenses->findUsedSourceFiles($companyId, array_map(fn (File $f) => $f->getId(), $files)));
 		$created = $skipped = [];
@@ -116,12 +137,13 @@ class ExpenseImportService {
 				continue;
 			}
 			$suggestion = $this->scans->suggest($companyId, $file);
-			$input = ['filePath' => $path] + self::input($suggestion);
+			$extra = ['filePath' => $path] + ($note !== null && $note !== '' ? ['note' => mb_substr($note, 0, 4000)] : []);
+			$input = $extra + self::input($suggestion);
 			try {
 				$expense = $this->expenseService->create($userId, $companyId, $input);
 			} catch (ValidationException) {
 				// A suggestion the validator rejects must not lose the file
-				$expense = $this->expenseService->create($userId, $companyId, ['filePath' => $path]);
+				$expense = $this->expenseService->create($userId, $companyId, $extra);
 				$suggestion = null;
 			}
 			$used[$file->getId()] = true;
@@ -165,8 +187,13 @@ class ExpenseImportService {
 	/** The user's "<receipts folder>/Eingang", created on first use. */
 	private function inbox(string $userId, int $companyId): Folder {
 		$root = trim((string)($this->companies->find($companyId)->getReceiptsFolder() ?: DocumentExportService::DEFAULT_ROOT), '/');
+		return $this->folder($userId, $root . '/' . self::INBOX);
+	}
+
+	/** A folder in the user's files, created on first use. */
+	public function folder(string $userId, string $path): Folder {
 		$folder = $this->rootFolder->getUserFolder($userId);
-		foreach (explode('/', $root . '/' . self::INBOX) as $segment) {
+		foreach (explode('/', $path) as $segment) {
 			if ($segment === '') {
 				continue;
 			}

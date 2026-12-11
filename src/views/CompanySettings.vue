@@ -37,6 +37,7 @@
 		</template>
 		<DesignSettings v-else-if="activeTab === 'design'" :companyId="company.id" :canEdit="canEdit" />
 		<DunningSettings v-else-if="activeTab === 'dunning'" :companyId="company.id" :canEdit="canEdit" />
+		<InboxSettings v-else-if="activeTab === 'inbox'" :companyId="company.id" :canEdit="canEdit" />
 		<MemberSettings v-else-if="activeTab === 'members'" :companyId="company.id" :canEdit="canEdit" />
 	</div>
 </template>
@@ -48,6 +49,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import EntityForm from '../components/EntityForm.vue'
 import DunningSettings from '../dunning/DunningSettings.vue'
+import InboxSettings from '../inbox/InboxSettings.vue'
 import DesignSettings from './DesignSettings.vue'
 import MemberSettings from './MemberSettings.vue'
 import { api } from '../api.js'
@@ -57,7 +59,7 @@ import { selectCompany, upsertCompany } from '../store.js'
 const props = defineProps({
 	/** null to create a new company */
 	company: { type: Object, default: null },
-	/** Section: company, design, dunning or members */
+	/** Section: company, design, dunning, inbox or members */
 	tab: { type: String, default: 'company' },
 })
 
@@ -67,6 +69,7 @@ const tabs = [
 	{ value: 'company', label: t('faktura', 'Company') },
 	{ value: 'design', label: t('faktura', 'Invoice design') },
 	{ value: 'dunning', label: t('faktura', 'Payment reminders') },
+	{ value: 'inbox', label: t('faktura', 'Receipt inbox') },
 	{ value: 'members', label: t('faktura', 'Members') },
 ]
 

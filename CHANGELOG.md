@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Receipt inbox (Company settings > Receipt inbox): incoming invoices become expense drafts automatically, from an IMAP mailbox (rules on sender, recipient, subject and file name, with exclusions and regular expressions; PDF, XML e-invoices and images; afterwards mark as read, flag and/or move the mail) or from a folder in Nextcloud Files (optionally with subfolders; imported files can be moved to a subfolder). Interval, limits and notifications per source; "Test connection" lists the mail folders; history of taken files with links to the drafts; nothing is imported twice. The IMAP password is stored encrypted. Admins can run `occ faktura:inbox:check`
+
 ## [0.4.2] - 2026-12-11
 
 ### Added

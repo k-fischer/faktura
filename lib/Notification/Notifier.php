@@ -37,17 +37,34 @@ class Notifier implements INotifier {
 	}
 
 	public function prepare(INotification $notification, string $languageCode): INotification {
-		if ($notification->getApp() !== Application::APP_ID || $notification->getSubject() !== 'member_added') {
+		if ($notification->getApp() !== Application::APP_ID) {
 			throw new UnknownNotificationException();
 		}
 		$l = $this->l10nFactory->get(Application::APP_ID, $languageCode);
 		$params = $notification->getSubjectParameters();
-		$by = (string)($params['by'] ?? '');
-		$notification->setParsedSubject($l->t('%1$s added you to the company "%2$s" in Faktura', [
-			$this->users->getDisplayName($by) ?? $by,
-			(string)($params['company'] ?? ''),
-		]));
-		$notification->setLink($this->urls->linkToRouteAbsolute('faktura.page.index'));
+		$page = $this->urls->linkToRouteAbsolute('faktura.page.index');
+		switch ($notification->getSubject()) {
+			case 'member_added':
+				$by = (string)($params['by'] ?? '');
+				$notification->setParsedSubject($l->t('%1$s added you to the company "%2$s" in Faktura', [
+					$this->users->getDisplayName($by) ?? $by,
+					(string)($params['company'] ?? ''),
+				]));
+				$notification->setLink($page);
+				break;
+			case 'inbox_imported':
+				$count = (int)($params['count'] ?? 0);
+				$notification->setParsedSubject($l->n('%n new receipt from "%s" is waiting as a draft', '%n new receipts from "%s" are waiting as drafts', $count, [(string)($params['source'] ?? '')]));
+				$notification->setLink($page . '#/expenses');
+				break;
+			case 'inbox_failed':
+				$notification->setParsedSubject($l->t('The receipt inbox "%s" cannot be checked', [(string)($params['source'] ?? '')]));
+				$notification->setParsedMessage($l->t('See Company settings > Receipt inbox for details.'));
+				$notification->setLink($page . '#/settings/inbox');
+				break;
+			default:
+				throw new UnknownNotificationException();
+		}
 		$notification->setIcon($this->urls->getAbsoluteURL($this->urls->imagePath(Application::APP_ID, 'app.svg')));
 		return $notification;
 	}
