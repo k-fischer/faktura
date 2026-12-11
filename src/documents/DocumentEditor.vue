@@ -441,7 +441,11 @@
 			]"
 			@update:open="(open) => { if (!open) customerEdit = null }">
 			<NcNoteCard v-if="customerEditError" type="error" :text="customerEditError" />
-			<EntityForm v-model="customerEdit" :fields="customerFieldList" :errors="customerEditErrors" />
+			<EntityForm
+				v-model="customerEdit"
+				:fields="customerFieldList"
+				:errors="customerEditErrors"
+				tabbed />
 		</NcDialog>
 	</div>
 </template>
