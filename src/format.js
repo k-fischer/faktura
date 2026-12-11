@@ -27,3 +27,71 @@ export function formatDecimal(value, minDecimals = 2, locale = getCanonicalLocal
 	const fraction = frac.replace(/0+$/, '').padEnd(minDecimals, '0')
 	return sign + grouped + (fraction ? decimal + fraction : '')
 }
+
+/** @param {Date} d local date @return {string} "YYYY-MM-DD" */
+function isoDate(d) {
+	return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+}
+
+/** @param {string} iso "YYYY-MM-DD" @return {Date} local midnight */
+function parseIso(iso) {
+	const [y, m, d] = iso.split('-').map(Number)
+	return new Date(y, m - 1, d)
+}
+
+/**
+ * @param {string} iso "YYYY-MM-DD"
+ * @param {number} days to add
+ * @return {string} "YYYY-MM-DD"
+ */
+export function addDays(iso, days) {
+	const d = parseIso(iso)
+	d.setDate(d.getDate() + days)
+	return isoDate(d)
+}
+
+/**
+ * @param {string} iso "YYYY-MM-DD" or empty
+ * @param {string} locale BCP 47 locale
+ * @return {string} the date in the user's notation, e.g. 25.12.2026
+ */
+export function formatDate(iso, locale = getCanonicalLocale()) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(iso ?? '')) {
+		return ''
+	}
+	return parseIso(iso).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+
+/**
+ * Service period presets for the document editor
+ *
+ * @param {string} preset "lastMonth", "thisMonth" or "today"
+ * @param {string} today "YYYY-MM-DD"
+ * @return {string[]} [from, to] as "YYYY-MM-DD"
+ */
+export function periodPreset(preset, today) {
+	const d = parseIso(today)
+	if (preset === 'lastMonth') {
+		return [isoDate(new Date(d.getFullYear(), d.getMonth() - 1, 1)), isoDate(new Date(d.getFullYear(), d.getMonth(), 0))]
+	}
+	if (preset === 'thisMonth') {
+		return [isoDate(new Date(d.getFullYear(), d.getMonth(), 1)), isoDate(new Date(d.getFullYear(), d.getMonth() + 1, 0))]
+	}
+	return [today, today]
+}
+
+/**
+ * Decimal from the API ("38.4") as the user types it ("38,4" in German),
+ * without grouping so it parses back unchanged.
+ *
+ * @param {string|null} value decimal string with "." as separator
+ * @param {string} locale BCP 47 locale
+ * @return {string}
+ */
+export function inputDecimal(value, locale = getCanonicalLocale()) {
+	if (value === null || value === undefined) {
+		return ''
+	}
+	const decimal = new Intl.NumberFormat(locale).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.'
+	return String(value).replace('.', decimal)
+}
