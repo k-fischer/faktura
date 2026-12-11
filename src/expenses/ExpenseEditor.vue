@@ -17,14 +17,14 @@
 					{{ t('faktura', 'Save draft') }}
 				</NcButton>
 				<NcButton variant="primary" :disabled="busy" @click="book">
-					{{ t('faktura', 'Book …') }}
+					{{ t('faktura', 'Book') }}
 				</NcButton>
 			</template>
 			<NcButton
 				v-else-if="canEdit && booked && !expense.reversesId"
 				:disabled="busy"
 				@click="reverse">
-				{{ t('faktura', 'Reverse …') }}
+				{{ t('faktura', 'Reverse') }}
 			</NcButton>
 			<NcActions v-if="!readonly && !isNew && !loading" forceMenu>
 				<NcActionButton :disabled="busy" @click="remove">
