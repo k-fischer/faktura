@@ -75,15 +75,11 @@ docker compose -f docker-compose.dev.yml exec -u www-data nextcloud-pgsql \
 Runtime libraries are scoped into `vendor-scoped/` (see docs/architecture.md);
 import them as `OCA\Faktura\Vendor\...`.
 
-## Releases
+## Contributing and releases
 
-1. Set the version in `appinfo/info.xml`, move the CHANGELOG entries from
-   "Unreleased" to a section `## [x.y.z] - date`.
-2. Tag and push: `git tag vx.y.z && git push origin vx.y.z`.
-3. The workflow `.github/workflows/release.yml` builds
-   `faktura-x.y.z.tar.gz` (`build-tools/release.sh`), installs it into fresh
-   Nextcloud 35 and 34, updates from the previous release
-   (`build-tools/test-release.sh`) and publishes the GitHub release.
+Work happens on `develop`; `main` holds released code only. Releases are
+merged from `develop` into `main` and tagged `vx.y.z`, which publishes the
+GitHub release. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Architecture
 
