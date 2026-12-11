@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - Buttons that do more than their main step say so: "Finalize and send by e-mail", "Accept and create invoice" (marks the quote as accepted), "Mark as rejected", "Book payment" instead of "Confirm" in the bank import.
+- Confirmation dialogs (finalize document, book/reverse/delete expense) have more room: left-aligned title, the consequences as a short list, "Cancel" as a quiet button.
 - Buttons no longer end with "…" ("Assign manually", "Adjust suggestion", "Book as paid", "Edit").
 
 ## [0.4.4] - 2026-12-11

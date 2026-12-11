@@ -213,11 +213,11 @@
 					<NcTextArea v-model="form.note" :label="t('faktura', 'Note')" :disabled="readonly" />
 				</div>
 			</div>
-			<NcDialog
+			<ConfirmDialog
 				v-if="confirm"
 				:name="{ book: t('faktura', 'Book expense?'), reverse: t('faktura', 'Reverse expense?'), delete: t('faktura', 'Delete this draft?') }[confirm.kind]"
 				:buttons="[
-					{ label: t('faktura', 'Cancel'), callback: () => { confirm = null } },
+					{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { confirm = null } },
 					confirm.kind === 'book'
 						? { label: t('faktura', 'Book'), variant: 'primary', callback: doBook }
 						: confirm.kind === 'reverse'
@@ -225,14 +225,16 @@
 							: { label: t('faktura', 'Delete'), variant: 'error', callback: doRemove },
 				]"
 				@update:open="(open) => { if (!open) confirm = null }">
-				<p v-if="confirm.kind === 'book'">
-					{{ t('faktura', 'The expense gets a receipt number, the receipt file is copied to the archive and the expense can no longer be changed.') }}
-				</p>
+				<ul v-if="confirm.kind === 'book'" class="confirm-dialog__facts">
+					<li>{{ t('faktura', 'The expense gets the next receipt number.') }}</li>
+					<li>{{ t('faktura', 'The receipt file is copied to the archive.') }}</li>
+					<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
+				</ul>
 				<template v-else-if="confirm.kind === 'reverse'">
 					<p>{{ t('faktura', 'A reversal is booked on this date. The original stays unchanged.') }}</p>
 					<NcTextField v-model="confirm.date" type="date" :label="t('faktura', 'Date of the reversal')" />
 				</template>
-			</NcDialog>
+			</ConfirmDialog>
 			<TripDialog
 				v-if="trip"
 				:companyId="companyId"
@@ -252,13 +254,13 @@ import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import TripDialog from './TripDialog.vue'
 import { api } from '../api.js'
