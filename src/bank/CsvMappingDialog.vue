@@ -4,13 +4,13 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="t('faktura', 'Assign CSV columns')"
 		size="large"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<div class="csv-mapping">
-			<p class="csv-mapping__hint">
+			<p class="fk-dialog__intro">
 				{{ t('faktura', 'Tell Faktura once which column contains what. The assignment is saved for the next import of this bank account.') }}
 			</p>
 			<NcNoteCard v-if="error" type="error" :text="error" />
@@ -86,17 +86,17 @@
 				{{ t('faktura', 'Save this assignment') }}
 			</NcCheckboxRadioSwitch>
 		</div>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
 import { t } from '@nextcloud/l10n'
 import { computed, ref, watch } from 'vue'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AppDialog from '../components/AppDialog.vue'
 import { DATE_FORMATS, guessColumns, guessFormats, mappingFields, mappingFits, presetColumns, presetForm } from '../bank.js'
 
 const props = defineProps({
@@ -204,7 +204,7 @@ const valid = computed(() => {
 })
 
 const buttons = computed(() => [
-	{ label: t('faktura', 'Cancel'), callback: () => emit('close') },
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{
 		label: t('faktura', 'Continue'),
 		variant: 'primary',

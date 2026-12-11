@@ -225,7 +225,7 @@
 							: { label: t('faktura', 'Delete'), variant: 'error', callback: doRemove },
 				]"
 				@update:open="(open) => { if (!open) confirm = null }">
-				<ul v-if="confirm.kind === 'book'" class="confirm-dialog__facts">
+				<ul v-if="confirm.kind === 'book'" class="fk-dialog__facts">
 					<li>{{ t('faktura', 'The expense gets the next receipt number.') }}</li>
 					<li>{{ t('faktura', 'The receipt file is copied to the archive.') }}</li>
 					<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>

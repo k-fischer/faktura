@@ -1,6 +1,8 @@
 OC.L10N.register(
     "faktura",
     {
+ "Close": "Schließen",
+ "No bank account yet. Add the accounts whose statements you import.": "Noch kein Bankkonto angelegt. Hier die Konten anlegen, deren Kontoauszüge importiert werden.",
  "The document gets the next number.": "Der Beleg bekommt die nächste Nummer.",
  "It can no longer be changed afterwards.": "Danach ist keine Änderung mehr möglich.",
  "PDF and e-invoice are stored in your files.": "PDF und E-Rechnung werden in den Dateien abgelegt.",
@@ -65,9 +67,6 @@ OC.L10N.register(
  "No customers yet": "Noch keine Kunden",
  "Notes": "Notizen",
  "Nothing found": "Nichts gefunden",
- "Your company has no IBAN yet, so invoices show neither the payment box nor the QR code.": "Für Ihre Firma ist noch keine IBAN hinterlegt. Deshalb zeigen Rechnungen weder Zahlungsbox noch QR-Code.",
- "Enter IBAN under Company": "IBAN unter Firma eintragen",
- "The QR code only works for payments in euro. Your invoices show the payment box without it.": "Der QR-Code funktioniert nur für Zahlungen in Euro. Ihre Rechnungen zeigen die Zahlungsbox ohne QR-Code.",
  "Only owners can change the company settings.": "Nur Inhaber:innen können die Firmeneinstellungen ändern.",
  "Payment terms (days)": "Zahlungsziel (Tage)",
  "Phone": "Telefon",

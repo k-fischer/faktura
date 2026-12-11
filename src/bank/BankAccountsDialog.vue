@@ -4,19 +4,29 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="t('faktura', 'Bank accounts')"
 		size="large"
+		:buttons="[{ label: t('faktura', 'Close'), variant: 'tertiary', callback: () => $emit('close') }]"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<div class="accounts">
-			<p class="accounts__muted">
+			<p class="fk-dialog__intro">
 				{{ t('faktura', 'Statements are assigned to an account by the IBAN in the file (CAMT) or by your choice when importing. Each account keeps its own CSV column assignment. The G/L account is used in the accounting export instead of the default bank account.') }}
 			</p>
 			<NcNoteCard v-if="error" type="error" :text="error" />
+			<div v-if="!rows.length" class="fk-dialog__empty">
+				{{ t('faktura', 'No bank account yet. Add the accounts whose statements you import.') }}
+				<NcButton v-if="owner" variant="primary" @click="add">
+					<template #icon>
+						<NcIconSvgWrapper :path="mdiPlus" />
+					</template>
+					{{ t('faktura', 'Add bank account') }}
+				</NcButton>
+			</div>
 			<div
 				v-for="row in rows"
 				:key="row.key"
-				class="accounts__row"
+				class="accounts__row fk-dialog__panel"
 				:class="{ 'accounts__row--archived': row.archived }">
 				<NcTextField
 					v-model="row.name"
@@ -55,22 +65,31 @@
 					{{ t('faktura', 'Save') }}
 				</NcButton>
 			</div>
-			<NcButton v-if="owner" variant="tertiary" @click="add">
+			<NcButton
+				v-if="owner && rows.length"
+				variant="secondary"
+				class="accounts__add"
+				@click="add">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiPlus" />
+				</template>
 				{{ t('faktura', 'Add bank account') }}
 			</NcButton>
 		</div>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
+import { mdiPlus } from '@mdi/js'
 import { showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AppDialog from '../components/AppDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 
 const props = defineProps({
@@ -122,11 +141,14 @@ async function save(row) {
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
-	padding-bottom: 16px;
 }
 
-.accounts__muted {
-	color: var(--color-text-maxcontrast);
+.accounts__row.fk-dialog__panel {
+	margin: 0;
+}
+
+.accounts__add {
+	align-self: flex-start;
 }
 
 .accounts__row {

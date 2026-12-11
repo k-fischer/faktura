@@ -4,7 +4,7 @@
 -->
 
 <template>
-	<NcDialog
+	<AppDialog
 		:name="title"
 		size="large"
 		@update:open="(open) => { if (!open) $emit('close') }">
@@ -117,15 +117,15 @@
 			</template>
 
 			<div class="source__actions">
-				<NcButton type="submit" variant="primary" :disabled="saving">
-					{{ t('faktura', 'Save') }}
-				</NcButton>
 				<NcButton variant="tertiary" @click="$emit('close')">
 					{{ t('faktura', 'Cancel') }}
 				</NcButton>
+				<NcButton type="submit" variant="primary" :disabled="saving">
+					{{ t('faktura', 'Save') }}
+				</NcButton>
 			</div>
 		</form>
-	</NcDialog>
+	</AppDialog>
 </template>
 
 <script setup>
@@ -134,12 +134,12 @@ import { getFilePickerBuilder } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AppDialog from '../components/AppDialog.vue'
 import EntityForm from '../components/EntityForm.vue'
 import { api, errorText } from '../api.js'
 import { errorHint, splitErrors } from './inbox.js'
@@ -486,7 +486,8 @@ async function save() {
 
 .source__actions {
 	display: flex;
-	gap: 8px;
-	margin-top: 8px;
+	justify-content: flex-end;
+	gap: 10px;
+	margin: 20px 0 8px;
 }
 </style>

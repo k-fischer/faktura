@@ -9,6 +9,8 @@ Interim solution until the app is on Nextcloud's Transifex. Wording avoids
 import json, pathlib
 
 T = {
+ "Close": "Schließen",
+ "No bank account yet. Add the accounts whose statements you import.": "Noch kein Bankkonto angelegt. Hier die Konten anlegen, deren Kontoauszüge importiert werden.",
  "The document gets the next number.": "Der Beleg bekommt die nächste Nummer.",
  "It can no longer be changed afterwards.": "Danach ist keine Änderung mehr möglich.",
  "PDF and e-invoice are stored in your files.": "PDF und E-Rechnung werden in den Dateien abgelegt.",
