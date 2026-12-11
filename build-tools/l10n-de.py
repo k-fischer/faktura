@@ -82,11 +82,11 @@ T = {
  "Title": "Titel", "Total": "Gesamt", "Type": "Art", "Unit price": "Einzelpreis", "VAT {rate} %": "USt {rate} %",
  "VAT ID or tax number of your company": "UID-Nummer oder Steuernummer der Firma",
  "VAT ID of the customer": "UID-Nummer des Kunden",
- "Recurring": "Wiederkehrend", "Recurring invoices": "Wiederkehrende Rechnungen",
+ "Recurring": "Abo-Rechnungen", "Recurring invoices": "Abo-Rechnungen",
  "Weekly": "Wöchentlich", "Monthly": "Monatlich", "Quarterly": "Vierteljährlich", "Every six months": "Halbjährlich", "Yearly": "Jährlich",
  "Create a draft for me to check": "Entwurf zur Kontrolle anlegen", "Create and finalize": "Anlegen und festschreiben",
  "Create, finalize and send to the customer": "Anlegen, festschreiben und an den Kunden senden",
- "Edit schedule": "Zeitplan bearbeiten", "Set up recurring invoice": "Wiederkehrende Rechnung einrichten",
+ "Edit schedule": "Zeitplan bearbeiten", "Set up recurring invoice": "Abo-Rechnung einrichten",
  "The items and texts of this document are copied into a template. You can change the template at any time; invoices already created stay as they are.":
    "Positionen und Texte dieses Belegs werden in eine Vorlage kopiert. Die Vorlage kann jederzeit geändert werden; bereits erstellte Rechnungen bleiben unverändert.",
  "Frequency": "Intervall", "First invoice on": "Erste Rechnung am", "Last invoice on or before": "Letzte Rechnung spätestens am",
@@ -95,13 +95,13 @@ T = {
  "Placeholders in title, texts and items: {month}, {quarter}, {year} and {period} are replaced with the service period of each invoice.":
    "Platzhalter in Titel, Texten und Positionen: {month}, {quarter}, {year} und {period} werden durch den Leistungszeitraum der jeweiligen Rechnung ersetzt.",
  "To set up a recurring invoice, open an invoice or quote and choose \"Repeat\".":
-   "Um eine wiederkehrende Rechnung einzurichten, eine Rechnung oder ein Angebot öffnen und „Wiederholen“ wählen.",
- "No recurring invoices yet": "Noch keine wiederkehrenden Rechnungen", "Next invoice": "Nächste Rechnung",
+   "Um eine Abo-Rechnung einzurichten, eine Rechnung oder ein Angebot öffnen und im Menü „Als Abo-Rechnung wiederholen“ wählen.",
+ "No recurring invoices yet": "Noch keine Abo-Rechnungen", "Next invoice": "Nächste Rechnung",
  "Paused": "Pausiert", "Ended": "Beendet", "Active": "Aktiv", "Edit items and texts": "Positionen und Texte bearbeiten",
  "Pause": "Pausieren", "Resume": "Fortsetzen", "Open last invoice": "Letzte Rechnung öffnen", "Delete schedule": "Zeitplan löschen",
  "Delete this schedule? Invoices already created are kept.": "Diesen Zeitplan löschen? Bereits erstellte Rechnungen bleiben erhalten.",
- "Repeat (recurring invoice)": "Wiederholen (wiederkehrende Rechnung)", "Recurring invoice set up.": "Wiederkehrende Rechnung eingerichtet.",
- "Template for recurring invoice": "Vorlage für wiederkehrende Rechnung",
+ "Repeat (recurring invoice)": "Als Abo-Rechnung wiederholen", "Recurring invoice set up.": "Abo-Rechnung eingerichtet.",
+ "Template for recurring invoice": "Vorlage für Abo-Rechnung",
  "Changes apply to invoices created from now on. Placeholders: {month}, {quarter}, {year}, {period}.":
    "Änderungen gelten für ab jetzt erstellte Rechnungen. Platzhalter: {month}, {quarter}, {year}, {period}.",
  "Invoice design": "Rechnungsdesign", "Layout": "Layout", "Classic": "Klassisch",

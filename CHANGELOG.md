@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- "Wiederkehrend" (recurring invoices) is called "Abo-Rechnungen" in the German interface
+
 ### Fixed
 - An empty scrollbar appeared next to the "New invoice" button in the navigation on systems with always visible scrollbars (Windows)
 
