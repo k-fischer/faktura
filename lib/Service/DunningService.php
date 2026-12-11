@@ -216,7 +216,7 @@ class DunningService {
 			'body' => $d['greeting'] . "\n\n" . $snapshot['letter'] . "\n\n" . $d['closing'] . "\n" . $company->getName(),
 			'attachments' => [$this->fileName($dunning), DocumentExportService::fileBase((string)$snapshot['invoiceNumber']) . '.pdf'],
 			'replyTo' => $company->getEmail(),
-			'mailServer' => $this->mail->mailServerStatus($userId),
+			'mailServer' => $this->mail->mailServerStatus($userId, $company),
 		];
 	}
 

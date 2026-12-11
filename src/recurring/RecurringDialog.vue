@@ -99,7 +99,7 @@ const mailServer = ref(null)
 
 onMounted(async () => {
 	try {
-		mailServer.value = await api.documents.mailServer()
+		mailServer.value = await api.documents.mailServer(props.companyId)
 	} catch {
 		// only a hint
 	}

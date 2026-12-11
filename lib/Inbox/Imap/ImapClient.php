@@ -256,6 +256,31 @@ final class ImapClient {
 		}
 	}
 
+	/**
+	 * Stores a message in a folder, e.g. a copy of a sent e-mail in "Sent"
+	 * (RFC 3501 6.3.11).
+	 *
+	 * @param list<string> $flags
+	 */
+	public function append(string $mailbox, string $message, array $flags = ['\\Seen']): void {
+		$target = self::quote(self::encodeMailbox($mailbox));
+		$args = [$target, '(' . implode(' ', $flags) . ')', new Literal($message)];
+		try {
+			try {
+				$this->command('APPEND', $args);
+			} catch (ImapException $e) {
+				// The folder does not exist yet: create it and try again
+				if (stripos($e->getMessage(), 'TRYCREATE') === false) {
+					throw $e;
+				}
+				$this->command('CREATE', [$target]);
+				$this->command('APPEND', $args);
+			}
+		} catch (ImapException $e) {
+			throw new ImapException(sprintf('Cannot store in folder "%s": %s', $mailbox, $e->getMessage()), ImapException::MAILBOX, $e);
+		}
+	}
+
 	public function logout(): void {
 		try {
 			$this->command('LOGOUT');

@@ -34,3 +34,21 @@ describe('mailBlocked', () => {
 		expect(mailBlocked(null)).toBe(false)
 	})
 })
+
+describe('sender account helpers', () => {
+	it('suggests ports and the SMTP server', async () => {
+		const { defaultPort, smtpHostFor } = await import('./mail.js')
+		expect(defaultPort('smtp', 'starttls')).toBe(587)
+		expect(defaultPort('smtp', 'ssl')).toBe(465)
+		expect(defaultPort('imap', 'ssl')).toBe(993)
+		expect(smtpHostFor('imap.world4you.com')).toBe('smtp.world4you.com')
+		expect(smtpHostFor('mail.example.org')).toBe('smtp.example.org')
+	})
+
+	it('shows the IMAP fields only with a sent copy', async () => {
+		const { mailAccountFields } = await import('./mail.js')
+		const keys = (form) => mailAccountFields(form, false).map((f) => f.key)
+		expect(keys({ saveSent: false })).not.toContain('imapHost')
+		expect(keys({ saveSent: true })).toContain('sentFolder')
+	})
+})

@@ -134,12 +134,17 @@ export const api = {
 		derive: (companyId, id, type) => request('post', `/companies/${companyId}/documents/${id}/derive`, { type }),
 		pdfUrl: (companyId, id, download = false) => url(`/companies/${companyId}/documents/${id}/pdf`) + (download ? '?download=1' : ''),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/mail`),
-		mailServer: () => request('get', '/mail-server'),
+		mailServer: (companyId) => request('get', `/companies/${companyId}/mail-server`),
 		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/documents/${id}/mail`, data),
 		xmlUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/xml`),
 		ebInterfaceUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/ebinterface`),
 		ublUrl: (companyId, id, profile = 'peppol') => url(`/companies/${companyId}/documents/${id}/ubl`) + `?profile=${profile}`,
 		ublCheck: (companyId, id, profile = 'peppol') => request('get', `/companies/${companyId}/documents/${id}/ubl`, undefined, { profile, check: 1 }),
+	},
+	mailAccount: {
+		get: (companyId) => request('get', `/companies/${companyId}/mail-account`),
+		save: (companyId, data) => request('put', `/companies/${companyId}/mail-account`, data),
+		test: (companyId, data) => request('post', `/companies/${companyId}/mail-account/test`, data),
 	},
 	inbox: {
 		list: (companyId) => request('get', `/companies/${companyId}/inbox-sources`),

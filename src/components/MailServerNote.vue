@@ -18,6 +18,10 @@
 		<p v-else-if="blocking">
 			{{ t('faktura', 'Please ask the administrator of this Nextcloud to enter a mail server under Administration settings > Basic settings > Email server.') }}
 		</p>
+		<p v-if="blocking">
+			{{ t('faktura', 'Or send through an own e-mail account of the company:') }}
+			<a href="#/settings/mail" class="mail-server-note__link">{{ t('faktura', 'Company settings › E-mail') }}</a>
+		</p>
 	</NcNoteCard>
 </template>
 

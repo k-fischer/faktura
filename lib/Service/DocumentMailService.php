@@ -16,8 +16,12 @@ use OCA\Faktura\EInvoice\InvoiceData;
 use OCA\Faktura\EInvoice\InvoiceDataFactory;
 use OCA\Faktura\EInvoice\PdfTexts;
 use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Mail\CompanyMailer;
+use OCA\Faktura\Mail\MailAccountSettings;
 use OCA\Faktura\Mail\MailServerStatus;
 use OCA\Faktura\Mail\MailTexts;
+use OCA\Faktura\Mail\Smtp\SmtpException;
 use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
@@ -58,6 +62,8 @@ class DocumentMailService {
 		private IDBConnection $db,
 		private LoggerInterface $logger,
 		private ?MailServerStatus $mailServer = null,
+		private ?MailAccountService $accounts = null,
+		private ?CompanyMailer $companyMailer = null,
 	) {
 	}
 
@@ -79,17 +85,28 @@ class DocumentMailService {
 			'body' => $texts['body'],
 			'attachments' => $this->attachmentNames($document, $data),
 			'replyTo' => $company->getEmail(),
-			'mailServer' => $this->mailServerStatus($userId),
+			'mailServer' => $this->mailServerStatus($userId, $company),
 		];
 	}
 
 	/**
-	 * Whether e-mail can be sent, for the hint in the send dialogs.
+	 * Whether e-mail can be sent, for the hint in the send dialogs: state
+	 * "company" when the company sends through its own account.
 	 *
-	 * @return ?array{state: string, canConfigure: bool, settingsUrl: ?string}
+	 * @return ?array{state: string, canConfigure: bool, settingsUrl: ?string, from?: string}
 	 */
-	public function mailServerStatus(string $userId): ?array {
+	public function mailServerStatus(string $userId, Company $company): ?array {
+		if ($this->accounts !== null && MailAccountService::enabled($company)) {
+			$account = MailAccountSettings::fromJson($company->getMailAccount());
+			return ['state' => 'company', 'canConfigure' => false, 'settingsUrl' => null, 'from' => (string)$account['fromAddress']];
+		}
 		return $this->mailServer?->forUser($userId);
+	}
+
+	/** @return ?array{state: string, canConfigure: bool, settingsUrl: ?string, from?: string} */
+	public function mailServerStatusOf(string $userId, int $companyId): ?array {
+		$this->access->requireMember($userId, $companyId);
+		return $this->mailServerStatus($userId, $this->companies->find($companyId));
 	}
 
 	/**
@@ -143,6 +160,10 @@ class DocumentMailService {
 	 * @throws FinalizationException reason "mail"
 	 */
 	public function deliver(Company $company, array $to, array $cc, string $subject, string $body, bool $copyToCompany, array $attachments, int $documentId): void {
+		if ($this->accounts !== null && $this->companyMailer !== null && MailAccountService::enabled($company)) {
+			$this->deliverOwn($company, $to, $cc, $subject, $body, $copyToCompany, $attachments, $documentId);
+			return;
+		}
 		$message = $this->mailer->createMessage();
 		$message->setFrom([Util::getDefaultEmailAddress('noreply') => $company->getName()]);
 		if ($company->getEmail() !== null && $company->getEmail() !== '') {
@@ -165,14 +186,58 @@ class DocumentMailService {
 			$failed = $this->mailer->send($message);
 		} catch (\Throwable $e) {
 			$this->logger->error('Sending document by e-mail failed', ['exception' => $e, 'documentId' => $documentId]);
-			$state = $this->mailServer?->state() ?? MailServerStatus::OK;
-			if (MailServerStatus::blocks($state)) {
-				throw new FinalizationException('mail_not_configured', 'The e-mail could not be sent: no mail server is set up in Nextcloud yet. An administrator can set it up under Administration settings > Basic settings > Email server.');
-			}
+			$this->throwIfNoMailServer();
 			throw new FinalizationException('mail', 'The e-mail could not be sent. Please check the mail server settings of Nextcloud (Administration settings > Basic settings > Email server).');
 		}
 		if ($failed !== []) {
+			// Nextcloud reports a missing mail server as "all recipients failed"
+			$this->throwIfNoMailServer();
 			throw new FinalizationException('mail', 'The e-mail could not be delivered to: ' . implode(', ', $failed));
+		}
+	}
+
+	/** @throws FinalizationException when Nextcloud has no mail server */
+	private function throwIfNoMailServer(): void {
+		if (MailServerStatus::blocks($this->mailServer?->state() ?? MailServerStatus::OK)) {
+			throw new FinalizationException('mail_not_configured', 'The e-mail could not be sent: no mail server is set up in Nextcloud yet. An administrator can set it up under Administration settings > Basic settings > Email server. Or set up an own sender account under Company settings > E-mail.');
+		}
+	}
+
+	/**
+	 * Sends through the company's own SMTP account.
+	 *
+	 * @param list<string> $to
+	 * @param list<string> $cc
+	 * @param list<array{name: string, content: string, mime: string}> $attachments
+	 */
+	private function deliverOwn(Company $company, array $to, array $cc, string $subject, string $body, bool $copyToCompany, array $attachments, int $documentId): void {
+		try {
+			$account = $this->accounts?->account($company);
+		} catch (ValidationException) {
+			throw new FinalizationException('mail_account', 'The password of the sender account cannot be read. Please enter it again under Company settings > E-mail.');
+		}
+		if ($account === null || $this->companyMailer === null) {
+			throw new FinalizationException('mail_account', 'The sender account of the company is not complete. Please check it under Company settings > E-mail.');
+		}
+		$email = (string)$company->getEmail();
+		$replyTo = $email !== '' ? ['address' => $email, 'name' => $company->getName()] : null;
+		$bcc = $copyToCompany && $email !== '' ? [$email] : [];
+		try {
+			$result = $this->companyMailer->send($account['settings'], $account['password'], $company->getName(), $replyTo, $to, $cc, $bcc, $subject, $body, $attachments);
+		} catch (SmtpException $e) {
+			$this->logger->error('Sending document through the company mail account failed', ['exception' => $e, 'documentId' => $documentId]);
+			throw new FinalizationException('mail_account', match ($e->kind()) {
+				'login' => 'The e-mail could not be sent: the mail server of the sender account refused the user name or password. Please check them under Company settings > E-mail.',
+				'connect', 'tls' => 'The e-mail could not be sent: the mail server of the sender account cannot be reached. Please check server name, port and encryption under Company settings > E-mail.',
+				'rejected' => 'The e-mail could not be sent: the mail server of the sender account did not accept it. Often the sender address does not belong to the account.',
+				default => 'The e-mail could not be sent through the sender account of the company. Please check it under Company settings > E-mail.',
+			});
+		}
+		if ($result['sentFolderError'] !== null) {
+			$this->logger->warning('The sent e-mail could not be stored in the sent folder: ' . $result['sentFolderError'], ['documentId' => $documentId]);
+		}
+		if ($result['refused'] !== []) {
+			throw new FinalizationException('mail', 'The e-mail could not be delivered to: ' . implode(', ', $result['refused']));
 		}
 	}
 
