@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- An empty scrollbar appeared next to the "New invoice" button in the navigation on systems with always visible scrollbars (Windows)
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
