@@ -37,6 +37,13 @@ A release moves `develop` into `main`:
    `faktura-x.y.z.tar.gz`, installs it into fresh Nextcloud 35 and 34,
    updates from the previous release and publishes the GitHub release
    (0.x versions as pre-release).
+6. Then `.github/workflows/appstore.yml` signs the release for the Nextcloud
+   App Store (`appinfo/signature.json` via `occ integrity:sign-app`, plus a
+   SHA-512 signature of the tarball), replaces the tarball in the GitHub
+   release with the signed one and publishes it in the App Store. It needs
+   the repository secrets `APP_PRIVATE_KEY`, `APP_CERTIFICATE` and
+   `APPSTORE_TOKEN`. To (re)publish an existing tag by hand: Actions →
+   App Store → Run workflow.
 
 Versions follow [Semantic Versioning](https://semver.org/).
 

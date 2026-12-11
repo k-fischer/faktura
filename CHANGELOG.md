@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Releases are signed and published in the Nextcloud App Store automatically
+  (code signature in `appinfo/signature.json`).
+
 ## [0.4.3] - 2026-12-11
 
 ### Added
