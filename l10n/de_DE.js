@@ -1120,6 +1120,7 @@ OC.L10N.register(
  "Imported from the e-mail of %s": "Übernommen aus der E-Mail von %s",
  "Subject: %s": "Betreff: %s",
  "Received: %s": "Empfangen: %s",
+ "Mailboxes and folders checked for incoming invoices: list, set up, change, delete and check them now.": "Postfächer und Ordner, die auf eingehende Rechnungen geprüft werden: anzeigen, einrichten, ändern, löschen und sofort prüfen.",
  "MCP server for AI assistants": "MCP-Server für KI-Assistenten",
  "With the Model Context Protocol (MCP), AI assistants such as Claude can work with Faktura: answer questions about invoices and customers or prepare drafts. Every user connects with their own Nextcloud app password and only sees the companies they are a member of, with the same rights as in the app.": "Über das Model Context Protocol (MCP) können KI-Assistenten wie Claude mit Faktura arbeiten: Fragen zu Rechnungen und Kunden beantworten oder Entwürfe vorbereiten. Jede Person verbindet sich mit dem eigenen Nextcloud-App-Passwort und sieht nur die Firmen, in denen sie Mitglied ist, mit denselben Rechten wie in der App.",
  "Enable MCP server": "MCP-Server aktivieren",

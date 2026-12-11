@@ -17,6 +17,7 @@ use OCA\Faktura\Mcp\Tools\AccountingTools;
 use OCA\Faktura\Mcp\Tools\BankTools;
 use OCA\Faktura\Mcp\Tools\DocumentTools;
 use OCA\Faktura\Mcp\Tools\ExpenseTools;
+use OCA\Faktura\Mcp\Tools\InboxTools;
 use OCA\Faktura\Mcp\Tools\MasterDataTools;
 use OCA\Faktura\Mcp\Tools\PaymentTools;
 use OCA\Faktura\Mcp\Tools\RecurringTools;
@@ -81,6 +82,7 @@ class McpServer {
 		private SepaTools $sepaTools,
 		private AccountingTools $accountingTools,
 		private SettingsTools $settingsTools,
+		private InboxTools $inboxTools,
 	) {
 	}
 
@@ -223,7 +225,7 @@ class McpServer {
 		if ($this->tools === null) {
 			$this->tools = [];
 			$providers = [$this->documentTools, $this->masterDataTools, $this->paymentTools, $this->expenseTools,
-				$this->recurringTools, $this->bankTools, $this->sepaTools, $this->accountingTools, $this->settingsTools];
+				$this->recurringTools, $this->bankTools, $this->sepaTools, $this->accountingTools, $this->settingsTools, $this->inboxTools];
 			foreach ($providers as $provider) {
 				foreach ($provider->tools() as $tool) {
 					$this->tools[$tool->name] = $tool;

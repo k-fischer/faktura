@@ -33,6 +33,7 @@ Admins choose under **Administration settings → Faktura** which groups are off
 | Payments and reminders | off | record/delete payments, issue reminders, reminder PDF, dunning settings |
 | Customers and articles | off | create, change, delete customers and articles, VIES check |
 | Expenses | off | create, change, book, reverse, delete expenses, travel allowance, import receipts from Files |
+| Receipt inbox | off | list, create, change, delete and run IMAP/folder sources, test an IMAP login, list imported items |
 | Recurring invoices | off | create, change, delete schedules |
 | Bank | off | bank accounts, statement import (CSV, CAMT.053, MT940), booking and ignoring transactions |
 | SEPA direct debit | off | mandates, direct debit runs and pain.008 files |
