@@ -110,6 +110,7 @@
 
 ## Open tax / legal questions
 - Incoming reverse charge / intra-community acquisitions (VAT category AE or K on a received e-invoice): the expense is taken over with 0 % and a warning. The buyer's own VAT liability and the matching input tax (AT KZ 057/066 or 070/065, DE Kz 46/47, 89/93, 61/67) are not booked yet; needs a decision how to record them.
+- Small businesses: the advance VAT return (UVA / UStVA) is hidden from the navigation unless "Show advance VAT return for small businesses" is turned on. Assumption: a small business only has to file when VAT is owed anyway, e.g. as recipient of EU services (reverse charge, AT § 19 Abs. 1 UStG, DE § 13b UStG), domestic reverse charge (construction) or intra-Community acquisitions above the acquisition threshold (AT EUR 11,000, DE EUR 12,500). Whether the tax office can still request returns from an AT small business, and whether a zero return is ever needed, is not confirmed. Showing the entry automatically needs reverse-charge purchases to be recorded first (see above).
 - AT/ebInterface: does e-rechnung.gv.at accept `CreditMemo` with positive amounts for corrections; when to use `CancelledOriginalDocument` (see docs/ebinterface.md).
 - AT: invoices without service date: may the date of supply be implied as the invoice date (§ 11 Abs. 1 Z 4 UStG)? Currently no `Delivery` element is exported.
 - AT: 0 % rate for photovoltaic systems (2024/2025) not modelled; verify whether still relevant for invoices issued now.

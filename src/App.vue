@@ -224,7 +224,7 @@ import { articleFields, articlePreview, customerFields, customerPreview } from '
 import { formatDecimal } from './format.js'
 import { canLeave, currentCompany, loadCompanies, returnTo, selectCompany, state } from './store.js'
 
-const navigation = [
+const allNavigation = [
 	{ caption: '', items: [{ view: 'overview', name: t('faktura', 'Overview'), icon: mdiViewDashboardOutline }] },
 	{
 		caption: t('faktura', 'Sales'),
@@ -259,6 +259,19 @@ const navigation = [
 		],
 	},
 ]
+
+/**
+ * Small businesses usually file no advance VAT return, so its entry is hidden
+ * unless the company settings ask for it (e.g. reverse charge as recipient)
+ */
+const navigation = computed(() => {
+	const company = currentCompany.value
+	const hideVatReturn = !!company?.smallBusiness && !company?.showVatReturn
+	return allNavigation.map((group) => ({
+		...group,
+		items: group.items.filter((item) => !(hideVatReturn && item.view === 'vat-return')),
+	}))
+})
 
 /** Badges in the navigation: things waiting for the user */
 const counters = reactive({ dunning: 0, bank: 0 })

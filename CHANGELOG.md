@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - App Store page: detailed description in English and German, screenshots
   (fictional demo data, `build-tools/demo-data.py`).
 
+- "Show advance VAT return for small businesses" in the company settings (Tax): small businesses no longer see the advance VAT return (UVA / UStVA) in the navigation unless this is turned on, e.g. because they owe VAT for services from other EU countries (reverse charge). The report explains when a small business still has to file.
+
 ### Fixed
 - Sending by e-mail failed without any message when Nextcloud has no mail server (the dialog swallowed every error that was not about a single field). The send dialogs now warn as soon as they open when no mail server is set up, disable "Send" in that case and link admins to the mail server settings; the same silent error is fixed when booking payments, saving bank accounts and dunning settings, and in the design preview.
 - Error messages from the server are shown translated everywhere; requests that fail without a message (network, proxy, PHP error page) show a readable text instead of "Request failed with status code …", and a failed request nobody handles still shows a notification.

@@ -9,6 +9,7 @@ namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Db\AuditLogEntryMapper;
 use OCA\Faktura\Db\Company;
+use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Exception\ForbiddenException;
@@ -78,6 +79,19 @@ final class MasterDataTest extends TestCase {
 		} catch (ValidationException $e) {
 			self::assertSame(['countryCode', 'email', 'iban', 'name'], array_keys($e->errors) === [] ? [] : self::sorted(array_keys($e->errors)));
 		}
+	}
+
+	public function testSmallBusinessCanShowVatReturn(): void {
+		$company = $this->company();
+		self::assertFalse((bool)$company->getShowVatReturn());
+		$input = [
+			'name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
+			'smallBusiness' => true, 'showVatReturn' => true,
+		];
+		$this->companies->update('alice', $company->getId(), $input);
+		$json = Server::get(CompanyMapper::class)->find($company->getId())->jsonSerialize();
+		self::assertTrue($json['smallBusiness']);
+		self::assertTrue($json['showVatReturn']);
 	}
 
 	public function testOtherUsersCannotSeeOrChangeCompany(): void {

@@ -30,7 +30,7 @@
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<template v-else-if="report">
 			<NcNoteCard v-if="report.smallBusiness" type="info">
-				{{ t('faktura', 'The company is a small business: usually no advance VAT return is required.') }}
+				{{ t('faktura', 'The company is a small business: usually no advance VAT return is required. It is needed when you owe VAT anyway, e.g. for services from other EU countries (reverse charge) or intra-Community acquisitions above the threshold. Faktura does not include such purchases yet: add them to the return yourself.') }}
 			</NcNoteCard>
 			<p class="muted">
 				{{ report.cashBasis
