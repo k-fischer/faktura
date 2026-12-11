@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-11
+
 ### Added
 - Customers can have several bank accounts (holder, IBAN, BIC), edited in the new "Bank accounts" section of the customer dialog. A new SEPA mandate offers the customer's accounts and fills holder, IBAN and BIC; an account typed in the mandate dialog can be saved at the customer. The mandate keeps its own copy of the account
 
