@@ -6,6 +6,9 @@ Austria and Germany, as a Nextcloud app. Licensed under AGPL-3.0-or-later.
 > **Status:** beta (0.3). Test it with your own data and keep backups;
 > check the generated invoices before you send them.
 
+AI assistants such as Claude can work with Faktura through its built-in
+MCP server, see [docs/mcp.md](docs/mcp.md).
+
 ## Installation
 
 Requirements: Nextcloud 34 or 35, PHP 8.2 or newer with the extensions

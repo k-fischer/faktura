@@ -97,6 +97,12 @@
 - [ ] Receiving Peppol invoices through the same provider into the expense import
 - [ ] UBL: order reference (BT-13) and order line references (BT-132) from the ebInterface fields
 
+## AI assistants (MCP)
+- [x] MCP server in the app (Streamable HTTP, protocol 2024-11-05 to 2026-07-28) with tools for all areas, Nextcloud app password as login, tool groups switchable by admins (default: read and drafts only), see docs/mcp.md
+- [ ] OAuth login for clients that do not support static headers (claude.ai custom connectors): needs protected resource metadata, authorization server metadata and dynamic client registration or client ID metadata documents; Nextcloud's oauth2 app offers none of these (and no PKCE), so either an OIDC provider app or our own small authorization layer
+- [ ] Tool groups per user or per company (today only instance-wide)
+- [ ] Resources/prompts (e.g. "monthly closing" prompt) if clients make use of them
+
 ## Release
 - [x] Release tarball with install and update test (Nextcloud 34/35), GitHub releases from version tags (0.3.0 first beta)
 - [ ] Nextcloud App Store: register the app, signing certificate (maintainer account), signed releases uploaded by the workflow

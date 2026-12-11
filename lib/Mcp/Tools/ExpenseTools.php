@@ -1,0 +1,123 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Mcp\Tools;
+
+use OCA\Faktura\Db\Payment;
+use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Mcp\Args;
+use OCA\Faktura\Mcp\Schema;
+use OCA\Faktura\Mcp\Tool;
+use OCA\Faktura\Mcp\ToolProvider;
+use OCA\Faktura\Service\ExpenseImportService;
+use OCA\Faktura\Service\ExpenseService;
+
+/** Expenses (incoming receipts) of the cash-basis bookkeeping. */
+class ExpenseTools implements ToolProvider {
+	public function __construct(
+		private ExpenseService $expenses,
+		private ExpenseImportService $imports,
+	) {
+	}
+
+	public function tools(): array {
+		$id = Schema::company(['id' => Schema::int('ID of the expense')], ['id']);
+		return [
+			new Tool('list_expenses', 'read', 'List expenses',
+				'Expenses (incoming receipts) of a company. Amounts are integer cents.',
+				Schema::company([
+					'status' => Schema::string('Only this status', ['draft', 'booked']),
+					'year' => Schema::int('Only this year'),
+				]),
+				fn (Args $a, string $u) => $this->expenses->search($u, $a->companyId(), $a->optString('status'), $a->optInt('year')),
+				readOnly: true, idempotent: true),
+			new Tool('get_expense', 'read', 'Get expense', 'An expense with its lines.', $id,
+				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), $a->int('id')),
+				readOnly: true, idempotent: true),
+			new Tool('list_expense_categories', 'read', 'List expense categories',
+				'Categories for expense lines with the tax form field they go to.', Schema::company(),
+				fn (Args $a, string $u) => $this->expenses->categories($u, $a->companyId()),
+				readOnly: true, idempotent: true),
+
+			new Tool('create_expense', 'expenses', 'Create expense',
+				'Creates an expense as draft. Book it with book_expense.', self::schema(true),
+				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), (int)$this->expenses->create($u, $a->companyId(), $a->input())->getId())),
+			new Tool('update_expense', 'expenses', 'Update expense',
+				'Changes a draft expense. Header fields not given stay; "lines" replaces all lines and is required.', self::schema(false),
+				function (Args $a, string $u): array {
+					$companyId = $a->companyId();
+					$id = $a->int('id');
+					$current = $this->expenses->get($u, $companyId, $id)['expense']->jsonSerialize();
+					foreach (['receiptDate', 'paidOn'] as $date) {
+						$current[$date] = $current[$date] !== null ? substr((string)$current[$date], 0, 10) : null;
+					}
+					$this->expenses->update($u, $companyId, $id, array_merge($current, $a->input()));
+					return $this->expenses->get($u, $companyId, $id);
+				}, idempotent: true),
+			new Tool('book_expense', 'expenses', 'Book expense',
+				'Books a draft expense (assigns the number, archives the receipt, makes it immutable).', $id,
+				function (Args $a, string $u): array {
+					$this->expenses->book($u, $a->companyId(), $a->int('id'));
+					return $this->expenses->get($u, $a->companyId(), $a->int('id'));
+				}, destructive: true),
+			new Tool('reverse_expense', 'expenses', 'Reverse expense',
+				'Reverses a booked expense with a counter-entry.',
+				Schema::company(['id' => Schema::int('ID of the booked expense'), 'date' => Schema::date('Date of the reversal, default today')], ['id']),
+				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), (int)$this->expenses->reverse($u, $a->companyId(), $a->int('id'), $a->optString('date'))->getId()),
+				destructive: true),
+			new Tool('delete_expense', 'expenses', 'Delete expense', 'Deletes a draft expense.', $id,
+				function (Args $a, string $u): array {
+					$this->expenses->delete($u, $a->companyId(), $a->int('id'));
+					return ['deleted' => true];
+				}, destructive: true, idempotent: true),
+			new Tool('calculate_travel_allowance', 'expenses', 'Calculate travel allowance',
+				'Mileage allowance and per diem for a business trip, as expense lines to use in create_expense.',
+				Schema::company([
+					'start' => Schema::string('Start, e.g. 2026-12-01T08:00'),
+					'end' => Schema::string('End, e.g. 2026-12-01T18:30'),
+					'km' => Schema::int('Kilometres driven with a private car'),
+					'route' => Schema::string('Route'),
+					'purpose' => Schema::string('Purpose of the trip'),
+				], ['start', 'end']),
+				fn (Args $a, string $u) => $this->expenses->travelAllowance($u, $a->companyId(), $a->string('start'), $a->string('end'),
+					$a->optInt('km') ?? 0, trim((string)$a->optString('route')), trim((string)$a->optString('purpose'))),
+				readOnly: true, idempotent: true),
+			new Tool('import_receipts', 'expenses', 'Import receipts from Files',
+				'Creates draft expenses from receipt files in the user\'s Nextcloud Files (PDF, image, e-invoice XML). E-invoices are read automatically.',
+				Schema::company(['paths' => Schema::array(Schema::string('Path'), 'Paths in Nextcloud Files, e.g. /Belege/rechnung.pdf')], ['paths']),
+				fn (Args $a, string $u) => $this->imports->importPaths($u, $a->companyId(), array_values(array_filter($a->array('paths'), 'is_string')))),
+		];
+	}
+
+	/** @return array<string, mixed> */
+	private static function schema(bool $create): array {
+		$line = Schema::object([
+			'category' => Schema::string('Category', array_keys(ExpenseCategories::LABELS)),
+			'description' => Schema::string('Description'),
+			'amount' => Schema::decimal('Amount (gross or net, see amountsAreGross).'),
+			'vatRate' => Schema::decimal('VAT rate in percent, e.g. "20".'),
+			'deductible' => Schema::bool('Input tax deductible, default true'),
+			'privatePercent' => Schema::decimal('Private share in percent.'),
+		], ['category', 'amount']);
+		$properties = [
+			'supplierName' => Schema::string('Supplier'),
+			'supplierVatId' => Schema::string('Supplier VAT ID'),
+			'supplierCountry' => Schema::string('Supplier country (ISO code)'),
+			'receiptNumber' => Schema::string('Number of the receipt'),
+			'receiptDate' => Schema::date('Receipt date'),
+			'paidOn' => Schema::date('Payment date (counts for the cash-basis report)'),
+			'paymentMethod' => Schema::string('Payment method', Payment::METHODS),
+			'note' => Schema::string('Note'),
+			'amountsAreGross' => Schema::bool('Line amounts include VAT, default true'),
+			'filePath' => Schema::string('Receipt file in Nextcloud Files'),
+			'lines' => Schema::array($line, 'Lines'),
+		];
+		return $create
+			? Schema::company($properties, ['supplierName', 'lines'])
+			: Schema::company(['id' => Schema::int('ID of the draft expense')] + $properties, ['id', 'lines']);
+	}
+}

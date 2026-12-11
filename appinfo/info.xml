@@ -37,6 +37,10 @@ Built for freelancers and small businesses in the DACH region, with first-class 
 		<command>OCA\Faktura\Command\AuditVerify</command>
 		<command>OCA\Faktura\Command\InboxCheck</command>
 	</commands>
+	<settings>
+		<admin>OCA\Faktura\Settings\Admin</admin>
+		<admin-section>OCA\Faktura\Settings\AdminSection</admin-section>
+	</settings>
 	<navigations>
 		<navigation>
 			<name>Faktura</name>
