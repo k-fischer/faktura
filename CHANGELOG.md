@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Releases are signed and published in the Nextcloud App Store automatically
   (code signature in `appinfo/signature.json`).
+- App Store page: detailed description in English and German, screenshots
+  (fictional demo data, `build-tools/demo-data.py`).
 
 ## [0.4.4] - 2026-12-11
 
