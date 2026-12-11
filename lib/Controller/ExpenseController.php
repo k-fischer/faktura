@@ -17,6 +17,7 @@ use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
+use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\DataDownloadResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
@@ -28,6 +29,8 @@ use OCP\IUserSession;
 class ExpenseController extends Controller {
 	use ApiErrors;
 	use CurrentUser;
+
+	private const INLINE_MIME_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
 
 	public function __construct(
 		IRequest $request,
@@ -144,7 +147,16 @@ class ExpenseController extends Controller {
 	public function file(int $companyId, int $id): Response {
 		return $this->handle(function () use ($companyId, $id): Response {
 			$file = $this->expenses->receiptFile($this->userId(), $companyId, $id);
-			return new DataDownloadResponse($file->getContent(), $file->getName(), $file->getMimetype());
+			$response = new DataDownloadResponse($file->getContent(), $file->getName(), $file->getMimetype());
+			// PDFs and plain images are shown beside the form in the expense editor;
+			// anything else (XML, …) stays a download
+			if (in_array($file->getMimetype(), self::INLINE_MIME_TYPES, true)) {
+				$response->addHeader('Content-Disposition', 'inline; filename="' . rawurlencode($file->getName()) . '"');
+				$csp = new ContentSecurityPolicy();
+				$csp->addAllowedFrameAncestorDomain("'self'");
+				$response->setContentSecurityPolicy($csp);
+			}
+			return $response;
 		});
 	}
 }

@@ -685,6 +685,7 @@ T = {
  "Overview": "Übersicht", "Quotes awaiting an answer": "Angebote ohne Antwort", "Recently issued": "Zuletzt ausgestellt",
  "_%n invoice_::_%n invoices_": ["%n Rechnung", "%n Rechnungen"], "{amount} this year": "{amount} im laufenden Jahr",
  # Editor facelift
+ "_+%n day_::_+%n days_": ["+%n Tag", "+%n Tage"],
  "as date": "wie Datum",
  "Unsaved changes": "Ungespeicherte Änderungen",
  "Saving …": "Speichert …",
@@ -722,6 +723,17 @@ T = {
  "Line": "Zeile",
  "Search article …": "Artikel suchen …",
  "+ Discount column": "+ Rabattspalte",
+ "Book …": "Buchen …",
+ "Reverse …": "Stornieren …",
+ "No receipt file yet. E-invoices and PDFs are read automatically.": "Noch keine Belegdatei. E-Rechnungen und PDFs werden automatisch gelesen.",
+ "Replace": "Ersetzen",
+ "Split": "Aufteilung",
+ "Book expense?": "Ausgabe buchen?",
+ "Reverse expense?": "Ausgabe stornieren?",
+ "A reversal is booked on this date. The original stays unchanged.": "Zu diesem Datum wird ein Storno gebucht. Das Original bleibt unverändert.",
+ "Date of the reversal": "Datum des Stornos",
+ "The expense gets a receipt number, the receipt file is copied to the archive and the expense can no longer be changed.": "Die Ausgabe erhält eine Belegnummer, die Belegdatei wird ins Archiv kopiert und die Ausgabe kann danach nicht mehr geändert werden.",
+ "Schedule": "Zeitplan",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

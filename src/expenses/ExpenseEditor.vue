@@ -5,17 +5,36 @@
 
 <template>
 	<div class="expense-editor">
-		<div class="expense-editor__header">
-			<NcButton variant="tertiary" @click="$emit('close')">
-				← {{ t('faktura', 'Expenses') }}
+		<EditorBar
+			:backLabel="t('faktura', 'Expenses')"
+			:title="expense?.number ?? (isNew ? t('faktura', 'New expense') : (expense?.supplierName || t('faktura', 'Expense draft')))"
+			:status="expense ? expenseStatusLabel(expense.status) : ''"
+			:statusClass="booked ? 'final' : ''"
+			:saveState="readonly || loading ? '' : (dirty ? 'dirty' : (isNew ? '' : 'saved'))"
+			@back="$emit('close')">
+			<template v-if="!readonly && !loading">
+				<NcButton :disabled="busy" @click="save()">
+					{{ t('faktura', 'Save draft') }}
+				</NcButton>
+				<NcButton variant="primary" :disabled="busy" @click="book">
+					{{ t('faktura', 'Book …') }}
+				</NcButton>
+			</template>
+			<NcButton
+				v-else-if="canEdit && booked && !expense.reversesId"
+				:disabled="busy"
+				@click="reverse">
+				{{ t('faktura', 'Reverse …') }}
 			</NcButton>
-			<h2>
-				{{ expense?.number ?? (isNew ? t('faktura', 'New expense') : t('faktura', 'Expense draft')) }}
-				<span v-if="expense" class="badge">{{ expenseStatusLabel(expense.status) }}</span>
-			</h2>
-		</div>
-		<NcLoadingIcon v-if="loading" :size="32" />
-		<template v-else>
+			<NcActions v-if="!readonly && !isNew && !loading" forceMenu>
+				<NcActionButton :disabled="busy" @click="remove">
+					{{ t('faktura', 'Delete draft') }}
+				</NcActionButton>
+			</NcActions>
+		</EditorBar>
+
+		<NcLoadingIcon v-if="loading" :size="32" class="expense-editor__loading" />
+		<div v-else class="expense-editor__content">
 			<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
 			<NcNoteCard
 				v-if="booked"
@@ -24,208 +43,229 @@
 					? t('faktura', 'This is a reversal. Booked expenses cannot be changed.')
 					: t('faktura', 'Booked expenses cannot be changed. Reverse the expense and enter it again to correct it.')" />
 
-			<fieldset class="expense-editor__grid" :disabled="readonly">
-				<NcTextField
-					v-model="form.supplierName"
-					:label="t('faktura', 'Supplier')"
-					:error="!!errors.supplierName" />
-				<NcTextField v-model="form.supplierVatId" :label="t('faktura', 'Supplier VAT ID')" />
-				<NcTextField v-model="form.receiptNumber" :label="t('faktura', 'Receipt no.')" />
-				<NcTextField
-					v-model="form.receiptDate"
-					type="date"
-					:label="t('faktura', 'Receipt date')"
-					:error="!!errors.receiptDate" />
-				<NcTextField
-					v-model="form.paidOn"
-					type="date"
-					:label="t('faktura', 'Paid on')"
-					:error="!!errors.paidOn"
-					:helperText="t('faktura', 'Decides the year of the cash-basis accounts')" />
-				<NcSelect
-					v-model="form.paymentMethod"
-					:inputLabel="t('faktura', 'Payment method')"
-					:options="paymentMethodOptions()"
-					:reduce="(o) => o.value"
-					:disabled="readonly" />
-			</fieldset>
+			<div class="expense">
+				<section class="receipt" :aria-label="t('faktura', 'Receipt file')">
+					<iframe
+						v-if="previewKind === 'pdf'"
+						:src="previewUrl + '#view=FitH&navpanes=0&toolbar=0'"
+						:title="fileName"
+						class="receipt__frame" />
+					<img
+						v-else-if="previewKind === 'image'"
+						:src="previewUrl"
+						:alt="fileName ?? form.filePath"
+						class="receipt__image">
+					<div v-else class="receipt__empty">
+						<NcIconSvgWrapper :path="mdiReceiptTextOutline" :size="48" />
+						<p v-if="form.filePath || fileName">
+							{{ form.filePath ?? fileName }}
+						</p>
+						<p v-else class="muted">
+							{{ t('faktura', 'No receipt file yet. E-invoices and PDFs are read automatically.') }}
+						</p>
+					</div>
+					<div class="receipt__bar">
+						<a
+							v-if="fileName && !isNew && !form.filePath"
+							:href="api.expenses.fileUrl(companyId, expense.id)"
+							target="_blank"
+							class="receipt__name">{{ fileName }}</a>
+						<span v-else-if="form.filePath" class="receipt__name">{{ form.filePath }}</span>
+						<NcLoadingIcon v-if="scanning" :size="20" :name="t('faktura', 'Reading receipt …')" />
+						<span class="receipt__spacer" />
+						<NcButton v-if="!readonly" size="small" @click="chooseFile">
+							{{ fileName || form.filePath ? t('faktura', 'Replace') : t('faktura', 'Choose from Files') }}
+						</NcButton>
+						<NcButton
+							v-if="!readonly && (fileName || form.filePath)"
+							size="small"
+							variant="tertiary"
+							@click="clearFile">
+							{{ t('faktura', 'Remove') }}
+						</NcButton>
+					</div>
+				</section>
 
-			<div class="expense-editor__file">
-				<span>{{ t('faktura', 'Receipt file') }}:</span>
-				<a v-if="fileName && !isNew" :href="api.expenses.fileUrl(companyId, expense.id)" target="_blank">{{ fileName }}</a>
-				<span v-else-if="form.filePath">{{ form.filePath }}</span>
-				<span v-else class="muted">{{ t('faktura', 'none') }}</span>
-				<NcButton v-if="!readonly" variant="secondary" @click="chooseFile">
-					{{ t('faktura', 'Choose from Files') }}
-				</NcButton>
-				<NcLoadingIcon v-if="scanning" :size="20" :name="t('faktura', 'Reading receipt …')" />
-				<NcButton v-if="!readonly && (fileName || form.filePath)" variant="tertiary" @click="clearFile">
-					{{ t('faktura', 'Remove') }}
-				</NcButton>
-			</div>
+				<div class="expense__form">
+					<fieldset class="expense__grid sidecard" :disabled="readonly">
+						<NcTextField
+							v-model="form.supplierName"
+							class="expense__wide"
+							:class="{ scanned: scanned.has('supplierName') }"
+							:label="t('faktura', 'Supplier')"
+							:error="!!errors.supplierName" />
+						<NcTextField v-model="form.receiptNumber" :class="{ scanned: scanned.has('receiptNumber') }" :label="t('faktura', 'Receipt no.')" />
+						<NcTextField v-model="form.supplierVatId" :class="{ scanned: scanned.has('supplierVatId') }" :label="t('faktura', 'Supplier VAT ID')" />
+						<NcTextField
+							v-model="form.receiptDate"
+							type="date"
+							:class="{ scanned: scanned.has('receiptDate') }"
+							:label="t('faktura', 'Receipt date')"
+							:error="!!errors.receiptDate" />
+						<NcTextField
+							v-model="form.paidOn"
+							type="date"
+							:label="t('faktura', 'Paid on')"
+							:error="!!errors.paidOn"
+							:helperText="t('faktura', 'Decides the year of the cash-basis accounts')" />
+						<NcSelect
+							v-model="form.paymentMethod"
+							class="expense__wide"
+							:inputLabel="t('faktura', 'Payment method')"
+							:options="paymentMethodOptions()"
+							:reduce="(o) => o.value"
+							:disabled="readonly" />
+					</fieldset>
 
-			<NcCheckboxRadioSwitch v-model="form.amountsAreGross" type="switch" :disabled="readonly">
-				{{ t('faktura', 'Amounts include VAT (gross)') }}
-			</NcCheckboxRadioSwitch>
+					<section class="sidecard">
+						<div class="expense__lineshead">
+							<h3>{{ t('faktura', 'Split') }}</h3>
+							<NcCheckboxRadioSwitch v-model="form.amountsAreGross" type="switch" :disabled="readonly">
+								{{ t('faktura', 'Amounts include VAT (gross)') }}
+							</NcCheckboxRadioSwitch>
+						</div>
+						<div
+							v-for="(line, i) in form.lines"
+							:key="i"
+							class="eline"
+							:class="{ scanned: scannedLines }">
+							<NcSelect
+								v-model="line.category"
+								class="eline__category"
+								:inputLabel="t('faktura', 'Category')"
+								:options="categories"
+								:reduce="(o) => o.key"
+								:clearable="false"
+								:disabled="readonly"
+								label="text" />
+							<NcTextField
+								v-model="line.description"
+								class="eline__description"
+								:label="t('faktura', 'Description')"
+								:disabled="readonly" />
+							<NcTextField
+								v-model="line.amount"
+								class="eline__amount"
+								:label="form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net')"
+								inputmode="decimal"
+								:error="!!errors['lines.' + i + '.amount']"
+								:disabled="readonly" />
+							<NcTextField
+								v-model="line.vatRate"
+								class="eline__small"
+								:label="t('faktura', 'VAT %')"
+								inputmode="decimal"
+								:disabled="readonly" />
+							<NcTextField
+								v-model="line.privatePercent"
+								class="eline__small"
+								:label="t('faktura', 'Private %')"
+								inputmode="decimal"
+								:disabled="readonly" />
+							<NcCheckboxRadioSwitch v-model="line.deductible" class="eline__deductible" :disabled="readonly || smallBusiness">
+								{{ t('faktura', 'Input tax deductible') }}
+							</NcCheckboxRadioSwitch>
+							<span class="eline__tax num">
+								{{ t('faktura', 'VAT') }} {{ preview(line)?.tax ?? '–' }}
+							</span>
+							<NcButton
+								v-if="!readonly && form.lines.length > 1"
+								class="eline__remove"
+								variant="tertiary"
+								size="small"
+								:aria-label="t('faktura', 'Remove line')"
+								@click="form.lines.splice(i, 1)">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiClose" :size="18" />
+								</template>
+							</NcButton>
+						</div>
+						<div v-if="!readonly" class="expense__actions">
+							<NcButton @click="form.lines.push(emptyExpenseLine())">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiPlus" />
+								</template>
+								{{ t('faktura', 'Line') }}
+							</NcButton>
+							<NcButton variant="tertiary" @click="trip = true">
+								{{ t('faktura', 'Add business trip') }}
+							</NcButton>
+						</div>
+						<p v-if="tripNote" class="muted">
+							{{ tripNote }}
+						</p>
+					</section>
 
-			<div class="expense-editor__scroll">
-				<table class="expense-editor__lines">
-					<thead>
-						<tr>
-							<th>{{ t('faktura', 'Category') }}</th>
-							<th>{{ t('faktura', 'Description') }}</th>
-							<th>{{ form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net') }}</th>
-							<th>{{ t('faktura', 'VAT %') }}</th>
-							<th>{{ t('faktura', 'Private %') }}</th>
-							<th>{{ t('faktura', 'Input tax deductible') }}</th>
-							<th class="num">
-								{{ t('faktura', 'VAT') }}
-							</th>
-							<th />
-						</tr>
-					</thead>
-					<tbody>
-						<tr v-for="(line, i) in form.lines" :key="i">
-							<td class="expense-editor__category">
-								<NcSelect
-									v-model="line.category"
-									:inputLabel="t('faktura', 'Category')"
-									:labelOutside="true"
-									:options="categories"
-									:reduce="(o) => o.key"
-									:clearable="false"
-									:disabled="readonly"
-									label="text" />
-							</td>
-							<td>
-								<NcTextField
-									v-model="line.description"
-									:label="t('faktura', 'Description')"
-									:labelOutside="true"
-									:disabled="readonly" />
-							</td>
-							<td class="expense-editor__amount">
-								<NcTextField
-									v-model="line.amount"
-									:label="t('faktura', 'Amount')"
-									:labelOutside="true"
-									inputmode="decimal"
-									:error="!!errors['lines.' + i + '.amount']"
-									:disabled="readonly" />
-							</td>
-							<td class="expense-editor__small">
-								<NcTextField
-									v-model="line.vatRate"
-									:label="t('faktura', 'VAT %')"
-									:labelOutside="true"
-									inputmode="decimal"
-									:disabled="readonly" />
-							</td>
-							<td class="expense-editor__small">
-								<NcTextField
-									v-model="line.privatePercent"
-									:label="t('faktura', 'Private %')"
-									:labelOutside="true"
-									inputmode="decimal"
-									:disabled="readonly" />
-							</td>
-							<td>
-								<NcCheckboxRadioSwitch v-model="line.deductible" :disabled="readonly || smallBusiness" />
-							</td>
-							<td class="num">
-								{{ preview(line)?.tax ?? '–' }}
-							</td>
-							<td>
-								<NcButton
-									v-if="!readonly"
-									variant="tertiary"
-									:aria-label="t('faktura', 'Remove line')"
-									@click="form.lines.splice(i, 1)">
-									×
-								</NcButton>
-							</td>
-						</tr>
-					</tbody>
-				</table>
+					<section class="sidecard totals">
+						<div><span>{{ t('faktura', 'Net') }}</span><span>{{ formatMoney(totals.net, currency) }}</span></div>
+						<div><span>{{ t('faktura', 'VAT') }}</span><span>{{ formatMoney(totals.tax, currency) }}</span></div>
+						<div class="totals__gross">
+							<span>{{ t('faktura', 'Gross') }}</span><span>{{ formatMoney(totals.gross, currency) }}</span>
+						</div>
+						<div v-if="expense && !isNew" class="muted">
+							<span>{{ t('faktura', 'Deductible input tax') }}</span><span>{{ formatMoney(expense.deductibleTax, currency) }}</span>
+						</div>
+						<p v-if="smallBusiness" class="muted">
+							{{ t('faktura', 'Small business: input tax cannot be deducted, the gross amount is the expense.') }}
+						</p>
+					</section>
+
+					<NcTextArea v-model="form.note" :label="t('faktura', 'Note')" :disabled="readonly" />
+				</div>
 			</div>
-			<div v-if="!readonly" class="expense-editor__actions">
-				<NcButton variant="secondary" @click="form.lines.push(emptyExpenseLine())">
-					{{ t('faktura', 'Add line') }}
-				</NcButton>
-				<NcButton variant="secondary" @click="trip = true">
-					{{ t('faktura', 'Add business trip') }}
-				</NcButton>
-			</div>
-			<p v-if="tripNote" class="muted">
-				{{ tripNote }}
-			</p>
+			<NcDialog
+				v-if="confirm"
+				:name="{ book: t('faktura', 'Book expense?'), reverse: t('faktura', 'Reverse expense?'), delete: t('faktura', 'Delete this draft?') }[confirm.kind]"
+				:buttons="[
+					{ label: t('faktura', 'Cancel'), callback: () => { confirm = null } },
+					confirm.kind === 'book'
+						? { label: t('faktura', 'Book'), variant: 'primary', callback: doBook }
+						: confirm.kind === 'reverse'
+							? { label: t('faktura', 'Reverse'), variant: 'primary', callback: doReverse }
+							: { label: t('faktura', 'Delete'), variant: 'error', callback: doRemove },
+				]"
+				@update:open="(open) => { if (!open) confirm = null }">
+				<p v-if="confirm.kind === 'book'">
+					{{ t('faktura', 'The expense gets a receipt number, the receipt file is copied to the archive and the expense can no longer be changed.') }}
+				</p>
+				<template v-else-if="confirm.kind === 'reverse'">
+					<p>{{ t('faktura', 'A reversal is booked on this date. The original stays unchanged.') }}</p>
+					<NcTextField v-model="confirm.date" type="date" :label="t('faktura', 'Date of the reversal')" />
+				</template>
+			</NcDialog>
 			<TripDialog
 				v-if="trip"
 				:companyId="companyId"
 				@close="trip = false"
 				@add="addTrip" />
-			<p v-if="smallBusiness" class="muted">
-				{{ t('faktura', 'Small business: input tax cannot be deducted, the gross amount is the expense.') }}
-			</p>
-
-			<dl class="expense-editor__totals">
-				<dt>{{ t('faktura', 'Net') }}</dt>
-				<dd>{{ formatMoney(totals.net, currency) }}</dd>
-				<dt>{{ t('faktura', 'VAT') }}</dt>
-				<dd>{{ formatMoney(totals.tax, currency) }}</dd>
-				<dt>{{ t('faktura', 'Gross') }}</dt>
-				<dd>{{ formatMoney(totals.gross, currency) }}</dd>
-				<template v-if="expense && !isNew">
-					<dt>{{ t('faktura', 'Deductible input tax') }}</dt>
-					<dd>{{ formatMoney(expense.deductibleTax, currency) }}</dd>
-				</template>
-			</dl>
-
-			<NcTextArea v-model="form.note" :label="t('faktura', 'Note')" :disabled="readonly" />
-
-			<div class="expense-editor__actions">
-				<template v-if="!readonly">
-					<NcButton variant="primary" :disabled="busy" @click="save()">
-						{{ t('faktura', 'Save draft') }}
-					</NcButton>
-					<NcButton variant="secondary" :disabled="busy" @click="book">
-						{{ t('faktura', 'Book') }}
-					</NcButton>
-					<NcButton
-						v-if="!isNew"
-						variant="error"
-						:disabled="busy"
-						@click="remove">
-						{{ t('faktura', 'Delete draft') }}
-					</NcButton>
-				</template>
-				<NcButton
-					v-else-if="canEdit && booked && !expense.reversesId"
-					variant="secondary"
-					:disabled="busy"
-					@click="reverse">
-					{{ t('faktura', 'Reverse') }}
-				</NcButton>
-			</div>
-		</template>
+		</div>
 	</div>
 </template>
 
 <script setup>
+import { mdiClose, mdiPlus, mdiReceiptTextOutline } from '@mdi/js'
 import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
+import { generateUrl } from '@nextcloud/router'
 import { computed, onMounted, ref } from 'vue'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import EditorBar from '../components/EditorBar.vue'
 import TripDialog from './TripDialog.vue'
 import { api } from '../api.js'
+import { localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
 import { applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, missingExpenseText, scanText, splitLine } from '../expenses.js'
+import { inputDecimal } from '../format.js'
 import { centsToDecimal, parseE6 } from '../money.js'
 
 const props = defineProps({
@@ -252,6 +292,26 @@ const tripNote = ref('')
 const booked = computed(() => expense.value?.status === 'booked')
 const canEdit = computed(() => !props.viewer)
 const readonly = computed(() => !canEdit.value || booked.value)
+/** header fields and lines filled in from the last receipt scan, highlighted until saved */
+const scanned = ref(new Set())
+const scannedLines = ref(false)
+const savedJson = ref('')
+const dirty = computed(() => !readonly.value && JSON.stringify(payload()) !== savedJson.value)
+
+/** What the receipt pane can show: the stored file, or an image just picked from Files */
+const previewKind = computed(() => {
+	const name = (form.value.filePath ?? fileName.value ?? '').toLowerCase()
+	if (form.value.filePath) {
+		return /\.(png|jpe?g|webp)$/.test(name) ? 'image' : null
+	}
+	if (!fileName.value || isNew.value) {
+		return null
+	}
+	return name.endsWith('.pdf') ? 'pdf' : (/\.(png|jpe?g|webp)$/.test(name) ? 'image' : null)
+})
+const previewUrl = computed(() => (form.value.filePath
+	? generateUrl('/core/preview.png?file={file}&x=800&y=1100&a=1', { file: form.value.filePath })
+	: api.expenses.fileUrl(props.companyId, expense.value?.id)))
 
 /** @return {object} empty form */
 function blankForm() {
@@ -310,9 +370,9 @@ function fill(data) {
 		lines: data.lines.map((l) => ({
 			category: l.category,
 			description: l.description ?? '',
-			amount: centsToDecimal(l.net + l.tax),
-			vatRate: e6ToDecimal(l.vatRateE6),
-			privatePercent: e6ToDecimal(l.privatePercentE6),
+			amount: inputDecimal(centsToDecimal(l.net + l.tax)),
+			vatRate: inputDecimal(e6ToDecimal(l.vatRateE6)),
+			privatePercent: inputDecimal(e6ToDecimal(l.privatePercentE6)),
 			deductible: !!l.deductible,
 		})),
 	}
@@ -320,6 +380,9 @@ function fill(data) {
 		form.value.lines.push(emptyExpenseLine())
 	}
 	loadedLines.value = JSON.stringify([form.value.lines, form.value.amountsAreGross])
+	savedJson.value = JSON.stringify(payload())
+	scanned.value = new Set()
+	scannedLines.value = false
 }
 
 /** @return {object} request body */
@@ -381,14 +444,22 @@ async function save(quiet = false) {
 	}
 }
 
+/** Open confirmation: { kind: 'book' | 'reverse' | 'delete', date } */
+const confirm = ref(null)
+
+/** Saves, then asks before booking */
 async function book() {
 	const id = await save(true)
-	if (id === null || !window.confirm(t('faktura', 'Book this expense? It gets a receipt number, the receipt file is copied to the archive and the expense can no longer be changed.'))) {
-		return
+	if (id !== null) {
+		confirm.value = { kind: 'book' }
 	}
+}
+
+async function doBook() {
+	confirm.value = null
 	busy.value = true
 	try {
-		fill(await api.expenses.book(props.companyId, id))
+		fill(await api.expenses.book(props.companyId, expense.value.id))
 		showSuccess(t('faktura', 'Expense booked'))
 	} catch (e) {
 		message.value = { type: 'error', text: e.missing?.length ? missingExpenseText(e.missing) : e.message }
@@ -397,11 +468,13 @@ async function book() {
 	}
 }
 
-async function reverse() {
-	const date = window.prompt(t('faktura', 'Date of the reversal (YYYY-MM-DD)'), new Date().toISOString().slice(0, 10))
-	if (date === null) {
-		return
-	}
+function reverse() {
+	confirm.value = { kind: 'reverse', date: localToday() }
+}
+
+async function doReverse() {
+	const date = confirm.value.date
+	confirm.value = null
 	busy.value = true
 	try {
 		const data = await api.expenses.reverse(props.companyId, expense.value.id, date)
@@ -414,10 +487,12 @@ async function reverse() {
 	}
 }
 
-async function remove() {
-	if (!window.confirm(t('faktura', 'Delete this draft?'))) {
-		return
-	}
+function remove() {
+	confirm.value = { kind: 'delete' }
+}
+
+async function doRemove() {
+	confirm.value = null
 	try {
 		await api.expenses.remove(props.companyId, expense.value.id)
 		emit('close')
@@ -447,7 +522,11 @@ const scanning = ref(false)
 
 /** @param {object} suggestion receipt-scan suggestion */
 function showScan(suggestion) {
+	const keys = ['supplierName', 'supplierVatId', 'receiptNumber', 'receiptDate']
+	const before = Object.fromEntries(keys.map((k) => [k, form.value[k]]))
 	const linesTaken = applyScan(form.value, suggestion)
+	scanned.value = new Set(keys.filter((k) => form.value[k] !== before[k]))
+	scannedLines.value = linesTaken
 	const warn = suggestion.warnings.length > 0 || !linesTaken
 	message.value = { type: warn ? 'warning' : 'info', text: scanText(suggestion, linesTaken) }
 }
@@ -507,6 +586,8 @@ onMounted(async () => {
 		categories.value = list.map((c) => ({ ...c, text: c.formField ? `${c.label} (${c.formField.split(' ')[0]})` : c.label }))
 		if (!isNew.value) {
 			fill(await api.expenses.get(props.companyId, props.id))
+		} else {
+			savedJson.value = JSON.stringify(payload())
 		}
 	} catch (e) {
 		message.value = { type: 'error', text: e.message }
@@ -518,100 +599,209 @@ onMounted(async () => {
 
 <style scoped>
 .expense-editor {
-	box-sizing: border-box;
-	padding: 16px 24px 48px 56px;
-	max-width: 1200px;
+	min-height: 100%;
+}
+
+.expense-editor__loading {
+	margin-top: 48px;
+}
+
+.expense-editor__content {
+	padding: 16px 16px 48px;
+	max-width: 1440px;
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
 }
 
-.expense-editor__header {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-}
-
-.expense-editor__header h2 {
-	margin: 0;
-}
-
-.expense-editor__grid {
+/* Receipt on the left, what it says on the right */
+.expense {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-	gap: 12px;
-	border: none;
-	padding: 0;
-	margin: 0;
+	grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+	gap: 16px;
 	align-items: start;
 }
 
-.expense-editor__file {
+.receipt {
+	position: sticky;
+	top: 72px;
 	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex-wrap: wrap;
+	flex-direction: column;
+	background-color: var(--color-background-dark);
+	border-radius: var(--border-radius-container, 12px);
+	overflow: hidden;
 }
 
-.expense-editor__file a {
+.receipt__frame,
+.receipt__image,
+.receipt__empty {
+	width: 100%;
+	height: calc(100vh - 220px);
+	min-height: 360px;
+	border: none;
+}
+
+.receipt__frame {
+	background-color: white;
+}
+
+.receipt__image {
+	object-fit: contain;
+	object-position: top;
+}
+
+.receipt__empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 24px;
+	text-align: center;
+	color: var(--color-text-maxcontrast);
+	overflow-wrap: anywhere;
+}
+
+.receipt__bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 10px;
+	border-top: 1px solid var(--color-border);
+	background-color: var(--color-main-background);
+}
+
+.receipt__name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+a.receipt__name {
 	text-decoration: underline;
 }
 
-.expense-editor__scroll {
-	overflow-x: auto;
+.receipt__spacer {
+	flex: 1;
 }
 
-.expense-editor__lines {
-	width: 100%;
-	border-collapse: collapse;
+.expense__form {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
 }
 
-.expense-editor__lines th {
-	text-align: start;
-	color: var(--color-text-maxcontrast);
-	font-weight: normal;
-	padding: 4px;
+.sidecard {
+	background-color: var(--color-main-background);
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-container, 12px);
+	padding: 14px 16px;
+	margin: 0;
 }
 
-.expense-editor__lines td {
-	padding: 4px;
-	vertical-align: middle;
+.sidecard h3 {
+	margin: 0;
+	font-size: 1em;
+	font-weight: bold;
 }
 
-.expense-editor__category {
-	min-width: 320px;
-}
-
-.expense-editor__amount {
-	min-width: 110px;
-}
-
-.expense-editor__small {
-	width: 90px;
-}
-
-.expense-editor__totals {
+.expense__grid {
 	display: grid;
-	grid-template-columns: max-content max-content;
-	gap: 4px 24px;
-	margin-inline-start: auto;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px 14px;
+	align-items: start;
+}
+
+.expense__grid > * {
+	margin: 0 !important;
+}
+
+.expense__wide {
+	grid-column: 1 / -1;
+}
+
+.expense__lineshead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.eline {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: 10px;
+	align-items: center;
+	position: relative;
+	padding: 12px 28px 12px 0;
+	border-top: 1px solid var(--color-border);
+}
+
+.eline > * {
+	margin: 0 !important;
+}
+
+.eline__category,
+.eline__description {
+	grid-column: span 3;
+}
+
+.eline__amount,
+.eline__deductible {
+	grid-column: span 2;
+}
+
+.eline__tax {
+	grid-column: 1 / -1;
+	text-align: end;
+	color: var(--color-text-maxcontrast);
+	white-space: nowrap;
+}
+
+.eline__remove {
+	position: absolute !important;
+	inset-inline-end: -8px;
+	top: -2px;
+}
+
+.expense__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+/* Values read from the receipt: check before booking */
+.scanned :deep(input),
+.eline.scanned {
+	box-shadow: inset 3px 0 0 var(--color-primary-element);
+}
+
+.totals {
 	font-variant-numeric: tabular-nums;
 }
 
-.expense-editor__totals dt,
-.expense-editor__totals dd {
-	margin: 0;
-	padding: 0;
-	height: auto;
-}
-
-.expense-editor__totals dd {
-	text-align: end;
-}
-
-.expense-editor__actions {
+.totals > div {
 	display: flex;
-	gap: 8px;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 2px 0;
+}
+
+.totals__gross {
+	margin-top: 6px;
+	padding-top: 8px !important;
+	border-top: 1px solid var(--color-border-dark);
+	font-size: 1.3em;
+	font-weight: bold;
+}
+
+.totals p {
+	margin: 6px 0 0;
 }
 
 .muted {
@@ -619,15 +809,40 @@ onMounted(async () => {
 }
 
 .num {
-	text-align: end !important;
 	font-variant-numeric: tabular-nums;
 }
 
-.badge {
-	border-radius: var(--border-radius-pill);
-	padding: 2px 10px;
-	font-size: 0.8em;
-	font-weight: normal;
-	background-color: var(--color-background-dark);
+@media (max-width: 1100px) {
+	.expense {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.receipt {
+		position: static;
+	}
+
+	.receipt__frame,
+	.receipt__image,
+	.receipt__empty {
+		height: 50vh;
+	}
+}
+
+@media (max-width: 600px) {
+	.expense-editor__content {
+		padding: 8px 8px 48px;
+	}
+
+	.expense__grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.eline > * {
+		grid-column: 1 / -1;
+	}
+
+	.eline > .eline__small {
+		grid-column: span 3;
+	}
 }
 </style>
