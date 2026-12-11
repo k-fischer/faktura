@@ -448,6 +448,20 @@ const articleColumns = computed(() => [
 ])
 </script>
 
+<style>
+/* Dialog buttons keep their full label: wrap to a new row instead of
+   shrinking and cutting the text with an ellipsis. */
+.dialog__actions {
+	flex-wrap: wrap;
+	row-gap: 8px;
+}
+
+.dialog__actions .button-vue {
+	flex-shrink: 0;
+	max-width: 100%;
+}
+</style>
+
 <style scoped>
 .faktura-loading {
 	margin-top: 30vh;

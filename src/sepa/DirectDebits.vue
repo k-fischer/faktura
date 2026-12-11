@@ -172,7 +172,7 @@
 									</NcButton>
 									<NcActions v-if="!viewer && run.status === 'created'">
 										<NcActionButton @click="markPaid(run)">
-											{{ t('faktura', 'Book as paid …') }}
+											{{ t('faktura', 'Book as paid') }}
 										</NcActionButton>
 										<NcActionButton @click="cancelRun(run)">
 											{{ t('faktura', 'Cancel (not sent to the bank)') }}
@@ -239,7 +239,7 @@
 							<td>
 								<NcActions v-if="!viewer && m.status !== 'revoked'">
 									<NcActionButton @click="editing = { mandate: m }">
-										{{ t('faktura', 'Edit …') }}
+										{{ t('faktura', 'Edit') }}
 									</NcActionButton>
 									<NcActionButton @click="revoke(m)">
 										{{ t('faktura', 'Revoke') }}
