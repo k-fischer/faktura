@@ -458,4 +458,13 @@ const articleColumns = computed(() => [
 .faktura-nav-footer {
 	padding: 8px;
 }
+
+/*
+ * The navigation body above the list only holds the "New invoice" button.
+ * Nextcloud styles it with overflow-y: scroll, which shows an empty
+ * scrollbar next to the button where scrollbars are always visible (Windows).
+ */
+:deep(.app-navigation__body) {
+	overflow: visible;
+}
 </style>
