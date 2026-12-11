@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Own sender account per company (Company settings → E-mail): invoices, quotes and reminders go out through the company's SMTP server, e.g. from invoice@your-company.com, instead of the address of the Nextcloud instance. Optional copy in the "Sent" folder of the mailbox (IMAP), connection test with test e-mail, server and password can be taken over from the receipt inbox (docs/mail.md).
 - Releases are signed and published in the Nextcloud App Store automatically
   (code signature in `appinfo/signature.json`).
 - App Store page: detailed description in English and German, screenshots

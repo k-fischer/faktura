@@ -66,6 +66,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setReceiptsFolder(?string $receiptsFolder)
  * @method ?string getArchiveUserId() Nextcloud user whose files hold the archive
  * @method void setArchiveUserId(?string $archiveUserId)
+ * @method ?string getMailAccount() JSON, see Mail\MailAccountSettings
+ * @method void setMailAccount(?string $mailAccount)
+ * @method ?string getMailSecret() SMTP password, encrypted with ICrypto
+ * @method void setMailSecret(?string $mailSecret)
  * @method int getCreatedAt()
  * @method void setCreatedAt(int $createdAt)
  * @method int getUpdatedAt()
@@ -99,6 +103,8 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $bankCsvMapping = null;
 	protected ?string $accountingSettings = null;
 	protected ?string $sepaCreditorId = null;
+	protected ?string $mailAccount = null;
+	protected ?string $mailSecret = null;
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
 
@@ -130,6 +136,8 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('bankCsvMapping', 'string');
 		$this->addType('accountingSettings', 'string');
 		$this->addType('sepaCreditorId', 'string');
+		$this->addType('mailAccount', 'string');
+		$this->addType('mailSecret', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');
 	}
@@ -137,8 +145,8 @@ class Company extends Entity implements \JsonSerializable {
 	public function jsonSerialize(): array {
 		$data = ['id' => $this->getId()];
 		foreach (array_keys($this->getFieldTypes()) as $field) {
-			// the design has its own endpoint
-			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings'], true)) {
+			// these have their own endpoints; the mail password never leaves the server
+			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret'], true)) {
 				$data[$field] = $this->$field;
 			}
 		}

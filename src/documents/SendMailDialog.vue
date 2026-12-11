@@ -51,6 +51,9 @@
 			<p class="send-mail__attachments">
 				{{ t('faktura', 'Attachments') }}: {{ form.attachments.join(', ') }}
 			</p>
+			<p v-if="form.mailServer?.state === 'company'" class="send-mail__hint">
+				{{ t('faktura', 'Sent from {email}.', { email: form.mailServer.from }) }}
+			</p>
 			<p v-if="form.replyTo" class="send-mail__hint">
 				{{ t('faktura', 'Replies go to {email}.', { email: form.replyTo }) }}
 			</p>
