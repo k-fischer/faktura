@@ -28,6 +28,7 @@ class McpSettings {
 		'payments' => ['Payments and reminders', 'Record and delete payments, issue reminders (dunning).', false],
 		'master_data' => ['Customers and articles', 'Create, change, archive and delete customers and articles, check VAT IDs with VIES.', false],
 		'expenses' => ['Expenses', 'Create, change, book, reverse and delete expenses, travel allowances, receipt import from Nextcloud Files.', false],
+		'inbox' => ['Receipt inbox', 'Mailboxes and folders checked for incoming invoices: list, set up, change, delete and check them now.', false],
 		'recurring' => ['Recurring invoices', 'Create, change and delete schedules of recurring invoices.', false],
 		'bank' => ['Bank', 'Bank accounts, bank statement import, matching transactions to invoices.', false],
 		'sepa' => ['SEPA direct debit', 'SEPA mandates and direct debit runs (pain.008).', false],
