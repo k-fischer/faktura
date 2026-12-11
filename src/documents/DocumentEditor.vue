@@ -395,21 +395,24 @@
 			</div>
 		</div>
 
-		<NcDialog
+		<ConfirmDialog
 			v-if="confirmFinalize"
-			size="normal"
 			:name="t('faktura', 'Finalize document?')"
 			:buttons="[
-				{ label: t('faktura', 'Cancel'), callback: () => { confirmFinalize = false } },
-				{ label: t('faktura', 'Finalize only'), callback: () => finalize(false) },
+				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { confirmFinalize = false } },
+				{ label: t('faktura', 'Finalize only'), variant: 'secondary', callback: () => finalize(false) },
 				{ label: t('faktura', 'Finalize and send by e-mail'), variant: 'primary', callback: () => finalize(true) },
 			]"
 			@update:open="(open) => { if (!open) confirmFinalize = false }">
-			<p>{{ t('faktura', 'The document gets its number and can no longer be changed. PDF and e-invoice are stored in your files.') }}</p>
+			<ul class="confirm-dialog__facts">
+				<li>{{ t('faktura', 'The document gets the next number.') }}</li>
+				<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
+				<li>{{ t('faktura', 'PDF and e-invoice are stored in your files.') }}</li>
+			</ul>
 			<p v-if="customerEmail" class="muted">
 				{{ t('faktura', '"Finalize and send by e-mail" then opens the e-mail to {email} for review before sending.', { email: customerEmail }) }}
 			</p>
-		</NcDialog>
+		</ConfirmDialog>
 
 		<RecurringDialog
 			v-if="scheduleEdit && schedule"
@@ -456,13 +459,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import DateField from '../components/DateField.vue'
 import EditorBar from '../components/EditorBar.vue'
 import EntityDialog from '../components/EntityDialog.vue'

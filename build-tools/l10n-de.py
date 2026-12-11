@@ -9,6 +9,11 @@ Interim solution until the app is on Nextcloud's Transifex. Wording avoids
 import json, pathlib
 
 T = {
+ "The document gets the next number.": "Der Beleg bekommt die nächste Nummer.",
+ "It can no longer be changed afterwards.": "Danach ist keine Änderung mehr möglich.",
+ "PDF and e-invoice are stored in your files.": "PDF und E-Rechnung werden in den Dateien abgelegt.",
+ "The expense gets the next receipt number.": "Die Ausgabe bekommt die nächste Belegnummer.",
+ "The receipt file is copied to the archive.": "Die Belegdatei wird ins Archiv kopiert.",
  "Accept and create invoice": "Annehmen & Rechnung erstellen", "Mark as rejected": "Als abgelehnt markieren",
  "Faktura": "Faktura",
  "Archived": "Archiviert", "Article number": "Artikelnummer", "Articles": "Artikel",
@@ -725,7 +730,7 @@ T = {
  "No receipt file yet. E-invoices and PDFs are read automatically.": "Noch keine Belegdatei. E-Rechnungen und PDFs werden automatisch gelesen.",
  "Replace": "Ersetzen",
  "Split": "Aufteilung",
- "Book expense?": "Ausgabe buchen?",
+ "Book expense?": "Ausgabe festschreiben?",
  "Reverse expense?": "Ausgabe stornieren?",
  "A reversal is booked on this date. The original stays unchanged.": "Zu diesem Datum wird ein Storno gebucht. Das Original bleibt unverändert.",
  "Date of the reversal": "Datum des Stornos",
