@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - Dialog buttons no longer get cut off with "…" (e.g. "Finalize document?" showed "Abbre…", "Nur festsc…"). Buttons keep their full label and wrap to a new row when space runs out; the finalize dialog is wider.
+- Invoices of a company without an IBAN no longer ask to pay "to the account below" when no account is shown. The design settings now warn that payment box and QR code need an IBAN and link to the company settings.
 
 ### Changed
 - Buttons that do more than their main step say so: "Finalize and send by e-mail", "Accept and create invoice" (marks the quote as accepted), "Mark as rejected", "Book payment" instead of "Confirm" in the bank import.

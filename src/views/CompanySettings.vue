@@ -35,7 +35,12 @@
 				</div>
 			</form>
 		</template>
-		<DesignSettings v-else-if="activeTab === 'design'" :companyId="company.id" :canEdit="canEdit" />
+		<DesignSettings
+			v-else-if="activeTab === 'design'"
+			:companyId="company.id"
+			:canEdit="canEdit"
+			:missingIban="!company.iban"
+			:currency="company.currency || 'EUR'" />
 		<DunningSettings v-else-if="activeTab === 'dunning'" :companyId="company.id" :canEdit="canEdit" />
 		<InboxSettings v-else-if="activeTab === 'inbox'" :companyId="company.id" :canEdit="canEdit" />
 		<MemberSettings v-else-if="activeTab === 'members'" :companyId="company.id" :canEdit="canEdit" />
