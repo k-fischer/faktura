@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
 ### Added
 - Backup export (Company settings → Backup): one ZIP per company with all records as JSON and CSV and all invoices (PDF/A-3 with ZUGFeRD XML), e-invoice XML, reminders and receipts, plus a manifest with SHA-256 checksums. Readable without Faktura, e.g. for a tax audit or to move to another program. "Back up now" stores it in a folder of your Nextcloud files (default `Faktura/Sicherungen`), "Download a backup" downloads it directly. Optional automatic backups daily, weekly or monthly as a background job, keeping the last N backups (default 12); failures are shown and notified. "Check" verifies a stored backup. Admins: `occ faktura:backup:run` and `occ faktura:backup:verify`. New MCP tool group "Backup" (off by default). See docs/backup.md
 - Own sender account per company (Company settings → E-mail): invoices, quotes and reminders go out through the company's SMTP server, e.g. from invoice@your-company.com, instead of the address of the Nextcloud instance. Optional copy in the "Sent" folder of the mailbox (IMAP), connection test with test e-mail, server and password can be taken over from the receipt inbox (docs/mail.md).
@@ -13,7 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   (code signature in `appinfo/signature.json`).
 - App Store page: detailed description in English and German, screenshots
   (fictional demo data, `build-tools/demo-data.py`).
-
 - "Show advance VAT return for small businesses" in the company settings (Tax): small businesses no longer see the advance VAT return (UVA / UStVA) in the navigation unless this is turned on, e.g. because they owe VAT for services from other EU countries (reverse charge). The report explains when a small business still has to file.
 
 ### Fixed
@@ -33,7 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.4.4] - 2026-12-11
 
 ### Fixed
-- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - After updating from an earlier 0.4 release, lists of invoices, quotes and other pages could fail with "Request failed with status code 500" ("bankAccounts is not a valid attribute") until the web server was restarted. All release archives gave their files the same date, so PHP kept running the previous version's code. Files in the archive now carry the release's date
 
 ### Changed
@@ -56,7 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Customer and article dialogs are larger and laid out like the new editors: a header that previews the entry while it is typed (name, customer number and place, or net and gross price per unit), every section as a card with a section list on the side that shows filled fields and errors, and fields sized to their content (postal code narrow, street wide). The archive switch moved into the header. Replaces the tabs of 0.4.1
 
 ### Fixed
-- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - The customer and article dialogs closed after a save the server rejected, so its error messages were never shown
 - The mandate type "Recurring" was shown as "Abo-Rechnungen" in German
 
@@ -73,7 +72,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Templates of recurring invoices show their schedule (frequency, next invoice, status) beside the template, with "Edit schedule" and "Pause"/"Resume"
 
 ### Fixed
-- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - An empty scrollbar appeared next to the "New invoice" button in the navigation on systems with always visible scrollbars (Windows)
 
 ## [0.4.0] - 2026-12-10
@@ -103,7 +101,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Companies without a saved design get the "Klar" layout; saved designs keep their layout
 
 ### Fixed
-- The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - Unsaved changes in a draft were lost when leaving it with "Back" or the navigation; they are now saved, and a failed save keeps the editor open
 - "New invoice" followed by "Back" left an empty draft in the list
 - After creating the own company, the app now opens the customer list as intended
