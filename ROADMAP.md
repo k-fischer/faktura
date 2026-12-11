@@ -98,7 +98,7 @@
 - [ ] UBL: order reference (BT-13) and order line references (BT-132) from the ebInterface fields
 
 ## AI assistants (MCP)
-- [x] MCP server in the app (Streamable HTTP, protocol 2024-11-05 to 2026-07-28) with tools for all areas, Nextcloud app password as login, tool groups switchable by admins (default: read and drafts only), see docs/mcp.md
+- [x] MCP server in the app (Streamable HTTP, protocol 2024-11-05 to 2026-07-28) with tools for all areas, Nextcloud app password as login, off until an admin enables it, tool groups switchable by admins (default: read and drafts only), see docs/mcp.md
 - [ ] OAuth login for clients that do not support static headers (claude.ai custom connectors): needs protected resource metadata, authorization server metadata and dynamic client registration or client ID metadata documents; Nextcloud's oauth2 app offers none of these (and no PKCE), so either an OIDC provider app or our own small authorization layer
 - [ ] Tool groups per user or per company (today only instance-wide)
 - [ ] Resources/prompts (e.g. "monthly closing" prompt) if clients make use of them

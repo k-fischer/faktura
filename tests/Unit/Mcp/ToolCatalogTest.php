@@ -96,7 +96,7 @@ final class ToolCatalogTest extends TestCase {
 			return true;
 		});
 		$settings = new McpSettings($config);
-		self::assertTrue($settings->isEnabled());
+		self::assertFalse($settings->isEnabled());
 		self::assertSame(['read', 'drafts'], $settings->enabledGroups());
 
 		$settings->save(false, ['bank', 'read', 'unknown']);
@@ -106,6 +106,7 @@ final class ToolCatalogTest extends TestCase {
 		self::assertFalse($settings->isGroupEnabled('drafts'));
 
 		$settings->save(true, []);
+		self::assertTrue($settings->isEnabled());
 		self::assertSame([], $settings->enabledGroups());
 	}
 }

@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Invoices of a company without an IBAN no longer ask to pay "to the account below" when no account is shown. The design settings now warn that payment box and QR code need an IBAN and link to the company settings.
 
 ### Changed
+- **The MCP server is now off by default and is switched off by this update**, also where it was on before: only admins whose users really want to work with Faktura through an AI assistant should enable it again (Administration settings → Faktura → "Enable MCP server"). The switch sits prominently above the tool groups, which are greyed out while the server is off; the tool group selection is kept (read and drafts once enabled). While off, the endpoint answers HTTP 403 with "The Faktura MCP server is disabled".
 - Buttons that do more than their main step say so: "Finalize and send by e-mail", "Accept and create invoice" (marks the quote as accepted), "Mark as rejected", "Book payment" instead of "Confirm" in the bank import.
 - Confirmation dialogs (finalize document, book/reverse/delete expense) have more room: left-aligned title, the consequences as a short list, "Cancel" as a quiet button.
 - All dialogs share one layout (`AppDialog`): left-aligned title, more padding, buttons in their own row, "Cancel"/"Close" as quiet buttons, intro texts muted. The bank accounts dialog shows each account as a card, an empty state and a "Close" button; the receipt inbox dialog has its buttons on the right.
