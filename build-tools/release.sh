@@ -38,8 +38,12 @@ find "$OUT/faktura/js" -name '*.map' -delete
 rm -f "$OUT/faktura/vendor-scoped/composer.json"
 
 TARBALL="$OUT/faktura-$VERSION.tar.gz"
-# Stable order and owner, so the archive does not depend on the build machine
-tar -C "$OUT" --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' -czf "$TARBALL" faktura
+# Stable order and owner, so the archive does not depend on the build machine.
+# File times are the release commit's time, never a fixed date: PHP's opcache
+# only re-reads a file whose mtime changed, so equal times in two releases
+# would keep serving the old code after an update.
+MTIME="@$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)"
+tar -C "$OUT" --sort=name --owner=0 --group=0 --numeric-owner --mtime="$MTIME" -czf "$TARBALL" faktura
 rm -rf "$OUT/faktura"
 ( cd "$OUT" && sha256sum "faktura-$VERSION.tar.gz" > "faktura-$VERSION.tar.gz.sha256" )
 echo "$TARBALL ($(du -h "$TARBALL" | cut -f1))"

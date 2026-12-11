@@ -31,7 +31,7 @@
 					variant="primary"
 					:disabled="busy"
 					@click="checkAndConfirm">
-					{{ t('faktura', 'Finalize …') }}
+					{{ t('faktura', 'Finalize') }}
 				</NcButton>
 				<template v-else-if="doc.type === 'quote'">
 					<NcButton :disabled="busy" @click="setStatus('sent')">
