@@ -19,6 +19,7 @@ Built for freelancers and small businesses in the DACH region, with first-class 
 	<namespace>Faktura</namespace>
 	<category>office</category>
 	<category>organization</category>
+	<website>https://github.com/k-fischer/faktura</website>
 	<bugs>https://github.com/k-fischer/faktura/issues</bugs>
 	<repository type="git">https://github.com/k-fischer/faktura.git</repository>
 	<dependencies>
