@@ -13,7 +13,7 @@
 Built for freelancers and small businesses in the DACH region, with first-class support for Austria and Germany.
 
 **Status:** beta. Test it with your own data and keep backups; check the generated invoices before you send them.]]></description>
-	<version>0.4.0</version>
+	<version>0.4.1</version>
 	<licence>agpl</licence>
 	<author homepage="https://kfischer.dev">Klaus Fischer</author>
 	<namespace>Faktura</namespace>
