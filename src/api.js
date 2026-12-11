@@ -156,6 +156,13 @@ export const api = {
 		items: (companyId, id) => request('get', `/companies/${companyId}/inbox-sources/${id}/items`),
 		test: (companyId, settings, password, id = null) => request('post', `/companies/${companyId}/inbox-test`, { settings, password, id }),
 	},
+	backup: {
+		get: (companyId) => request('get', `/companies/${companyId}/backup`),
+		save: (companyId, data) => request('put', `/companies/${companyId}/backup`, data),
+		run: (companyId) => request('post', `/companies/${companyId}/backup/run`),
+		verify: (companyId, fileId) => request('post', `/companies/${companyId}/backup/${fileId}/verify`),
+		downloadUrl: (companyId) => url(`/companies/${companyId}/backup/download`),
+	},
 	members: {
 		list: (companyId) => request('get', `/companies/${companyId}/members`),
 		add: (companyId, userId, role) => request('post', `/companies/${companyId}/members`, { userId, role }),

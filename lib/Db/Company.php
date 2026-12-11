@@ -72,6 +72,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setMailAccount(?string $mailAccount)
  * @method ?string getMailSecret() SMTP password, encrypted with ICrypto
  * @method void setMailSecret(?string $mailSecret)
+ * @method ?string getBackupSettings() JSON, see Backup\BackupSettings
+ * @method void setBackupSettings(?string $backupSettings)
+ * @method ?string getBackupState() JSON, last run of the backup export
+ * @method void setBackupState(?string $backupState)
  * @method int getCreatedAt()
  * @method void setCreatedAt(int $createdAt)
  * @method int getUpdatedAt()
@@ -108,6 +112,8 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $sepaCreditorId = null;
 	protected ?string $mailAccount = null;
 	protected ?string $mailSecret = null;
+	protected ?string $backupSettings = null;
+	protected ?string $backupState = null;
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
 
@@ -142,6 +148,8 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('sepaCreditorId', 'string');
 		$this->addType('mailAccount', 'string');
 		$this->addType('mailSecret', 'string');
+		$this->addType('backupSettings', 'string');
+		$this->addType('backupState', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');
 	}
@@ -150,7 +158,7 @@ class Company extends Entity implements \JsonSerializable {
 		$data = ['id' => $this->getId()];
 		foreach (array_keys($this->getFieldTypes()) as $field) {
 			// these have their own endpoints; the mail password never leaves the server
-			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret'], true)) {
+			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState'], true)) {
 				$data[$field] = $this->$field;
 			}
 		}

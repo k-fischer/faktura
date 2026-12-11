@@ -40,6 +40,7 @@ Admins choose under **Administration settings → Faktura** which groups are off
 | Bank | off | bank accounts, statement import (CSV, CAMT.053, MT940), booking and ignoring transactions |
 | SEPA direct debit | off | mandates, direct debit runs and pain.008 files |
 | Exports | off | e-invoice XML (CII, ebInterface, UBL), DATEV/RZL export, cash-basis CSV |
+| Backup | off | backup settings, back up now, list and check stored backups (docs/backup.md) |
 | Company settings | off | company data, design, dunning and accounting settings, members |
 
 The admin page lists the tool names of every group. A disabled tool is not listed and a call returns an error.

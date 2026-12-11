@@ -14,6 +14,7 @@ use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\MappingRequiredException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Mcp\Tools\AccountingTools;
+use OCA\Faktura\Mcp\Tools\BackupTools;
 use OCA\Faktura\Mcp\Tools\BankTools;
 use OCA\Faktura\Mcp\Tools\DocumentTools;
 use OCA\Faktura\Mcp\Tools\ExpenseTools;
@@ -83,6 +84,7 @@ class McpServer {
 		private AccountingTools $accountingTools,
 		private SettingsTools $settingsTools,
 		private InboxTools $inboxTools,
+		private BackupTools $backupTools,
 	) {
 	}
 
@@ -225,7 +227,7 @@ class McpServer {
 		if ($this->tools === null) {
 			$this->tools = [];
 			$providers = [$this->documentTools, $this->masterDataTools, $this->paymentTools, $this->expenseTools,
-				$this->recurringTools, $this->bankTools, $this->sepaTools, $this->accountingTools, $this->settingsTools, $this->inboxTools];
+				$this->recurringTools, $this->bankTools, $this->sepaTools, $this->accountingTools, $this->settingsTools, $this->inboxTools, $this->backupTools];
 			foreach ($providers as $provider) {
 				foreach ($provider->tools() as $tool) {
 					$this->tools[$tool->name] = $tool;
