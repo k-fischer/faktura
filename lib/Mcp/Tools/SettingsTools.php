@@ -113,6 +113,7 @@ class SettingsTools implements ToolProvider {
 			'peppolId' => Schema::string('Peppol participant ID'),
 			'smallBusiness' => Schema::bool('Small business (no VAT)'),
 			'vatCashBasis' => Schema::bool('VAT on cash basis (Ist-Versteuerung)'),
+			'showVatReturn' => Schema::bool('Show the advance VAT return although the company is a small business (e.g. reverse charge as recipient)'),
 			'currency' => Schema::string('Currency, e.g. EUR'),
 			'receiptsFolder' => Schema::string('Folder in Nextcloud Files for archived documents'),
 		];

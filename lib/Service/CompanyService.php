@@ -162,6 +162,7 @@ class CompanyService {
 		$c->setRegisterCourt($v->string('registerCourt', false, 128));
 		$c->setSmallBusiness($v->bool('smallBusiness'));
 		$c->setVatCashBasis($v->bool('vatCashBasis'));
+		$c->setShowVatReturn($v->bool('showVatReturn'));
 		$currency = strtoupper((string)($v->string('currency', false, 3) ?? 'EUR'));
 		if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
 			$v->addError('currency', 'Invalid currency');
