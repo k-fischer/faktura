@@ -69,6 +69,7 @@ export function companyFields() {
  */
 export function customerFields() {
 	return [
+		{ key: 'section-address', type: 'section', label: t('faktura', 'Address') },
 		{ key: 'name', label: t('faktura', 'Name'), required: true, wide: true },
 		{
 			key: 'kind',
@@ -87,15 +88,18 @@ export function customerFields() {
 		{ key: 'postalCode', label: t('faktura', 'Postal code') },
 		{ key: 'city', label: t('faktura', 'City') },
 		{ key: 'countryCode', label: t('faktura', 'Country'), type: 'select', options: countryOptions(), required: true },
+		{ key: 'section-contact', type: 'section', label: t('faktura', 'Contact') },
 		{ key: 'email', label: t('faktura', 'E-mail'), type: 'email' },
 		{ key: 'phone', label: t('faktura', 'Phone'), type: 'tel' },
+		{ key: 'notes', label: t('faktura', 'Notes'), type: 'textarea' },
+		{ key: 'section-tax', type: 'section', label: t('faktura', 'Tax and e-invoice') },
 		{ key: 'vatId', label: t('faktura', 'VAT ID') },
 		{ key: 'buyerReference', label: t('faktura', 'Buyer reference / Leitweg-ID'), helper: t('faktura', 'Leitweg-ID for German authorities, order reference (Auftragsreferenz) for Austrian ones') },
 		{ key: 'peppolId', label: t('faktura', 'Peppol ID'), helper: t('faktura', 'Peppol participant ID as scheme:ID, e.g. 9915:ATU12345678. Empty: derived from the VAT ID where possible') },
 		{ key: 'supplierNumber', label: t('faktura', 'Our supplier number'), helper: t('faktura', 'Supplier number the customer assigned to you, required for e-invoices to the Austrian federal administration') },
-		{ key: 'paymentTermsDays', label: t('faktura', 'Payment terms (days)'), type: 'number' },
+		{ key: 'section-payment', type: 'section', label: t('faktura', 'Payment') },
+		{ key: 'paymentTermsDays', label: t('faktura', 'Payment terms (days)'), type: 'number', helper: t('faktura', 'Empty: 14 days') },
 		{ key: 'debtorAccount', label: t('faktura', 'Debtor account'), helper: t('faktura', 'Only for personal debtor accounts in the accounting export; empty: assigned on the next export') },
-		{ key: 'notes', label: t('faktura', 'Notes'), type: 'textarea' },
 	]
 }
 

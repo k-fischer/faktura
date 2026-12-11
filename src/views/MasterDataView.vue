@@ -74,7 +74,11 @@
 			@submit="save"
 			@update:open="(open) => { if (!open) editing = null }">
 			<NcNoteCard v-if="saveError" type="error" :text="saveError" />
-			<EntityForm v-model="editing" :fields="fields" :errors="errors" />
+			<EntityForm
+				v-model="editing"
+				:fields="fields"
+				:errors="errors"
+				tabbed />
 			<NcCheckboxRadioSwitch
 				v-if="editing.id"
 				v-model="editing.archived"

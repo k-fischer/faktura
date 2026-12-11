@@ -734,6 +734,11 @@ T = {
  "Date of the reversal": "Datum des Stornos",
  "The expense gets a receipt number, the receipt file is copied to the archive and the expense can no longer be changed.": "Die Ausgabe erhält eine Belegnummer, die Belegdatei wird ins Archiv kopiert und die Ausgabe kann danach nicht mehr geändert werden.",
  "Schedule": "Zeitplan",
+ "General": "Allgemein",
+ "has errors": "enthält Fehler",
+ "Address": "Adresse",
+ "Tax and e-invoice": "Steuer & E-Rechnung",
+ "Empty: 14 days": "Leer: 14 Tage",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"
