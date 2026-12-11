@@ -16,6 +16,7 @@ use OCA\Faktura\Mcp\Schema;
 use OCA\Faktura\Mcp\Tool;
 use OCA\Faktura\Mcp\ToolResult;
 use OCA\Faktura\Mcp\Tools\AccountingTools;
+use OCA\Faktura\Mcp\Tools\BackupTools;
 use OCA\Faktura\Mcp\Tools\BankTools;
 use OCA\Faktura\Mcp\Tools\DocumentTools;
 use OCA\Faktura\Mcp\Tools\ExpenseTools;
@@ -63,7 +64,7 @@ final class McpServerTest extends TestCase {
 		$empty = fn (string $class) => $this->emptyProvider($class);
 		return new McpServer($settings, $companyService, $apps, new NullLogger(), $this->createMock(ImportMessageTranslator::class), $documents,
 			$empty(MasterDataTools::class), $empty(PaymentTools::class), $empty(ExpenseTools::class), $empty(RecurringTools::class),
-			$empty(BankTools::class), $empty(SepaTools::class), $empty(AccountingTools::class), $empty(SettingsTools::class), $empty(InboxTools::class));
+			$empty(BankTools::class), $empty(SepaTools::class), $empty(AccountingTools::class), $empty(SettingsTools::class), $empty(InboxTools::class), $empty(BackupTools::class));
 	}
 
 	private function emptyProvider(string $class): object {

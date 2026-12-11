@@ -11,6 +11,7 @@ use OCA\Faktura\Mcp\McpSettings;
 use OCA\Faktura\Mcp\Tool;
 use OCA\Faktura\Mcp\ToolProvider;
 use OCA\Faktura\Mcp\Tools\AccountingTools;
+use OCA\Faktura\Mcp\Tools\BackupTools;
 use OCA\Faktura\Mcp\Tools\BankTools;
 use OCA\Faktura\Mcp\Tools\DocumentTools;
 use OCA\Faktura\Mcp\Tools\ExpenseTools;
@@ -30,7 +31,7 @@ final class ToolCatalogTest extends TestCase {
 	private static function tools(): array {
 		$tools = [];
 		foreach ([DocumentTools::class, MasterDataTools::class, PaymentTools::class, ExpenseTools::class, RecurringTools::class,
-			BankTools::class, SepaTools::class, AccountingTools::class, SettingsTools::class, InboxTools::class] as $class) {
+			BankTools::class, SepaTools::class, AccountingTools::class, SettingsTools::class, InboxTools::class, BackupTools::class] as $class) {
 			// tools() only builds the definitions; the services are used when a tool runs
 			/** @var ToolProvider $provider */
 			$provider = (new ReflectionClass($class))->newInstanceWithoutConstructor();

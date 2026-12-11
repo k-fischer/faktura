@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Backup export (Company settings → Backup): one ZIP per company with all records as JSON and CSV and all invoices (PDF/A-3 with ZUGFeRD XML), e-invoice XML, reminders and receipts, plus a manifest with SHA-256 checksums. Readable without Faktura, e.g. for a tax audit or to move to another program. "Back up now" stores it in a folder of your Nextcloud files (default `Faktura/Sicherungen`), "Download a backup" downloads it directly. Optional automatic backups daily, weekly or monthly as a background job, keeping the last N backups (default 12); failures are shown and notified. "Check" verifies a stored backup. Admins: `occ faktura:backup:run` and `occ faktura:backup:verify`. New MCP tool group "Backup" (off by default). See docs/backup.md
 - Own sender account per company (Company settings → E-mail): invoices, quotes and reminders go out through the company's SMTP server, e.g. from invoice@your-company.com, instead of the address of the Nextcloud instance. Optional copy in the "Sent" folder of the mailbox (IMAP), connection test with test e-mail, server and password can be taken over from the receipt inbox (docs/mail.md).
 - Releases are signed and published in the Nextcloud App Store automatically
   (code signature in `appinfo/signature.json`).

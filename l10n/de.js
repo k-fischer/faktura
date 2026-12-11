@@ -1221,6 +1221,52 @@ OC.L10N.register(
  "The e-mail could not be sent: the mail server of the sender account refused the user name or password. Please check them under Company settings > E-mail.": "Die E-Mail wurde nicht gesendet: Der Mailserver des Absenderkontos hat Benutzername oder Passwort abgelehnt. Bitte unter Firmeneinstellungen › E-Mail prüfen.",
  "The e-mail could not be sent: the mail server of the sender account cannot be reached. Please check server name, port and encryption under Company settings > E-mail.": "Die E-Mail wurde nicht gesendet: Der Mailserver des Absenderkontos ist nicht erreichbar. Bitte Servername, Port und Verschlüsselung unter Firmeneinstellungen › E-Mail prüfen.",
  "The e-mail could not be sent: the mail server of the sender account did not accept it. Often the sender address does not belong to the account.": "Die E-Mail wurde nicht gesendet: Der Mailserver des Absenderkontos hat sie nicht angenommen. Oft gehört die Absenderadresse nicht zum Konto.",
- "The e-mail could not be sent through the sender account of the company. Please check it under Company settings > E-mail.": "Die E-Mail konnte nicht über das Absenderkonto der Firma gesendet werden. Bitte unter Firmeneinstellungen › E-Mail prüfen."
+ "The e-mail could not be sent through the sender account of the company. Please check it under Company settings > E-mail.": "Die E-Mail konnte nicht über das Absenderkonto der Firma gesendet werden. Bitte unter Firmeneinstellungen › E-Mail prüfen.",
+ "Backup": "Sicherung",
+ "Daily": "Täglich",
+ "Check": "Prüfen",
+ "Checking": "Wird geprüft",
+ "Backup export of a company: settings of the automatic backup, back up now, list and check stored backups.": "Datensicherung einer Firma: Einstellungen der automatischen Sicherung, jetzt sichern, gespeicherte Sicherungen auflisten und prüfen.",
+ "A backup is a ZIP file with all data of this company in readable formats (JSON and CSV) and all invoices, e-invoices, reminders and receipts. It can be opened without Faktura, e.g. for a tax audit or to move to another program.": "Eine Sicherung ist eine ZIP-Datei mit allen Daten dieser Firma in lesbaren Formaten (JSON und CSV) und allen Rechnungen, E-Rechnungen, Mahnungen und Belegen. Sie lässt sich ohne Faktura öffnen, z. B. für eine Betriebsprüfung oder einen Umstieg auf ein anderes Programm.",
+ "The ZIP is stored in this Nextcloud. It complements the backup of your Nextcloud server; to have a copy elsewhere, sync the folder with the desktop client or download a backup.": "Die ZIP-Datei wird in dieser Nextcloud abgelegt. Sie ergänzt die Sicherung des Nextcloud-Servers; für eine Kopie an einem anderen Ort den Ordner mit dem Desktop-Client synchronisieren oder eine Sicherung herunterladen.",
+ "Only owners can see and change the backup settings.": "Nur Inhaber:innen können die Sicherung sehen und einstellen.",
+ "Back up automatically": "Automatisch sichern",
+ "How often": "Wie oft",
+ "Target folder": "Zielordner",
+ "In the files of the user who holds the archive. Empty: {folder}": "In den Dateien der Person, bei der das Archiv liegt. Leer: {folder}",
+ "Backups to keep": "Aufzubewahrende Sicherungen",
+ "Older backups go to the trash bin. 0 keeps all of them.": "Ältere Sicherungen kommen in den Papierkorb. 0 behält alle.",
+ "The backup runs as a Nextcloud background job; with \"AJAX\" background jobs it only runs while someone has Nextcloud open, so \"Cron\" is recommended (Administration settings > Basic settings).": "Die Sicherung läuft als Nextcloud-Hintergrundjob; mit „AJAX“-Hintergrundjobs nur, solange jemand Nextcloud geöffnet hat, daher wird „Cron“ empfohlen (Verwaltungseinstellungen > Grundeinstellungen).",
+ "Save backup settings": "Sicherungseinstellungen speichern",
+ "Backup settings saved": "Sicherungseinstellungen gespeichert",
+ "The last backup on {time} failed: {error}": "Die letzte Sicherung am {time} ist fehlgeschlagen: {error}",
+ "Last backup: {time}, {size}": "Letzte Sicherung: {time}, {size}",
+ "_%n file was missing in Nextcloud_::_%n files were missing in Nextcloud_": [
+  "%n Datei fehlte in Nextcloud",
+  "%n Dateien fehlten in Nextcloud"
+ ],
+ "No backup yet": "Noch keine Sicherung",
+ "Next automatic backup: from {time}": "Nächste automatische Sicherung: ab {time}",
+ "Automatic backup is off.": "Die automatische Sicherung ist aus.",
+ "Backing up": "Wird gesichert",
+ "Back up now to {folder}": "Jetzt sichern nach {folder}",
+ "Download a backup": "Sicherung herunterladen",
+ "Backups in {folder}": "Sicherungen in {folder}",
+ "No backups in this folder yet.": "Noch keine Sicherungen in diesem Ordner.",
+ "Backup stored: {file}": "Sicherung gespeichert: {file}",
+ "The backup failed.": "Die Sicherung ist fehlgeschlagen.",
+ "The backup is damaged or incomplete.": "Die Sicherung ist beschädigt oder unvollständig.",
+ "The backup is complete and intact.": "Die Sicherung ist vollständig und unverändert.",
+ "_%n record_::_%n records_": [
+  "%n Datensatz",
+  "%n Datensätze"
+ ],
+ "_%n file_::_%n files_": [
+  "%n Datei",
+  "%n Dateien"
+ ],
+ "The backup of \"%s\" failed": "Die Sicherung von „%s“ ist fehlgeschlagen",
+ "See Company settings > Backup for details.": "Details unter Firmeneinstellungen > Sicherung.",
+ "A backup of this company is running right now": "Gerade läuft bereits eine Sicherung dieser Firma"
 },
 "nplurals=2; plural=(n != 1);");

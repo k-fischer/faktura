@@ -34,6 +34,7 @@ class McpSettings {
 		'bank' => ['Bank', 'Bank accounts, bank statement import, matching transactions to invoices.', false],
 		'sepa' => ['SEPA direct debit', 'SEPA mandates and direct debit runs (pain.008).', false],
 		'exports' => ['Exports', 'E-invoice XML (ZUGFeRD/XRechnung, ebInterface, UBL/Peppol), accounting exports (DATEV, RZL), cash-basis CSV.', false],
+		'backup' => ['Backup', 'Backup export of a company: settings of the automatic backup, back up now, list and check stored backups.', false],
 		'settings' => ['Company settings', 'Change company data, design, dunning and accounting settings, members and roles.', false],
 	];
 

@@ -85,10 +85,13 @@ Ein eingebauter **MCP-Server** lässt Assistenten wie Claude mit einem Nextcloud
 		<job>OCA\Faktura\BackgroundJob\RecurringInvoiceJob</job>
 		<job>OCA\Faktura\BackgroundJob\AuditAnchorJob</job>
 		<job>OCA\Faktura\BackgroundJob\ExpenseInboxJob</job>
+		<job>OCA\Faktura\BackgroundJob\BackupJob</job>
 	</background-jobs>
 	<commands>
 		<command>OCA\Faktura\Command\AuditVerify</command>
 		<command>OCA\Faktura\Command\InboxCheck</command>
+		<command>OCA\Faktura\Command\BackupRun</command>
+		<command>OCA\Faktura\Command\BackupVerify</command>
 	</commands>
 	<settings>
 		<admin>OCA\Faktura\Settings\Admin</admin>
