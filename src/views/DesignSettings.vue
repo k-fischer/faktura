@@ -72,6 +72,13 @@
 					<p class="design__hint">
 						{{ t('faktura', 'Layouts Clear and Accent only. The QR code appears on invoices in euro with an IBAN and a due date.') }}
 					</p>
+					<NcNoteCard v-if="form.qrCode && missingIban" type="warning">
+						{{ t('faktura', 'Your company has no IBAN yet, so invoices show neither the payment box nor the QR code.') }}
+						<a href="#/settings/company" class="design__link">{{ t('faktura', 'Enter IBAN under Company') }}</a>
+					</NcNoteCard>
+					<NcNoteCard v-else-if="form.qrCode && currency !== 'EUR'" type="info">
+						{{ t('faktura', 'The QR code only works for payments in euro. Your invoices show the payment box without it.') }}
+					</NcNoteCard>
 				</div>
 
 				<div class="design__group">
@@ -155,6 +162,9 @@ import { api } from '../api.js'
 const props = defineProps({
 	companyId: { type: Number, required: true },
 	canEdit: { type: Boolean, default: false },
+	/** The company has no IBAN: then invoices have no payment box */
+	missingIban: { type: Boolean, default: false },
+	currency: { type: String, default: 'EUR' },
 })
 
 const layouts = [
@@ -329,6 +339,11 @@ onBeforeUnmount(() => clearTimeout(timer))
 <style scoped>
 .design {
 	margin-top: 40px;
+}
+
+.design__link {
+	font-weight: bold;
+	text-decoration: underline;
 }
 
 .design__hint {
