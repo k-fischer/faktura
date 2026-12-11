@@ -86,7 +86,7 @@ class McpController extends Controller {
 
 	private function deny(): ?Response {
 		if (!$this->settings->isEnabled()) {
-			return self::rpcError(-32001, 'The Faktura MCP server is switched off in the admin settings', Http::STATUS_FORBIDDEN);
+			return self::rpcError(-32001, 'The Faktura MCP server is disabled. An administrator can enable it under Administration settings → Faktura.', Http::STATUS_FORBIDDEN);
 		}
 		// MCP clients are not browsers; a foreign Origin means a website is calling
 		$origin = $this->request->getHeader('Origin');

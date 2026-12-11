@@ -27,7 +27,7 @@ class McpSettingsController extends Controller {
 
 	/** @param list<string> $groups */
 	#[FrontpageRoute(verb: 'PUT', url: '/api/admin/mcp')]
-	public function update(bool $enabled = true, array $groups = []): JSONResponse {
+	public function update(bool $enabled = false, array $groups = []): JSONResponse {
 		$this->settings->save($enabled, array_values(array_filter($groups, 'is_string')));
 		return new JSONResponse(['enabled' => $this->settings->isEnabled(), 'groups' => $this->settings->enabledGroups()]);
 	}

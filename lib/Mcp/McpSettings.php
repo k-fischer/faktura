@@ -12,8 +12,9 @@ use OCP\IAppConfig;
 
 /**
  * Admin settings of the MCP server: on/off and which tool groups are
- * offered. Only reading and creating drafts is enabled by default; anything
- * that issues, sends, books or deletes has to be switched on by an admin.
+ * offered. The server itself is off until an admin switches it on. Once on,
+ * only reading and creating drafts is enabled by default; anything that
+ * issues, sends, books or deletes has to be switched on by an admin.
  */
 class McpSettings {
 	public const KEY_ENABLED = 'mcp_enabled';
@@ -42,7 +43,7 @@ class McpSettings {
 	}
 
 	public function isEnabled(): bool {
-		return $this->config->getValueBool(Application::APP_ID, self::KEY_ENABLED, true);
+		return $this->config->getValueBool(Application::APP_ID, self::KEY_ENABLED, false);
 	}
 
 	/** @return list<string> */

@@ -7,7 +7,8 @@ Austria and Germany, as a Nextcloud app. Licensed under AGPL-3.0-or-later.
 > check the generated invoices before you send them.
 
 AI assistants such as Claude can work with Faktura through its built-in
-MCP server, see [docs/mcp.md](docs/mcp.md).
+MCP server, see [docs/mcp.md](docs/mcp.md). It is off until an admin
+enables it under Administration settings → Faktura.
 
 ![Overview with open and overdue invoices](screenshots/overview.png)
 
