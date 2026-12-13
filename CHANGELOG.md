@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-13
+
+### Fixed
+- The App Store description listed "Works on the phone" twice.
+
 ## [0.6.1] - 2026-12-13
 
 ### Added
