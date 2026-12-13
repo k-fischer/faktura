@@ -1,0 +1,176 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Service;
+
+use DateTimeImmutable;
+use OCA\Faktura\Asset\Depreciation;
+use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\EInvoice\Formatter;
+use OCA\Faktura\EInvoice\InvoicePdfRenderer;
+use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Money\Money;
+use OCP\AppFramework\Utility\ITimeFactory;
+
+/**
+ * Year-end report as PDF: the cash-basis summary arranged by the fields of
+ * the tax form (AT Beilage E 1a, DE Anlage EÜR), expenses by category, the
+ * asset register of the year, the small-business turnover and the single
+ * entries. German only: the forms it helps to fill in are German.
+ */
+class AnnualReportService {
+	public function __construct(
+		private CashBasisService $cashBasis,
+		private AssetService $assets,
+		private SmallBusinessMonitor $smallBusiness,
+		private CompanyMapper $companies,
+		private DesignService $design,
+		private InvoicePdfRenderer $renderer,
+		private ITimeFactory $time,
+	) {
+	}
+
+	/** @return array{content: string, filename: string} */
+	public function pdf(string $userId, int $companyId, int $year): array {
+		$vm = $this->viewModel($userId, $companyId, $year);
+		return [
+			'content' => $this->renderer->renderReport($vm, $this->design->renderOptions($companyId)),
+			'filename' => sprintf('%s-%d.pdf', $vm['country'] === 'DE' ? 'EUER' : 'Einnahmen-Ausgaben-Rechnung', $year),
+		];
+	}
+
+	/**
+	 * Pre-formatted values for templates/pdf/annual-report.html.twig.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function viewModel(string $userId, int $companyId, int $year): array {
+		$report = $this->cashBasis->year($userId, $companyId, $year);
+		$register = $this->assets->register($userId, $companyId, $year);
+		$company = $this->companies->find($companyId);
+		$country = $company->getCountryCode() === 'DE' ? 'DE' : 'AT';
+		$currency = $report['currency'];
+		$f = new Formatter('de');
+		$money = static fn (int $cents): string => $f->money(Money::ofMinor($cents, $currency));
+		$date = static fn (?string $d): string => $d === null || $d === '' ? '' : $f->date(new DateTimeImmutable(substr($d, 0, 10)));
+		$gross = $report['vatMethod'] === 'gross';
+
+		$form = [['field' => $report['income']['field'], 'amount' => $money($report['income']['net']), 'kind' => 'income']];
+		if ($gross) {
+			$form[] = ['field' => $report['vat']['incomeField'], 'amount' => $money($report['vat']['received']), 'kind' => 'income'];
+		}
+		foreach (self::byField($report['expenses']) as $row) {
+			$form[] = ['field' => $row['field'], 'amount' => $money($row['amount']), 'kind' => 'expense'];
+		}
+		if ($gross) {
+			$form[] = ['field' => $report['vat']['inputTaxField'], 'amount' => $money($report['vat']['inputTax']), 'kind' => 'expense'];
+		}
+		$income = $report['income']['net'] + ($gross ? $report['vat']['received'] : 0);
+		$expenses = $report['expenseTotal'] + ($gross ? $report['vat']['inputTax'] : 0);
+
+		$small = null;
+		if ($company->getSmallBusiness()) {
+			$s = $this->smallBusiness->yearStatus($company, $year);
+			$small = [
+				'turnover' => $money($s['turnover']), 'limit' => $money($s['limit']),
+				'previousTurnover' => $money($s['previousTurnover']), 'previousLimit' => $money($s['previousLimit']),
+				'exceeded' => $s['turnover'] > $s['limit'] || $s['previousTurnover'] > $s['previousLimit'],
+			];
+		}
+
+		$assets = [];
+		foreach ($register['assets'] as $a) {
+			$assets[] = [
+				'name' => $a['name'],
+				'inServiceOn' => $date($a['inServiceOn']),
+				'method' => match ($a['method']) {
+					Depreciation::IMMEDIATE => 'GWG sofort',
+					Depreciation::DECLINING => 'degressiv ' . $f->percent($a['decliningRate']) . ', ' . $a['usefulLifeYears'] . ' J.',
+					default => 'linear, ' . $a['usefulLifeYears'] . ' J.',
+				},
+				'note' => trim(($a['disposedOn'] !== null ? 'ausgeschieden ' . $date($a['disposedOn']) : '')
+					. ((float)$a['privatePercent'] > 0 ? ' ' . $f->percent($a['privatePercent']) . ' privat' : '')),
+				'cost' => $money($a['cost']),
+				'opening' => $money($a['opening']),
+				'amount' => $money($a['amount']),
+				'deductible' => $money($a['deductible']),
+				'closing' => $money($a['closing']),
+			];
+		}
+
+		return [
+			'country' => $country,
+			'year' => $year,
+			'title' => $country === 'DE' ? 'Einnahmenüberschussrechnung ' . $year : 'Einnahmen-Ausgaben-Rechnung ' . $year,
+			'subtitle' => $country === 'DE' ? 'Übersicht für die Anlage EÜR' : 'Übersicht für die Beilage E 1a',
+			'period' => sprintf('01.01.%d – 31.12.%d', $year, $year),
+			'created' => $f->date((new DateTimeImmutable())->setTimestamp($this->time->getTime())),
+			'company' => [
+				'name' => (string)$company->getName(),
+				'address' => trim($company->getStreet() . ', ' . $company->getPostalCode() . ' ' . $company->getCity(), ', '),
+				'taxNumber' => (string)$company->getTaxNumber(),
+				'vatId' => (string)$company->getVatId(),
+				'smallBusiness' => (bool)$company->getSmallBusiness(),
+			],
+			'method' => match (true) {
+				$gross => 'Bruttomethode: vereinnahmte Umsatzsteuer zählt als Einnahme, gezahlte Vorsteuer als Ausgabe. Umsatzsteuer-Zahlungen an das Finanzamt und Erstattungen sind nicht erfasst und noch zu ergänzen.',
+				$company->getSmallBusiness() => 'Kleinunternehmer: alle Beträge brutto, ohne Vorsteuerabzug.',
+				default => 'Nettomethode: Umsatzsteuer ist weder Einnahme noch Ausgabe; nur nicht abziehbare Vorsteuer zählt zu den Ausgaben.',
+			},
+			'summary' => [
+				'income' => $money($income),
+				'expenses' => $money($expenses),
+				'profit' => $money($report['profit']),
+				'loss' => $report['profit'] < 0,
+			],
+			'form' => $form,
+			'categories' => array_map(static fn (array $c): array => [
+				'label' => $c['label'], 'field' => $c['field'], 'count' => $c['count'], 'amount' => $money($c['amount']),
+			], $report['expenses']),
+			'expenseTotal' => $money($report['expenseTotal']),
+			'incomeCount' => $report['income']['count'],
+			'nonDeductible' => array_map(static fn (array $n): string => sprintf(
+				'%s: nur %d %% von %s zählen als Ausgabe (%s); %s sind nicht absetzbar. Die Vorsteuer bleibt abziehbar.',
+				$n['label'], $n['percent'], $money($n['full']), $n['law'], $money($n['amount']),
+			), $report['nonDeductible']),
+			'vatInfo' => $gross || $company->getSmallBusiness() ? null : sprintf(
+				'Zur Information: vereinnahmte Umsatzsteuer %s, abziehbare Vorsteuer %s.',
+				$money($report['vat']['received']), $money($report['vat']['inputTax']),
+			),
+			'assets' => $assets,
+			'assetTotals' => array_map($money, $register['totals']),
+			'assetRules' => sprintf('GWG-Grenze %s (%s), AfA %s.', $money($register['rules']['lowValueLimit'] ?? 0), $register['rules']['lowValueLaw'] ?? '', $register['rules']['linearLaw'] ?? ''),
+			'smallBusiness' => $small,
+			'entries' => array_map(static fn (array $e): array => [
+				'date' => $date($e['date']),
+				'kind' => $e['kind'] === 'income' ? 'Einnahme' : 'Ausgabe',
+				'reference' => $e['reference'],
+				'category' => $e['category'] !== '' ? ExpenseCategories::label($e['category']) : '',
+				'amount' => $money($e['amount']),
+			], $report['entries']),
+			'seller' => ['name' => (string)$company->getName()],
+		];
+	}
+
+	/**
+	 * Expense categories summed by form field. AT Kennzahlen are merged by
+	 * their number (9130 depreciation and 9130 GWG are one field).
+	 *
+	 * @param list<array{field: string, amount: int}> $expenses
+	 * @return list<array{field: string, amount: int}>
+	 */
+	public static function byField(array $expenses): array {
+		$out = [];
+		foreach ($expenses as $c) {
+			$field = $c['field'] !== '' ? $c['field'] : 'Sonstige';
+			$key = preg_match('/^(\d{4}) /', $field, $m) === 1 ? $m[1] : $field;
+			$out[$key] ??= ['field' => preg_replace('/ \((GWG)\)$/', '', $field), 'amount' => 0];
+			$out[$key]['amount'] += $c['amount'];
+		}
+		return array_values($out);
+	}
+}

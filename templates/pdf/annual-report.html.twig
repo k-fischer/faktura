@@ -1,0 +1,129 @@
+{# Year-end report (cash-basis summary). Values arrive pre-formatted from AnnualReportService::viewModel(). #}
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+	@page { margin: 18mm 18mm 22mm 20mm; }
+	{{ fontFaces|raw }}
+	body { font-family: {{ fontFamily|raw }}; font-size: 9pt; color: {{ design.text }}; line-height: 1.35; }
+	.muted { color: {{ design.muted }}; }
+	.logo { position: absolute; top: -4mm; right: 0; }
+	.logo img { max-height: 16mm; max-width: 55mm; }
+	.company { margin-bottom: 8mm; }
+	.company strong { font-size: 10.5pt; }
+	h1 { font-size: 16pt; color: {{ design.accent }}; margin: 0 0 1mm; }
+	.subtitle { font-size: 10pt; margin-bottom: 5mm; }
+	h2 { font-size: 11pt; color: {{ design.accent }}; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 0.8pt solid {{ design.accent }}; }
+	table.t { width: 100%; border-collapse: collapse; }
+	table.t th { text-align: left; font-weight: bold; padding: 1.2mm 1mm; border-bottom: 0.5pt solid {{ design.muted }}; }
+	table.t td { padding: 1.2mm 1mm; border-bottom: 0.3pt solid #dddddd; vertical-align: top; }
+	table.t tr.sum td { font-weight: bold; border-top: 0.8pt solid {{ design.text }}; border-bottom: none; }
+	table.t tr.group td { font-weight: bold; background: {{ design.accentTint }}; }
+	table.small td, table.small th { font-size: 7.5pt; padding: 0.8mm 1mm; }
+	.r, table.t th.r { text-align: right; }
+	.nowrap { white-space: nowrap; }
+	.box { background: {{ design.accentTint }}; padding: 3mm 4mm; margin: 2mm 0 3mm; }
+	.box table { border-collapse: collapse; }
+	.box table td { padding: 0.8mm 0; }
+	.box .profit td { font-weight: bold; font-size: 11pt; border-top: 0.8pt solid {{ design.text }}; padding-top: 1.5mm; }
+	.note { font-size: 8pt; color: {{ design.muted }}; margin: 2mm 0; }
+	.warn { color: #b00020; }
+	.break { page-break-before: always; }
+</style>
+</head>
+<body>
+{% if design.logo %}<div class="logo"><img src="{{ design.logo }}" alt=""></div>{% endif %}
+
+<div class="company">
+	<strong>{{ company.name }}</strong><br>
+	{% if company.address %}{{ company.address }}<br>{% endif %}
+	{% if company.taxNumber %}Steuernummer: {{ company.taxNumber }}{% endif %}{% if company.taxNumber and company.vatId %} · {% endif %}{% if company.vatId %}UID: {{ company.vatId }}{% endif %}
+</div>
+
+<h1>{{ title }}</h1>
+<div class="subtitle muted">{{ subtitle }} · Zeitraum {{ period }} · erstellt am {{ created }}</div>
+
+<div class="box">
+	<table style="width: 100%;">
+		<tr><td>Betriebseinnahmen</td><td class="r nowrap">{{ summary.income }}</td></tr>
+		<tr><td>Betriebsausgaben</td><td class="r nowrap">{{ summary.expenses }}</td></tr>
+		<tr class="profit"><td>{{ summary.loss ? 'Verlust' : 'Gewinn' }}</td><td class="r nowrap">{{ summary.profit }}</td></tr>
+	</table>
+</div>
+<p class="note">{{ method }}</p>
+<p class="note">Erstellt mit Faktura aus den erfassten Zahlungseingängen und den gebuchten Belegen nach Zahlungsdatum. Die Aufstellung hilft beim Ausfüllen der Steuererklärung und ersetzt sie nicht; Formularfelder und Beträge vor der Übernahme prüfen. Einnahmen und Ausgaben außerhalb von Faktura sind nicht enthalten.</p>
+
+<h2>{{ country == 'DE' ? 'Werte für die Anlage EÜR' : 'Werte für die Beilage E 1a' }}</h2>
+<table class="t">
+	<thead><tr><th>{{ country == 'DE' ? 'Zeile (Bezeichnung)' : 'Kennzahl' }}</th><th class="r">Betrag</th></tr></thead>
+	<tbody>
+	<tr class="group"><td colspan="2">Betriebseinnahmen</td></tr>
+	{% for row in form %}{% if row.kind == 'income' %}<tr><td>{{ row.field }}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endif %}{% endfor %}
+	<tr class="group"><td colspan="2">Betriebsausgaben</td></tr>
+	{% for row in form %}{% if row.kind == 'expense' %}<tr><td>{{ row.field }}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endif %}{% endfor %}
+	<tr class="sum"><td>{{ summary.loss ? 'Verlust' : 'Gewinn' }}</td><td class="r nowrap">{{ summary.profit }}</td></tr>
+	</tbody>
+</table>
+{% if country == 'DE' %}<p class="note">Die Zeilennummern der Anlage EÜR ändern sich jedes Jahr; deshalb steht hier die Bezeichnung der Zeile.</p>{% endif %}
+{% for n in nonDeductible %}<p class="note">{{ n }}</p>{% endfor %}
+{% if vatInfo %}<p class="note">{{ vatInfo }}</p>{% endif %}
+
+<h2>Ausgaben nach Kategorie</h2>
+{% if categories is empty %}
+<p class="muted">Keine Ausgaben in diesem Jahr.</p>
+{% else %}
+<table class="t">
+	<thead><tr><th>Kategorie</th><th>Formularfeld</th><th class="r">Buchungen</th><th class="r">Betrag</th></tr></thead>
+	<tbody>
+	{% for c in categories %}<tr><td>{{ c.label }}</td><td class="muted">{{ c.field }}</td><td class="r">{{ c.count }}</td><td class="r nowrap">{{ c.amount }}</td></tr>{% endfor %}
+	<tr class="sum"><td colspan="3">Summe</td><td class="r nowrap">{{ expenseTotal }}</td></tr>
+	</tbody>
+</table>
+{% endif %}
+
+<h2>Anlagenverzeichnis {{ year }}</h2>
+{% if assets is empty %}
+<p class="muted">Keine Anlagegüter in diesem Jahr.</p>
+{% else %}
+<table class="t small">
+	<thead><tr><th>Anlagegut</th><th>In Betrieb</th><th>Methode</th><th class="r">AK</th><th class="r">Buchwert 1.1.</th><th class="r">AfA {{ year }}</th><th class="r">davon betrieblich</th><th class="r">Buchwert 31.12.</th></tr></thead>
+	<tbody>
+	{% for a in assets %}<tr>
+		<td>{{ a.name }}{% if a.note %}<br><span class="muted">{{ a.note }}</span>{% endif %}</td>
+		<td class="nowrap">{{ a.inServiceOn }}</td><td>{{ a.method }}</td>
+		<td class="r nowrap">{{ a.cost }}</td><td class="r nowrap">{{ a.opening }}</td><td class="r nowrap">{{ a.amount }}</td>
+		<td class="r nowrap">{{ a.deductible }}</td><td class="r nowrap">{{ a.closing }}</td>
+	</tr>{% endfor %}
+	<tr class="sum"><td colspan="3">Summe</td><td class="r nowrap">{{ assetTotals.cost }}</td><td class="r nowrap">{{ assetTotals.opening }}</td><td class="r nowrap">{{ assetTotals.amount }}</td><td class="r nowrap">{{ assetTotals.deductible }}</td><td class="r nowrap">{{ assetTotals.closing }}</td></tr>
+	</tbody>
+</table>
+<p class="note">{{ assetRules }} In den Betriebsausgaben zählt der betriebliche Anteil.</p>
+{% endif %}
+
+{% if smallBusiness %}
+<h2>Kleinunternehmergrenze</h2>
+<table class="t">
+	<thead><tr><th>Jahr</th><th class="r">Umsatz laut Faktura</th><th class="r">Grenze</th></tr></thead>
+	<tbody>
+	<tr><td>{{ year - 1 }}</td><td class="r nowrap">{{ smallBusiness.previousTurnover }}</td><td class="r nowrap">{{ smallBusiness.previousLimit }}</td></tr>
+	<tr><td>{{ year }}</td><td class="r nowrap">{{ smallBusiness.turnover }}</td><td class="r nowrap">{{ smallBusiness.limit }}</td></tr>
+	</tbody>
+</table>
+<p class="note{% if smallBusiness.exceeded %} warn{% endif %}">{% if smallBusiness.exceeded %}Die Grenze ist überschritten. {% endif %}Umsatz = festgeschriebene Rechnungen abzüglich Gutschriften nach Rechnungsdatum; Umsätze außerhalb von Faktura sind nicht enthalten.</p>
+{% endif %}
+
+<h2 class="break">Einzelaufstellung</h2>
+{% if entries is empty %}
+<p class="muted">Keine Buchungen in diesem Jahr.</p>
+{% else %}
+<table class="t small">
+	<thead><tr><th>Datum</th><th>Art</th><th>Beleg</th><th>Kategorie</th><th class="r">Betrag</th></tr></thead>
+	<tbody>
+	{% for e in entries %}<tr><td class="nowrap">{{ e.date }}</td><td>{{ e.kind }}</td><td>{{ e.reference }}</td><td>{{ e.category }}</td><td class="r nowrap">{{ e.amount }}</td></tr>{% endfor %}
+	</tbody>
+</table>
+{% endif %}
+</body>
+</html>

@@ -9,6 +9,7 @@ namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Backup\BackupTables;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\AnnualReportService;
 use OCA\Faktura\Service\AssetService;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\CashBasisService;
@@ -117,5 +118,57 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame(3500000, $register['assets'][0]['amount']);
 		$this->assets->delete(self::USER, $this->companyId, $car['id']);
 		self::assertSame([], $this->assets->register(self::USER, $this->companyId, 2027)['assets']);
+	}
+
+	public function testYearEndReportShowsFormFieldsAndAssets(): void {
+		$this->bookLaptop();
+		$candidates = $this->assets->candidates(self::USER, $this->companyId);
+		$this->assets->create(self::USER, $this->companyId, [
+			'name' => 'Laptop', 'acquiredOn' => '2026-08-20', 'cost' => '1800', 'usefulLifeYears' => 3, 'method' => 'linear',
+			'expenseLineId' => $candidates[0]['expenseLineId'],
+		]);
+		$reports = Server::get(AnnualReportService::class);
+		$vm = $reports->viewModel(self::USER, $this->companyId, 2026);
+		self::assertSame('Einnahmen-Ausgaben-Rechnung 2026', $vm['title']);
+		self::assertSame([
+			['field' => '9040 Erlöse (Waren- und Leistungserlöse)', 'amount' => '0,00 €', 'kind' => 'income'],
+			['field' => '9130 Abschreibungen auf das Anlagevermögen', 'amount' => '300,00 €', 'kind' => 'expense'],
+			['field' => '9230 Übrige Betriebsausgaben', 'amount' => '20,00 €', 'kind' => 'expense'],
+		], $vm['form']);
+		self::assertSame('-320,00 €', $vm['summary']['profit']);
+		self::assertTrue($vm['summary']['loss']);
+		self::assertSame('Laptop', $vm['assets'][0]['name']);
+		self::assertSame('1.500,00 €', $vm['assets'][0]['closing']);
+		self::assertNull($vm['smallBusiness']);
+
+		$pdf = $reports->pdf(self::USER, $this->companyId, 2026);
+		self::assertStringStartsWith('%PDF-', $pdf['content']);
+		self::assertSame('Einnahmen-Ausgaben-Rechnung-2026.pdf', $pdf['filename']);
+	}
+
+	public function testYearEndReportForAGermanSmallBusiness(): void {
+		$this->tearDown();
+		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
+			'name' => 'Klein GmbH', 'countryCode' => 'DE', 'taxNumber' => '12/345/67890', 'smallBusiness' => true,
+			'street' => 'Hauptstraße 1', 'postalCode' => '10115', 'city' => 'Berlin',
+		])->getId();
+		$reports = Server::get(AnnualReportService::class);
+		$vm = $reports->viewModel(self::USER, $this->companyId, 2026);
+		self::assertSame('Einnahmenüberschussrechnung 2026', $vm['title']);
+		self::assertSame('Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer', $vm['form'][0]['field']);
+		self::assertSame(['turnover' => '0,00 €', 'limit' => '100.000,00 €', 'previousTurnover' => '0,00 €', 'previousLimit' => '25.000,00 €', 'exceeded' => false], $vm['smallBusiness']);
+		self::assertNull($vm['vatInfo']);
+		self::assertSame('EUER-2026.pdf', $reports->pdf(self::USER, $this->companyId, 2026)['filename']);
+	}
+
+	public function testByFieldMergesKennzahlen(): void {
+		self::assertSame([
+			['field' => '9130 Abschreibungen auf das Anlagevermögen', 'amount' => 150],
+			['field' => 'AfA', 'amount' => 5],
+		], AnnualReportService::byField([
+			['field' => '9130 Abschreibungen auf das Anlagevermögen', 'amount' => 100],
+			['field' => '9130 Abschreibungen auf das Anlagevermögen (GWG)', 'amount' => 50],
+			['field' => 'AfA', 'amount' => 5],
+		]));
 	}
 }

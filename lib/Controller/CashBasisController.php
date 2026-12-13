@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Controller;
 
 use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Service\AnnualReportService;
 use OCA\Faktura\Service\CashBasisService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -28,6 +29,7 @@ class CashBasisController extends Controller {
 	public function __construct(
 		IRequest $request,
 		private CashBasisService $cashBasis,
+		private AnnualReportService $annualReport,
 		private IUserSession $session,
 	) {
 		parent::__construct(Application::APP_ID, $request);
@@ -48,5 +50,16 @@ class CashBasisController extends Controller {
 			sprintf('Einnahmen-Ausgaben-%d.csv', $year),
 			'text/csv; charset=utf-8',
 		));
+	}
+
+	/** Year-end report as PDF: form fields, categories, asset register, single entries. */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/cash-basis/{year}/pdf', requirements: ['year' => '\d{4}'])]
+	public function pdf(int $companyId, int $year): Response {
+		return $this->handle(function () use ($companyId, $year): Response {
+			$pdf = $this->annualReport->pdf($this->userId(), $companyId, $year);
+			return new DataDownloadResponse($pdf['content'], $pdf['filename'], 'application/pdf');
+		});
 	}
 }

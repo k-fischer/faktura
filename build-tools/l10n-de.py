@@ -1061,6 +1061,8 @@ T = {
  "Declining balance is not allowed for this acquisition date": "Degressive AfA ist für dieses Anschaffungsdatum nicht zulässig",
  "Receipt line not available": "Diese Ausgabe ist nicht verfügbar", "Before the acquisition": "Vor der Anschaffung",
  "Before it was put into service": "Vor der Inbetriebnahme", "Invalid date": "Ungültiges Datum",
+ # Annual report
+ "Year-end report (PDF)": "Jahresabschluss (PDF)",
  # Restore
  "Restore from a backup": "Aus einer Sicherung wiederherstellen",
  "Already have a Faktura backup (ZIP)? Restore it as a new company with all customers, invoices, payments, expenses and files. Finalized invoices keep their number and content.":

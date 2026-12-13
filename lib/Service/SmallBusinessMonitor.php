@@ -62,6 +62,22 @@ class SmallBusinessMonitor {
 	}
 
 	/**
+	 * Turnover of a year and the year before against the limits, for the
+	 * annual report.
+	 *
+	 * @return array{turnover: int, previousTurnover: int, limit: int, previousLimit: int}
+	 */
+	public function yearStatus(Company $company, int $year): array {
+		$limits = $this->limitsInCents($company);
+		return [
+			'turnover' => $this->documents->sumFinalForYear((int)$company->getId(), $year),
+			'previousTurnover' => $this->documents->sumFinalForYear((int)$company->getId(), $year - 1),
+			'limit' => $limits['current'],
+			'previousLimit' => $limits['previous'],
+		];
+	}
+
+	/**
 	 * Gross amount (cents) by which an invoice of $amount would cross the
 	 * current-year limit, 0 if it stays within.
 	 */

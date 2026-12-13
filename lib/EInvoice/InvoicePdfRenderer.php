@@ -145,6 +145,26 @@ class InvoicePdfRenderer {
 	}
 
 	/**
+	 * Year-end report (cash-basis summary) in the company's colours, font and
+	 * logo; always the built-in template, never a custom one.
+	 *
+	 * @param array<string, mixed> $vm pre-formatted values, see AnnualReportService
+	 * @param array<string, ?string> $design
+	 */
+	public function renderReportHtml(array $vm, array $design = []): string {
+		$design = self::normalizeDesign($design);
+		return $this->twig->render('annual-report.html.twig', $vm + $this->designVars($design));
+	}
+
+	/**
+	 * @param array<string, mixed> $vm
+	 * @param array<string, ?string> $design
+	 */
+	public function renderReport(array $vm, array $design = []): string {
+		return $this->toPdf($this->renderReportHtml($vm, $design), (string)$vm['title'], (string)($vm['seller']['name'] ?? ''), $this->pageLabel('Seite', $design));
+	}
+
+	/**
 	 * @param array<string, ?string> $design
 	 * @return array<string, ?string>
 	 */

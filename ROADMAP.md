@@ -56,7 +56,8 @@
 - [x] Entertainment counts only with its deductible share (AT 50 %, DE 70 %) in the cash-basis summary, hint in the expense editor
 - [ ] OCR during bulk import (background job)
 - [x] Asset register (Bookkeeping → Fixed assets): linear, declining balance and immediate write-off by the country rules, taken over from booked receipts; depreciation replaces the receipt in the cash-basis summary
-- [ ] Manual income entries, PDF of the summary, depreciation in the DATEV/RZL booking export
+- [x] Year-end report as PDF: values per field of the Beilage E 1a / Anlage EÜR, expenses by category, asset register, small-business turnover, single entries
+- [ ] Manual income entries (e.g. interest, sale of assets), VAT payments to / refunds from the tax office (DE gross method), depreciation in the DATEV/RZL booking export
 ## Phase 3 – Payments (CSV, CAMT.053, PayPal, SEPA pain.008)
 - [x] CAMT.052/053/054 parser
 - [x] Generic CSV import with column mapping, PayPal CSV import

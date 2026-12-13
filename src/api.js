@@ -300,6 +300,7 @@ export const api = {
 	cashBasis: {
 		year: (companyId, year) => request('get', `/companies/${companyId}/cash-basis/${year}`),
 		csvUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/csv`),
+		pdfUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/pdf`),
 	},
 	accounting: {
 		settings: (companyId) => request('get', `/companies/${companyId}/accounting-settings`),

@@ -126,8 +126,17 @@ Small businesses have no VAT, all amounts are gross. The AT gross method
 ## Yearly summary
 
 `GET /companies/{id}/cash-basis/{year}`: income (net, VAT), expenses per
-category with the country's form field, profit. CSV export for the tax
-advisor. PDF later.
+category with the country's form field, profit. CSV export of the single
+entries.
+
+`GET /companies/{id}/cash-basis/{year}/pdf` ("Year-end report (PDF)" in the
+summary, `AnnualReportService`, template `templates/pdf/annual-report.html.twig`
+in the company's colours, font and logo): result, the values per form field
+(AT Kennzahlen of the Beilage E 1a, merged by number; DE line labels of the
+Anlage EÜR, plus received VAT and paid input tax with the gross method),
+expenses by category, non-deductible entertainment, the asset register of the
+year, for small businesses the turnover of the year and the year before
+against the limits, and the single entries. German only, like the forms.
 
 ## Travel expenses (second step)
 

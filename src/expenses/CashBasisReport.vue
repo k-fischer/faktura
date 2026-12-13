@@ -14,6 +14,9 @@
 				:options="years"
 				:clearable="false"
 				@update:modelValue="load" />
+			<NcButton variant="secondary" :href="api.cashBasis.pdfUrl(companyId, year)">
+				{{ t('faktura', 'Year-end report (PDF)') }}
+			</NcButton>
 			<NcButton variant="secondary" :href="api.cashBasis.csvUrl(companyId, year)">
 				{{ t('faktura', 'Download CSV') }}
 			</NcButton>
