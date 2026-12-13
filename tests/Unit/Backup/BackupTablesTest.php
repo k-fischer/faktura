@@ -39,6 +39,29 @@ final class BackupTablesTest extends TestCase {
 		}
 	}
 
+	/** A new *_id column must be mapped for the restore, or it would point to rows of the old company. */
+	public function testEveryIdColumnIsMappedForTheRestore(): void {
+		$order = array_flip(array_keys(BackupTables::TABLES));
+		foreach (BackupTables::TABLES as $table => $class) {
+			$entity = new $class();
+			foreach (array_keys($entity->getFieldTypes()) as $property) {
+				$column = $entity->propertyToColumn($property);
+				if (!str_ends_with($column, '_id')) {
+					continue;
+				}
+				$mapped = isset(BackupTables::REFERENCES[$table][$column]);
+				self::assertTrue($mapped || in_array($column, BackupTables::NOT_REFERENCES, true), $table . '.' . $column . ' is neither a reference nor listed as none');
+			}
+			foreach (BackupTables::REFERENCES[$table] ?? [] as $column => $target) {
+				self::assertArrayHasKey($target, $order, $table . '.' . $column);
+				self::assertLessThanOrEqual($order[$table], $order[$target], $table . '.' . $column . ' points to a later table');
+			}
+		}
+		foreach (BackupTables::AUDIT_ENTITIES as $table) {
+			self::assertArrayHasKey($table, $order);
+		}
+	}
+
 	public function testTypedValues(): void {
 		self::assertSame(42, BackupWriter::typed('42', 'integer'));
 		self::assertTrue(BackupWriter::typed('1', 'boolean'));

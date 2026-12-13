@@ -1269,6 +1269,40 @@ OC.L10N.register(
  "See Company settings > Backup for details.": "Details unter Firmeneinstellungen > Sicherung.",
  "A backup of this company is running right now": "Gerade läuft bereits eine Sicherung dieser Firma",
  "{category}: only {percent} % of {full} count as expense ({law}); {amount} are not deductible. The input tax stays deductible.": "{category}: nur {percent} % von {full} zählen als Ausgabe ({law}); {amount} sind nicht absetzbar. Die Vorsteuer bleibt abziehbar.",
- "Only {percent} % of this count as expense in the cash-basis summary ({law}); the input tax stays deductible. Faktura applies this automatically, do not enter it as private share.": "In der E/A-Rechnung zählen davon nur {percent} % als Ausgabe ({law}); die Vorsteuer bleibt abziehbar. Faktura rechnet das automatisch, bitte nicht als Privatanteil eintragen."
+ "Only {percent} % of this count as expense in the cash-basis summary ({law}); the input tax stays deductible. Faktura applies this automatically, do not enter it as private share.": "In der E/A-Rechnung zählen davon nur {percent} % als Ausgabe ({law}); die Vorsteuer bleibt abziehbar. Faktura rechnet das automatisch, bitte nicht als Privatanteil eintragen.",
+ "Restore from a backup": "Aus einer Sicherung wiederherstellen",
+ "Already have a Faktura backup (ZIP)? Restore it as a new company with all customers, invoices, payments, expenses and files. Finalized invoices keep their number and content.": "Schon eine Faktura-Sicherung (ZIP) vorhanden? Sie lässt sich als neue Firma mit allen Kunden, Rechnungen, Zahlungen, Ausgaben und Dateien wiederherstellen. Festgeschriebene Rechnungen behalten Nummer und Inhalt.",
+ "Checking the backup": "Sicherung wird geprüft",
+ "Choose backup file": "Sicherungsdatei auswählen",
+ "Check backup": "Sicherung prüfen",
+ "Restore company?": "Firma wiederherstellen?",
+ "Restore company": "Firma wiederherstellen",
+ "Backup of {company} from {date}": "Sicherung von {company} vom {date}",
+ "A new company is created; you become its owner. Existing companies stay as they are.": "Es wird eine neue Firma angelegt, Inhaber:in ist das eigene Konto. Bestehende Firmen bleiben unverändert.",
+ "_%n record is restored_::_%n records are restored_": [
+  "%n Datensatz wird wiederhergestellt",
+  "%n Datensätze werden wiederhergestellt"
+ ],
+ "_%n file goes to the folder \"{folder}\" in your files_::_%n files go to the folder \"{folder}\" in your files_": [
+  "%n Datei kommt in den Ordner „{folder}“ in den eigenen Dateien",
+  "%n Dateien kommen in den Ordner „{folder}“ in den eigenen Dateien"
+ ],
+ "_%n recurring invoice is paused until you turn it on again_::_%n recurring invoices are paused until you turn them on again_": [
+  "%n Abo-Rechnung wird pausiert, bis sie wieder eingeschaltet wird",
+  "%n Abo-Rechnungen werden pausiert, bis sie wieder eingeschaltet werden"
+ ],
+ "_%n receipt inbox source is switched off; enter its password again_::_%n receipt inbox sources are switched off; enter their passwords again_": [
+  "%n Quelle des Belegeingangs wird ausgeschaltet; das Passwort muss neu eingegeben werden",
+  "%n Quellen des Belegeingangs werden ausgeschaltet; die Passwörter müssen neu eingegeben werden"
+ ],
+ "Passwords of the sender account are not in the backup and have to be entered again.": "Passwörter des Absenderkontos sind nicht in der Sicherung und müssen neu eingegeben werden.",
+ "Members who do not exist in this Nextcloud are left out: {users}": "Mitglieder, die es in dieser Nextcloud nicht gibt, werden weggelassen: {users}",
+ "This file is no intact Faktura backup: {errors}": "Diese Datei ist keine intakte Faktura-Sicherung: {errors}",
+ "Company \"{name}\" restored": "Firma „{name}“ wiederhergestellt",
+ "Choose a backup ZIP file": "Bitte eine Sicherungsdatei (ZIP) auswählen",
+ "Some files were already missing when the backup was made": "Einige Dateien fehlten schon, als die Sicherung erstellt wurde",
+ "The logo could not be restored": "Das Logo konnte nicht wiederhergestellt werden",
+ "The audit log of the restored company does not verify": "Das Prüfprotokoll der wiederhergestellten Firma ist nicht durchgängig",
+ "The backup does not hold exactly one company": "Die Sicherung enthält nicht genau eine Firma"
 },
 "nplurals=2; plural=(n != 1);");

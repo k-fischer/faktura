@@ -163,6 +163,10 @@ export const api = {
 		verify: (companyId, fileId) => request('post', `/companies/${companyId}/backup/${fileId}/verify`),
 		downloadUrl: (companyId) => url(`/companies/${companyId}/backup/download`),
 	},
+	restore: {
+		check: (path) => request('post', '/restore/check', { path }),
+		run: (path) => request('post', '/restore', { path }),
+	},
 	members: {
 		list: (companyId) => request('get', `/companies/${companyId}/members`),
 		add: (companyId, userId, role) => request('post', `/companies/${companyId}/members`, { userId, role }),

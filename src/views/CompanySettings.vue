@@ -34,6 +34,7 @@
 					</NcButton>
 				</div>
 			</form>
+			<RestoreBackup v-if="isNew" />
 		</template>
 		<DesignSettings
 			v-else-if="activeTab === 'design'"
@@ -55,6 +56,7 @@ import { computed, ref, watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import BackupSettings from '../backup/BackupSettings.vue'
+import RestoreBackup from '../backup/RestoreBackup.vue'
 import EntityForm from '../components/EntityForm.vue'
 import DunningSettings from '../dunning/DunningSettings.vue'
 import InboxSettings from '../inbox/InboxSettings.vue'

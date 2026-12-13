@@ -10,6 +10,7 @@ namespace OCA\Faktura\Service;
 use DateTimeImmutable;
 use DateTimeZone;
 use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Backup\BackupRestorer;
 use OCA\Faktura\Backup\BackupSettings;
 use OCA\Faktura\Backup\BackupVerifier;
 use OCA\Faktura\Backup\BackupWriter;
@@ -21,6 +22,7 @@ use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
 use OCP\IConfig;
 use OCP\IDBConnection;
@@ -60,6 +62,8 @@ class BackupService {
 		private IConfig $config,
 		private ITempManager $temp,
 		private LoggerInterface $logger,
+		private BackupRestorer $restorer,
+		private IRootFolder $rootFolder,
 	) {
 	}
 
@@ -153,6 +157,53 @@ class BackupService {
 			$result['warnings'][] = 'The backup belongs to another company';
 		}
 		return ['name' => $file->getName()] + $result;
+	}
+
+	/**
+	 * What restoring a backup from the user's files would do (folder,
+	 * members that do not exist here, what gets switched off).
+	 *
+	 * @param string $path path in the user's files, as returned by the file picker
+	 * @return array<string, mixed>
+	 */
+	public function inspectRestore(string $userId, string $path): array {
+		$zip = $this->userFileToTemp($userId, $path);
+		return ['name' => basename($path)] + $this->restorer->inspect($zip, $userId);
+	}
+
+	/**
+	 * Restores a backup from the user's files as a new company owned by
+	 * the user (docs/backup.md, "Restore").
+	 *
+	 * @return array<string, mixed> see BackupRestorer::restore()
+	 */
+	public function restore(string $userId, string $path): array {
+		$zip = $this->userFileToTemp($userId, $path);
+		return $this->restorer->restore($zip, $userId, (string)hash_file('sha256', $zip));
+	}
+
+	private function userFileToTemp(string $userId, string $path): string {
+		try {
+			$file = $this->rootFolder->getUserFolder($userId)->get($path);
+		} catch (NotFoundException) {
+			throw new ValidationException(['file' => 'File not found']);
+		}
+		if (!$file instanceof File || !str_ends_with(strtolower($file->getName()), '.zip')) {
+			throw new ValidationException(['file' => 'Choose a backup ZIP file']);
+		}
+		$tmp = $this->temp->getTemporaryFile('.zip');
+		if ($tmp === false) {
+			throw new \RuntimeException('No temporary file');
+		}
+		$in = $file->fopen('r');
+		$out = fopen($tmp, 'w');
+		if ($in === false || $out === false) {
+			throw new \RuntimeException('Cannot read the backup');
+		}
+		stream_copy_to_stream($in, $out);
+		fclose($in);
+		fclose($out);
+		return $tmp;
 	}
 
 	/** Background job: writes the backups that are due. */

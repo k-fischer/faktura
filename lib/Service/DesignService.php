@@ -121,6 +121,20 @@ class DesignService {
 		]), $this->db);
 	}
 
+	/**
+	 * Logo of a company restored from a backup (BackupRestorer; access is
+	 * checked there: the restoring user owns the new company).
+	 *
+	 * @param array{content: string, mime: string} $logo
+	 */
+	public function restoreLogo(int $companyId, array $logo): void {
+		$info = @getimagesizefromstring($logo['content']);
+		if ($info === false || !isset(self::LOGO_TYPES[$info[2]]) || strlen($logo['content']) > self::MAX_LOGO_BYTES) {
+			throw new ValidationException(['logo' => 'Only PNG and JPEG images are supported']);
+		}
+		$this->logoFolder()->newFile($this->logoName($companyId), $logo['content']);
+	}
+
 	public function removeLogo(string $userId, int $companyId): void {
 		$this->access->requireOwner($userId, $companyId);
 		try {
