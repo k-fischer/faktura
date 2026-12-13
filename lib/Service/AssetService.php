@@ -61,10 +61,14 @@ class AssetService {
 		$out = [];
 		$totals = ['cost' => 0, 'opening' => 0, 'amount' => 0, 'deductible' => 0, 'closing' => 0];
 		foreach ($this->assets->findByCompany($companyId) as $asset) {
+			// Not yet in service, or sold/scrapped before the year: not in this year's register
+			$disposed = $asset->getDisposedOn();
+			if ((int)substr($asset->getInServiceOn(), 0, 4) > $year || ($disposed !== null && (int)substr($disposed, 0, 4) < $year)) {
+				continue;
+			}
 			$view = $this->view($asset, $rules, $year);
-			// Assets put into service later, or written off before the year, are listed without amounts
 			$out[] = $view;
-			if ((int)substr($asset->getInServiceOn(), 0, 4) <= $year && ($view['opening'] > 0 || $view['amount'] > 0)) {
+			if ($view['opening'] > 0 || $view['amount'] > 0) {
 				$totals['cost'] += $asset->getCost();
 				$totals['opening'] += $view['opening'];
 				$totals['amount'] += $view['amount'];

@@ -126,6 +126,12 @@
 				:key="'accounting-' + state.companyId"
 				:companyId="state.companyId"
 				:owner="currentCompany.role === 'owner'" />
+			<AssetRegister
+				v-else-if="view === 'assets'"
+				:key="'assets-' + state.companyId"
+				:companyId="state.companyId"
+				:canEdit="currentCompany.role !== 'viewer'"
+				:smallBusiness="!!currentCompany.smallBusiness" />
 			<CashBasisReport
 				v-else-if="view === 'cash-basis'"
 				:key="'cash-basis-' + state.companyId"
@@ -181,6 +187,7 @@ import {
 	mdiBankOutline,
 	mdiBankTransferIn,
 	mdiChartBoxOutline,
+	mdiLaptop,
 	mdiCogOutline,
 	mdiExport,
 	mdiFileDocumentEditOutline,
@@ -210,6 +217,7 @@ import DocumentEditor from './documents/DocumentEditor.vue'
 import DocumentList from './documents/DocumentList.vue'
 import DunningList from './dunning/DunningList.vue'
 import AccountingExport from './expenses/AccountingExport.vue'
+import AssetRegister from './assets/AssetRegister.vue'
 import CashBasisReport from './expenses/CashBasisReport.vue'
 import ExpenseEditor from './expenses/ExpenseEditor.vue'
 import ExpenseList from './expenses/ExpenseList.vue'
@@ -246,6 +254,7 @@ const allNavigation = [
 		caption: t('faktura', 'Bookkeeping'),
 		items: [
 			{ view: 'expenses', name: t('faktura', 'Expenses'), icon: mdiReceiptTextOutline },
+			{ view: 'assets', name: t('faktura', 'Fixed assets'), icon: mdiLaptop },
 			{ view: 'cash-basis', name: t('faktura', 'Cash-basis summary'), icon: mdiChartBoxOutline },
 			{ view: 'vat-return', name: t('faktura', 'VAT return'), icon: mdiPercentBoxOutline },
 			{ view: 'accounting', name: t('faktura', 'Accounting export'), icon: mdiExport },

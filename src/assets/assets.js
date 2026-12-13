@@ -1,0 +1,96 @@
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { t } from '@nextcloud/l10n'
+
+/** Depreciation methods for the select */
+export const methodOptions = () => [
+	{ id: 'linear', label: t('faktura', 'Linear') },
+	{ id: 'declining', label: t('faktura', 'Declining balance') },
+	{ id: 'immediate', label: t('faktura', 'Low-value asset: written off at once') },
+]
+
+/**
+ * Label of a method
+ *
+ * @param {string} id method
+ */
+export function methodLabel(id) {
+	return methodOptions().find((m) => m.id === id)?.label ?? id
+}
+
+/** Empty form for a new asset */
+export function emptyAsset() {
+	return {
+		name: '',
+		category: 'depreciation',
+		acquiredOn: new Date().toISOString().slice(0, 10),
+		inServiceOn: '',
+		cost: '',
+		usefulLifeYears: 3,
+		method: 'linear',
+		decliningRate: '',
+		privatePercent: '0',
+		expenseLineId: null,
+		disposedOn: '',
+		note: '',
+	}
+}
+
+/**
+ * Form values from an asset of the API (amounts in cents)
+ *
+ * @param {object} asset asset
+ */
+export function assetToForm(asset) {
+	return {
+		...emptyAsset(),
+		...asset,
+		cost: (asset.cost / 100).toFixed(2),
+		inServiceOn: asset.inServiceOn === asset.acquiredOn ? '' : asset.inServiceOn,
+		disposedOn: asset.disposedOn ?? '',
+		note: asset.note ?? '',
+		decliningRate: asset.method === 'declining' ? asset.decliningRate : '',
+	}
+}
+
+/**
+ * Form values taken over from a booked receipt line
+ *
+ * @param {object} form current form
+ * @param {object} c candidate from the API
+ * @param {number} lowValueLimit cents
+ */
+export function applyCandidate(form, c, lowValueLimit) {
+	return {
+		...form,
+		name: form.name || c.description || c.supplierName,
+		acquiredOn: c.receiptDate,
+		cost: (c.cost / 100).toFixed(2),
+		privatePercent: c.privatePercent,
+		category: c.category,
+		method: c.category === 'low_value_assets' && c.cost <= lowValueLimit ? 'immediate' : form.method,
+		expenseLineId: c.expenseLineId,
+	}
+}
+
+/**
+ * Hint on the method for the company's country
+ *
+ * @param {object} rules rules from the API
+ * @param {string} acquiredOn date
+ * @param {number} life useful life in years
+ * @return {number|null} highest declining rate in percent, or null
+ */
+export function maxDecliningRate(rules, acquiredOn, life) {
+	for (const p of rules?.declining ?? []) {
+		if (acquiredOn >= p.from && (p.to === null || acquiredOn <= p.to)) {
+			let max = p.maxPercent
+			if (p.maxFactor && life > 0) {
+				max = Math.min(max, p.maxFactor * 100 / life)
+			}
+			return Math.round(max * 100) / 100
+		}
+	}
+	return null
+}

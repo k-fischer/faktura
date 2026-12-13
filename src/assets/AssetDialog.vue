@@ -1,0 +1,214 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<!-- Create or edit an asset; can take the data over from a booked receipt line. -->
+<template>
+	<AppDialog
+		:name="asset ? t('faktura', 'Edit asset') : t('faktura', 'New asset')"
+		size="normal"
+		:buttons="buttons"
+		@update:open="(open) => { if (!open) $emit('close') }">
+		<NcNoteCard v-if="message" type="error" :text="message" />
+		<div v-if="!asset && candidates.length" class="asset-dialog__panel fk-dialog__panel">
+			<NcSelect
+				v-model="candidate"
+				:inputLabel="t('faktura', 'Take over from a booked receipt')"
+				:options="candidates"
+				:placeholder="t('faktura', 'Optional')"
+				label="text"
+				@update:modelValue="takeOver" />
+		</div>
+		<div class="asset-dialog__grid">
+			<NcTextField
+				v-model="form.name"
+				class="asset-dialog__wide"
+				:label="t('faktura', 'Name')"
+				:error="!!errors.name"
+				:helperText="errors.name ? t('faktura', errors.name) : ''" />
+			<NcTextField
+				v-model="form.acquiredOn"
+				type="date"
+				:label="t('faktura', 'Acquired on')"
+				:error="!!errors.acquiredOn" />
+			<NcTextField
+				v-model="form.inServiceOn"
+				type="date"
+				:label="t('faktura', 'Put into service on')"
+				:error="!!errors.inServiceOn"
+				:helperText="errors.inServiceOn ? t('faktura', errors.inServiceOn) : t('faktura', 'Empty: acquisition date')" />
+			<NcTextField
+				v-model="form.cost"
+				inputmode="decimal"
+				:label="t('faktura', 'Acquisition cost')"
+				:error="!!errors.cost"
+				:helperText="errors.cost ? t('faktura', errors.cost) : (smallBusiness ? t('faktura', 'Gross: without input tax deduction the VAT is part of the cost') : t('faktura', 'Net; with input tax not deductible the VAT is part of the cost'))" />
+			<NcSelect
+				v-model="form.method"
+				:inputLabel="t('faktura', 'Depreciation')"
+				:options="methods"
+				:reduce="(o) => o.id"
+				:clearable="false" />
+			<NcTextField
+				v-if="form.method !== 'immediate'"
+				v-model="form.usefulLifeYears"
+				type="number"
+				min="1"
+				max="100"
+				:label="t('faktura', 'Useful life (years)')"
+				:error="!!errors.usefulLifeYears" />
+			<NcTextField
+				v-if="form.method === 'declining'"
+				v-model="form.decliningRate"
+				inputmode="decimal"
+				:label="t('faktura', 'Rate (%)')"
+				:error="!!errors.decliningRate"
+				:helperText="maxRate !== null ? t('faktura', 'At most {rate} %', { rate: maxRate }) : t('faktura', 'Not allowed for this acquisition date')" />
+			<NcTextField
+				v-model="form.privatePercent"
+				inputmode="decimal"
+				:label="t('faktura', 'Private %')" />
+			<NcTextField
+				v-model="form.disposedOn"
+				type="date"
+				:label="t('faktura', 'Sold or scrapped on')"
+				:error="!!errors.disposedOn"
+				:helperText="t('faktura', 'The remaining book value is written off in that year')" />
+			<NcTextField v-model="form.note" class="asset-dialog__wide" :label="t('faktura', 'Note')" />
+		</div>
+		<p class="asset-dialog__hint">
+			{{ hint }}
+		</p>
+		<p v-if="errors.method" class="asset-dialog__error">
+			{{ t('faktura', errors.method) }}
+		</p>
+	</AppDialog>
+</template>
+
+<script setup>
+import { t } from '@nextcloud/l10n'
+import { computed, onMounted, ref } from 'vue'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AppDialog from '../components/AppDialog.vue'
+import { api, errorText } from '../api.js'
+import { formatMoney } from '../dunning.js'
+import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions } from './assets.js'
+
+const props = defineProps({
+	companyId: { type: Number, required: true },
+	/** null for a new asset */
+	asset: { type: Object, default: null },
+	rules: { type: Object, required: true },
+	smallBusiness: { type: Boolean, default: false },
+})
+
+const emit = defineEmits(['close', 'saved'])
+
+const form = ref(props.asset ? assetToForm(props.asset) : emptyAsset())
+const errors = ref({})
+const message = ref('')
+const saving = ref(false)
+const candidates = ref([])
+const candidate = ref(null)
+const methods = methodOptions()
+
+const maxRate = computed(() => maxDecliningRate(props.rules, form.value.acquiredOn, Number(form.value.usefulLifeYears)))
+
+const hint = computed(() => {
+	const limit = formatMoney(props.rules.lowValueLimit, 'EUR')
+	const first = props.rules.firstYear === 'half_year'
+		? t('faktura', 'Put into service in the second half of the year: half a year\'s depreciation in the first year ({law}).', { law: '§ 7 Abs. 2 EStG' })
+		: t('faktura', 'The first year counts by months, the month of acquisition included ({law}).', { law: '§ 7 Abs. 1 Satz 4 EStG' })
+	return t('faktura', 'Low-value assets up to {limit} can be written off at once ({law}).', { limit, law: props.rules.lowValueLaw }) + ' ' + first
+})
+
+const buttons = computed(() => [
+	...(props.asset ? [{ label: t('faktura', 'Delete'), variant: 'error', callback: remove }] : []),
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
+	{ label: t('faktura', 'Save'), variant: 'primary', disabled: saving.value, callback: save },
+])
+
+/** @param {object|null} c chosen receipt line */
+function takeOver(c) {
+	if (c) {
+		form.value = applyCandidate(form.value, c, props.rules.lowValueLimit)
+	} else {
+		form.value.expenseLineId = null
+	}
+}
+
+/** Saves; keeps the dialog open on errors */
+async function save() {
+	saving.value = true
+	errors.value = {}
+	message.value = ''
+	try {
+		const data = { ...form.value, usefulLifeYears: Number(form.value.usefulLifeYears) || 0 }
+		const saved = props.asset
+			? await api.assets.update(props.companyId, props.asset.id, data)
+			: await api.assets.create(props.companyId, data)
+		emit('saved', saved)
+	} catch (e) {
+		errors.value = e.fields ?? {}
+		message.value = Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
+	} finally {
+		saving.value = false
+	}
+	return false
+}
+
+/** Deletes the asset */
+async function remove() {
+	try {
+		await api.assets.remove(props.companyId, props.asset.id)
+		emit('saved', null)
+	} catch (e) {
+		message.value = errorText(e)
+	}
+	return false
+}
+
+onMounted(async () => {
+	if (props.asset) {
+		return
+	}
+	try {
+		const list = await api.assets.candidates(props.companyId)
+		candidates.value = list.map((c) => ({
+			...c,
+			text: [c.receiptDate, c.number, c.supplierName, c.description, formatMoney(c.cost, 'EUR')].filter(Boolean).join(' · '),
+		}))
+	} catch {
+		// taking over is optional
+	}
+})
+</script>
+
+<style scoped>
+.asset-dialog__grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px 16px;
+	margin-top: 8px;
+}
+
+.asset-dialog__grid > * {
+	margin: 0 !important;
+}
+
+.asset-dialog__wide {
+	grid-column: 1 / -1;
+}
+
+.asset-dialog__hint {
+	margin-top: 16px;
+	color: var(--color-text-maxcontrast);
+}
+
+.asset-dialog__error {
+	color: var(--color-text-error, var(--color-error));
+}
+</style>

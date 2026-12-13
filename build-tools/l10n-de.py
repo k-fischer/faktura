@@ -1031,6 +1031,36 @@ T = {
  "The backup of \"%s\" failed": "Die Sicherung von „%s“ ist fehlgeschlagen",
  "See Company settings > Backup for details.": "Details unter Firmeneinstellungen > Sicherung.",
  "A backup of this company is running right now": "Gerade läuft bereits eine Sicherung dieser Firma",
+ # Assets
+ "Fixed assets": "Anlagenverzeichnis", "New asset": "Neues Anlagegut", "Edit asset": "Anlagegut bearbeiten",
+ "Linear": "Linear", "Declining balance": "Degressiv", "Low-value asset: written off at once": "GWG: sofort abgeschrieben",
+ "Take over from a booked receipt": "Aus einer gebuchten Ausgabe übernehmen", "Optional": "Optional",
+ "Acquired on": "Angeschafft am", "Put into service on": "In Betrieb genommen am", "Empty: acquisition date": "Leer: Anschaffungsdatum",
+ "Acquisition cost": "Anschaffungskosten",
+ "Gross: without input tax deduction the VAT is part of the cost": "Brutto: ohne Vorsteuerabzug gehört die USt zu den Anschaffungskosten",
+ "Net; with input tax not deductible the VAT is part of the cost": "Netto; ist die Vorsteuer nicht abziehbar, gehört die USt zu den Anschaffungskosten",
+ "Depreciation": "Abschreibung", "Useful life (years)": "Nutzungsdauer (Jahre)", "Rate (%)": "Satz (%)",
+ "At most {rate} %": "Höchstens {rate} %", "Not allowed for this acquisition date": "Für dieses Anschaffungsdatum nicht zulässig",
+ "Sold or scrapped on": "Verkauft oder ausgeschieden am",
+ "The remaining book value is written off in that year": "Der Restbuchwert wird in diesem Jahr abgeschrieben",
+ "Put into service in the second half of the year: half a year's depreciation in the first year ({law}).":
+   "Inbetriebnahme im zweiten Halbjahr: im ersten Jahr die halbe Jahres-AfA ({law}).",
+ "The first year counts by months, the month of acquisition included ({law}).":
+   "Das erste Jahr zählt monatsgenau, einschließlich des Anschaffungsmonats ({law}).",
+ "Low-value assets up to {limit} can be written off at once ({law}).": "Geringwertige Wirtschaftsgüter bis {limit} können sofort abgeschrieben werden ({law}).",
+ "Equipment, vehicles and other assets used for more than a year are written off over their useful life. Their depreciation counts in the cash-basis summary instead of the receipt they were bought with.":
+   "Geräte, Fahrzeuge und andere Wirtschaftsgüter, die länger als ein Jahr genutzt werden, werden über die Nutzungsdauer abgeschrieben. In der E/A-Rechnung zählt ihre AfA statt der Ausgabe, mit der sie gekauft wurden.",
+ "No assets yet. Add one, or take it over from a booked receipt of the category \"Depreciation\".":
+   "Noch keine Anlagegüter. Eines anlegen oder aus einer gebuchten Ausgabe der Kategorie „Abschreibungen (AfA)“ übernehmen.",
+ "Asset": "Anlagegut", "In service": "In Betrieb seit", "Depreciation method": "AfA-Methode", "Cost": "Anschaffungskosten",
+ "Book value 1 Jan": "Buchwert 1.1.", "Depreciation {year}": "AfA {year}", "Book value 31 Dec": "Buchwert 31.12.",
+ "disposed of {date}": "ausgeschieden am {date}", "{percent} % private": "{percent} % privat",
+ "_%n year_::_%n years_": ["%n Jahr", "%n Jahre"],
+ "Business share of the depreciation (counts in the cash-basis summary): {amount}": "Betrieblicher Anteil der AfA (zählt in der E/A-Rechnung): {amount}",
+ "Only for low-value assets": "Nur für geringwertige Wirtschaftsgüter",
+ "Declining balance is not allowed for this acquisition date": "Degressive AfA ist für dieses Anschaffungsdatum nicht zulässig",
+ "Receipt line not available": "Diese Ausgabe ist nicht verfügbar", "Before the acquisition": "Vor der Anschaffung",
+ "Before it was put into service": "Vor der Inbetriebnahme", "Invalid date": "Ungültiges Datum",
  # Restore
  "Restore from a backup": "Aus einer Sicherung wiederherstellen",
  "Already have a Faktura backup (ZIP)? Restore it as a new company with all customers, invoices, payments, expenses and files. Finalized invoices keep their number and content.":

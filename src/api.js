@@ -163,6 +163,13 @@ export const api = {
 		verify: (companyId, fileId) => request('post', `/companies/${companyId}/backup/${fileId}/verify`),
 		downloadUrl: (companyId) => url(`/companies/${companyId}/backup/download`),
 	},
+	assets: {
+		list: (companyId, year) => request('get', `/companies/${companyId}/assets`, undefined, { year }),
+		candidates: (companyId) => request('get', `/companies/${companyId}/assets/candidates`),
+		create: (companyId, data) => request('post', `/companies/${companyId}/assets`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/assets/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/assets/${id}`),
+	},
 	restore: {
 		check: (path) => request('post', '/restore/check', { path }),
 		run: (path) => request('post', '/restore', { path }),
