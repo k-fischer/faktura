@@ -26,8 +26,17 @@ export default defineConfig({
 		{ name: 'setup', testMatch: /auth\.setup\.js/ },
 		{
 			name: 'chromium',
+			testIgnore: /mobile\.spec\.js/,
 			use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 }, storageState: 'tests/e2e/.auth/admin.json' },
 			dependencies: ['setup'],
+		},
+		{
+			// Phone-sized screen; Chromium with its desktop user agent, because
+			// Nextcloud refuses the dated iOS versions of Playwright's devices.
+			name: 'mobile',
+			testMatch: /mobile\.spec\.js/,
+			use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, hasTouch: true, storageState: 'tests/e2e/.auth/admin.json' },
+			dependencies: ['chromium'],
 		},
 	],
 })

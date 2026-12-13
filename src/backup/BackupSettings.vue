@@ -77,7 +77,7 @@
 				<p v-if="!data.backups.length" class="backup__muted">
 					{{ t('faktura', 'No backups in this folder yet.') }}
 				</p>
-				<table v-else class="backup__table">
+				<table v-else v-stack-table class="backup__table">
 					<tbody>
 						<tr v-for="b in data.backups" :key="b.fileId">
 							<td>

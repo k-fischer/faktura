@@ -66,7 +66,7 @@
 			</ul>
 		</NcNoteCard>
 
-		<div class="bank__tabs" role="tablist">
+		<div class="bank__tabs fk-tabs" role="tablist">
 			<NcButton
 				v-for="tab in tabs"
 				:key="tab.value"
@@ -82,7 +82,7 @@
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<NcEmptyContent v-else-if="entries.length === 0" :name="emptyText" />
 		<div v-else class="bank__scroll">
-			<table class="bank__table">
+			<table v-stack-table class="bank__table">
 				<thead>
 					<tr>
 						<th>{{ t('faktura', 'Date') }}</th>

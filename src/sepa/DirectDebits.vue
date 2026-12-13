@@ -15,7 +15,7 @@
 			</NcButton>
 		</div>
 
-		<div class="sepa__tabs" role="tablist">
+		<div class="sepa__tabs fk-tabs" role="tablist">
 			<NcButton
 				v-for="item in tabs"
 				:key="item.value"
@@ -71,7 +71,7 @@
 				:description="t('faktura', 'Record the SEPA mandates of your customers under Mandates first.')" />
 			<template v-else>
 				<div class="sepa__scroll">
-					<table class="sepa__table">
+					<table v-stack-table class="sepa__table">
 						<thead>
 							<tr>
 								<th />
@@ -132,7 +132,7 @@
 		<template v-else-if="tab === 'runs'">
 			<NcEmptyContent v-if="runs.length === 0" :name="t('faktura', 'No direct debit files yet')" />
 			<div v-else class="sepa__scroll">
-				<table class="sepa__table">
+				<table v-stack-table class="sepa__table">
 					<thead>
 						<tr>
 							<th>{{ t('faktura', 'Created') }}</th>
@@ -196,7 +196,7 @@
 				:name="t('faktura', 'No mandates yet')"
 				:description="t('faktura', 'Record a signed SEPA direct debit mandate of a customer to collect their invoices.')" />
 			<div v-else class="sepa__scroll">
-				<table class="sepa__table">
+				<table v-stack-table class="sepa__table">
 					<thead>
 						<tr>
 							<th>{{ t('faktura', 'Mandate reference') }}</th>

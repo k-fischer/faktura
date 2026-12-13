@@ -7,3 +7,8 @@ globalThis.ResizeObserver ??= class {
 	unobserve() {}
 	disconnect() {}
 }
+
+// Registered globally in main.js; component tests mount without main.js
+import { config } from '@vue/test-utils'
+import { vStackTable } from './stackTable.js'
+config.global.directives = { ...config.global.directives, 'stack-table': vStackTable }

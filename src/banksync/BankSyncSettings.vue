@@ -116,7 +116,7 @@
 						<div v-else-if="c.lastSyncAt" class="banksync__muted">
 							{{ t('faktura', 'Last fetch {time}: {result}', { time: formatTime(c.lastSyncAt), result: resultSummary(c.lastResult) }) }}
 						</div>
-						<table v-if="c.accounts.length" class="banksync__accounts">
+						<table v-if="c.accounts.length" v-stack-table class="banksync__accounts">
 							<tbody>
 								<tr v-for="a in c.accounts" :key="a.uid">
 									<td>

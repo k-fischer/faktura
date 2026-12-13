@@ -145,7 +145,7 @@
 								:error="!!fieldErrors.firstCreditorAccount"
 								:helperText="fieldErrors.firstCreditorAccount ? t('faktura', fieldErrors.firstCreditorAccount) : ''" />
 						</div>
-						<table v-if="creditors.length" class="accounting__creditors">
+						<table v-if="creditors.length" v-stack-table class="accounting__creditors">
 							<thead>
 								<tr>
 									<th>{{ t('faktura', 'Supplier') }}</th>
@@ -370,7 +370,7 @@ onMounted(async () => {
 
 .accounting__grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
 	gap: 8px 16px;
 	align-items: end;
 }

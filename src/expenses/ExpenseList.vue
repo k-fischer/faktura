@@ -47,7 +47,7 @@
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<NcEmptyContent v-else-if="rows.length === 0" :name="t('faktura', 'No expenses in this year')" />
 		<div v-else class="expense-list__scroll">
-			<table class="expense-list__table">
+			<table v-stack-table class="expense-list__table">
 				<thead>
 					<tr>
 						<th>{{ t('faktura', 'No.') }}</th>

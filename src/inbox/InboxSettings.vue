@@ -62,7 +62,7 @@
 					<div v-else class="inbox__muted">
 						{{ t('faktura', 'Not checked yet') }}
 					</div>
-					<table v-if="history[s.id]" class="inbox__history">
+					<table v-if="history[s.id]" v-stack-table class="inbox__history">
 						<tbody>
 							<tr v-if="!history[s.id].length">
 								<td class="inbox__muted">

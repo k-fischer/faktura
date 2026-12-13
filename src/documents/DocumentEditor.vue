@@ -1660,6 +1660,16 @@ onBeforeUnmount(() => {
 	.doc__sheet {
 		padding: 12px;
 	}
+
+	/* Label above its field: the dates keep their full width */
+	.doc__meta {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2px;
+	}
+
+	.doc__meta dt:not(:first-child) {
+		margin-top: 8px;
+	}
 }
 
 .muted {

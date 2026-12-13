@@ -10,7 +10,7 @@
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<NcLoadingIcon v-if="!form" :size="32" />
 		<form v-else class="source" @submit.prevent="save">
-			<div class="source__tabs" role="tablist">
+			<div class="source__tabs fk-tabs" role="tablist">
 				<button
 					v-for="(tabDef, i) in tabs"
 					:key="tabDef.key"

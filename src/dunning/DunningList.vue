@@ -13,7 +13,7 @@
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<NcEmptyContent v-else-if="rows.length === 0" :name="t('faktura', 'No overdue invoices')" />
 		<div v-else class="dunning-list__scroll">
-			<table class="dunning-list__table">
+			<table v-stack-table class="dunning-list__table">
 				<thead>
 					<tr>
 						<th>{{ t('faktura', 'No.') }}</th>

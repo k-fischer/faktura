@@ -1,0 +1,194 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Klaus Fischer
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Layout rules for phones (Safari on an iPhone is about 390px wide; with a
+ * larger text size it behaves like 330px). Nothing may push the page wider
+ * than the screen: tables become cards (v-stack-table), button rows and tab
+ * bars wrap, buttons wrap their label instead of cutting it with "…".
+ */
+
+/* Tab bars made of buttons: wrap instead of shrinking the labels */
+.fk-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.fk-tabs .button-vue {
+	flex-shrink: 0;
+	max-width: 100%;
+}
+
+@media (max-width: 700px) {
+	/* The views leave 56px on the left for the navigation toggle; on a phone
+	   only the first row (the heading) needs that room. */
+	#app-content-vue > * {
+		padding-left: 12px !important;
+		padding-right: 12px !important;
+		max-width: 100%;
+		box-sizing: border-box;
+	}
+
+	#app-content-vue > * > h2:first-child,
+	#app-content-vue > * > :first-child > h2:first-child {
+		margin-inline-start: 40px;
+	}
+
+	#app-content-vue h2 {
+		overflow-wrap: break-word;
+	}
+
+	/* Never wider than the screen */
+	#app-content-vue :is(p, li, code, pre, td, th, h3, h4) {
+		overflow-wrap: anywhere;
+	}
+
+	/* fieldsets are at least as wide as their content by default */
+	#app-content-vue fieldset {
+		min-width: 0;
+	}
+
+	#app-content-vue pre {
+		white-space: pre-wrap;
+	}
+
+	#app-content-vue :is(input, select, textarea, .select, .v-select, .input-field) {
+		max-width: 100%;
+		min-width: 0 !important;
+	}
+
+	/* Buttons keep their whole label: wrap it onto two lines if needed */
+	#app-content-vue .button-vue {
+		max-width: 100%;
+		height: auto;
+		min-height: var(--default-clickable-area);
+	}
+
+	#app-content-vue .button-vue__text {
+		white-space: normal;
+		overflow: visible;
+		text-overflow: clip;
+		line-height: 1.25;
+		padding-block: 4px;
+		text-align: center;
+	}
+
+	/* Tables as cards: one card per row, heading in front of every value */
+	table.fk-stack.fk-stack,
+	table.fk-stack.fk-stack > tbody,
+	table.fk-stack.fk-stack > tfoot {
+		display: block;
+		width: 100%;
+		min-width: 0;
+	}
+
+	table.fk-stack.fk-stack > thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	table.fk-stack.fk-stack > tbody > tr,
+	table.fk-stack.fk-stack > tfoot > tr {
+		display: block;
+		position: relative;
+		margin: 0 0 8px;
+		padding: 6px 12px;
+		border: 1px solid var(--color-border);
+		border-radius: var(--border-radius-large);
+		background-color: var(--color-main-background);
+	}
+
+	table.fk-stack.fk-stack > tfoot > tr {
+		background-color: var(--color-background-hover);
+	}
+
+	table.fk-stack.fk-stack > * > tr > td,
+	table.fk-stack.fk-stack > * > tr > th {
+		display: block;
+		position: relative;
+		width: auto;
+		min-width: 0;
+		max-width: none;
+		padding: 4px 0;
+		border: none;
+		text-align: start !important;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+
+	/* Heading left, value right. A grid keeps a long heading from running
+	   into the next value; the heading spans all rows of the value. */
+	table.fk-stack.fk-stack > * > tr > [data-label] {
+		display: grid;
+		grid-template-columns: 38% minmax(0, 1fr);
+		column-gap: 8px;
+		align-items: baseline;
+	}
+
+	table.fk-stack.fk-stack > * > tr > [data-label] > * {
+		grid-column: 2;
+	}
+
+	table.fk-stack.fk-stack > * > tr > [data-label]::before {
+		content: attr(data-label);
+		grid-column: 1;
+		grid-row: 1 / span 20;
+		align-self: start;
+		color: var(--color-text-maxcontrast);
+		font-weight: normal;
+		text-align: start;
+		overflow-wrap: break-word;
+		hyphens: auto;
+	}
+
+	/* Rows with a single cell are section headings or notes, not cards */
+	table.fk-stack.fk-stack > tbody > tr:has(> :only-child) {
+		border-color: transparent;
+		background: none;
+		padding-inline: 0;
+		margin-bottom: 0;
+	}
+
+	/* Empty values take no room */
+	table.fk-stack.fk-stack > * > tr > td:empty {
+		display: none;
+	}
+
+	/* The first value names the row: bold, without its heading */
+	table.fk-stack.fk-stack > tbody > tr > td:first-child {
+		display: block;
+		padding-inline-start: 0;
+		padding-inline-end: 44px;
+		font-weight: bold;
+	}
+
+	table.fk-stack.fk-stack > tbody > tr > td:first-child::before {
+		content: none;
+	}
+
+	table.fk-stack.fk-stack > tbody > tr > td:first-child :is(div, p, small, span[class*='muted']) {
+		font-weight: normal;
+	}
+
+	/* A lone "…" menu goes to the top right corner of the card */
+	table.fk-stack.fk-stack > * > tr > td.fk-stack__menu {
+		position: absolute;
+		top: 2px;
+		inset-inline-end: 2px;
+		padding: 0;
+	}
+
+	/* Inputs and selects inside a card use the whole width */
+	table.fk-stack.fk-stack :is(.select, .v-select, .input-field, input, select) {
+		width: 100%;
+	}
+
+	table.fk-stack.fk-stack .button-vue {
+		margin-top: 4px;
+	}
+}

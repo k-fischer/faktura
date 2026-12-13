@@ -27,7 +27,7 @@
 		<NcNoteCard v-if="loadError" type="error" :text="loadError" />
 		<NcLoadingIcon v-else-if="loading && rows.length === 0" :size="32" />
 		<NcEmptyContent v-else-if="rows.length === 0" :name="query ? t('faktura', 'Nothing found') : emptyText" />
-		<table v-else class="master-data__table">
+		<table v-else v-stack-table class="master-data__table">
 			<thead>
 				<tr>
 					<th v-for="col in columns" :key="col.key" :class="{ num: col.numeric }">

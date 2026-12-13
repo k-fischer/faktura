@@ -131,6 +131,8 @@ const saveLabel = computed(() => ({
 
 	.editorbar__title {
 		font-size: 1.2em;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 
 	.editorbar__spacer {

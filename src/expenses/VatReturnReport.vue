@@ -38,7 +38,7 @@
 					: t('faktura', 'VAT on invoices issued from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) }) }}
 			</p>
 			<div class="vat-return__scroll">
-				<table class="vat-return__table">
+				<table v-stack-table class="vat-return__table">
 					<thead>
 						<tr>
 							<th>{{ t('faktura', 'Form field') }}</th>

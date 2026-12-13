@@ -14,7 +14,7 @@
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<NcEmptyContent v-else-if="rows.length === 0" :name="t('faktura', 'No recurring invoices yet')" />
-		<table v-else class="recurring-list__table">
+		<table v-else v-stack-table class="recurring-list__table">
 			<thead>
 				<tr>
 					<th>{{ t('faktura', 'Customer') }}</th>

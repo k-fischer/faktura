@@ -34,7 +34,7 @@
 				{{ t('faktura', 'Net method: VAT is neither income nor expense; only non-deductible input tax is part of the expenses.') }}
 			</p>
 			<div class="cash-basis__scroll">
-				<table class="cash-basis__table">
+				<table v-stack-table class="cash-basis__table">
 					<thead>
 						<tr>
 							<th>{{ t('faktura', 'Position') }}</th>

@@ -570,4 +570,11 @@ defineExpose({ add })
 		opacity: 1;
 	}
 }
+
+/* Phones: quantity and unit, then price and VAT, two per row */
+@container (max-width: 420px) {
+	.linegrid__line {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
 </style>

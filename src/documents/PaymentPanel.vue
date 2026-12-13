@@ -294,6 +294,30 @@ onMounted(load)
 	width: 44px;
 }
 
+/* Phones: a payment wraps onto two lines instead of widening the page */
+@media (max-width: 700px) {
+	.payments__table tr {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: 8px;
+		border-bottom: 1px solid var(--color-border);
+	}
+
+	.payments__table td {
+		padding: 4px 2px;
+		border-bottom: none;
+	}
+
+	.payments__table td:empty {
+		display: none;
+	}
+
+	.payments__remove {
+		margin-inline-start: auto;
+	}
+}
+
 .payments__form {
 	display: flex;
 	flex-wrap: wrap;

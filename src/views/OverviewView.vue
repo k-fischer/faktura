@@ -246,7 +246,7 @@ onMounted(async () => {
 
 .overview__kpis {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
 	gap: 12px;
 	margin-bottom: 24px;
 }
@@ -331,7 +331,7 @@ a.kpi:hover {
 
 .overview__lists {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
 	gap: 24px 32px;
 }
 
@@ -378,5 +378,22 @@ a.kpi:hover {
 
 .muted {
 	color: var(--color-text-maxcontrast);
+}
+
+/* Phones: number and amount on top, the customer below in full */
+@media (max-width: 700px) {
+	.list li {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.list li > span:nth-child(2) {
+		grid-row: 2;
+		grid-column: 1 / -1;
+		white-space: normal;
+	}
+
+	.list__meta {
+		grid-column: 1 / -1;
+	}
 }
 </style>

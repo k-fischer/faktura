@@ -32,7 +32,7 @@
 				{{ t('faktura', 'No assets yet. Add one, or take it over from a booked receipt of the category "Depreciation".') }}
 			</div>
 			<div v-else class="assets__scroll">
-				<table class="assets__table">
+				<table v-stack-table class="assets__table">
 					<thead>
 						<tr>
 							<th>{{ t('faktura', 'Asset') }}</th>

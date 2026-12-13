@@ -880,5 +880,11 @@ a.receipt__name {
 	.eline > .eline__small {
 		grid-column: span 3;
 	}
+
+	/* Without a receipt the placeholder needs no half screen */
+	.receipt__empty {
+		height: auto;
+		min-height: 120px;
+	}
 }
 </style>

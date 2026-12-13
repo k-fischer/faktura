@@ -10,7 +10,7 @@
 			{{ t('faktura', 'Owners manage the company settings and members. Members work with customers, articles and documents. Read-only users see everything but change nothing.') }}
 		</p>
 		<NcLoadingIcon v-if="!rows" :size="32" />
-		<table v-else class="members__table">
+		<table v-else v-stack-table class="members__table">
 			<tbody>
 				<tr v-for="m in rows" :key="m.userId">
 					<td>

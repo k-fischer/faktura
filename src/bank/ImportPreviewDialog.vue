@@ -30,7 +30,7 @@
 				{{ t('faktura', 'Show already imported transactions') }}
 			</label>
 			<div class="preview__scroll">
-				<table class="preview__table">
+				<table v-stack-table class="preview__table">
 					<thead>
 						<tr>
 							<th />

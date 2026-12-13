@@ -84,7 +84,7 @@
 				{{ t('faktura', 'No documents match the filter.') }}
 			</p>
 			<div v-else class="document-list__scroll">
-				<table class="document-list__table">
+				<table v-stack-table class="document-list__table">
 					<thead>
 						<tr>
 							<th>{{ t('faktura', 'No.') }}</th>
@@ -381,7 +381,7 @@ onMounted(async () => {
 
 .document-list__kpis {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
 	gap: 12px;
 	margin-bottom: 16px;
 }
