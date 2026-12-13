@@ -75,11 +75,12 @@
 					class="num"
 					inputmode="decimal"
 					:disabled="!editable"
+					:aria-label="t('faktura', 'Quantity of line {n}', { n: i + 1 })"
 					:class="{ invalid: errors[`lines.${i}.quantity`] || (line.quantity !== '' && parseE6(line.quantity) === null) }">
 			</label>
 			<label class="linegrid__cell">
 				<span class="linegrid__label">{{ t('faktura', 'Unit') }}</span>
-				<select v-model="line.unitCode" :disabled="!editable">
+				<select v-model="line.unitCode" :disabled="!editable" :aria-label="t('faktura', 'Unit of line {n}', { n: i + 1 })">
 					<option v-for="(label, code) in units" :key="code" :value="code">
 						{{ label }}
 					</option>
@@ -92,6 +93,7 @@
 					class="num"
 					inputmode="decimal"
 					:disabled="!editable"
+					:aria-label="t('faktura', 'Unit price of line {n}', { n: i + 1 })"
 					:class="{ invalid: errors[`lines.${i}.unitPrice`] || (line.unitPrice !== '' && parseE6(line.unitPrice) === null) }">
 				<span class="linegrid__unit" aria-hidden="true">{{ currencySymbol }}</span>
 			</label>
@@ -102,12 +104,13 @@
 					class="num"
 					inputmode="decimal"
 					:disabled="!editable"
+					:aria-label="t('faktura', 'Discount of line {n}', { n: i + 1 })"
 					:class="{ invalid: errors[`lines.${i}.discountPercent`] }">
 				<span class="linegrid__unit" aria-hidden="true">%</span>
 			</label>
 			<label v-if="!smallBusiness" class="linegrid__cell">
 				<span class="linegrid__label">{{ t('faktura', 'VAT') }}</span>
-				<select v-model="line.vatRateKey" :disabled="!editable">
+				<select v-model="line.vatRateKey" :disabled="!editable" :aria-label="t('faktura', 'VAT rate of line {n}', { n: i + 1 })">
 					<option v-for="rate in vatRates" :key="rate.key" :value="rate.key">
 						{{ rate.category === 'S' ? formatDecimal(rate.rate, 0) + ' %' : rate.label }}
 					</option>

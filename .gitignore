@@ -15,3 +15,6 @@
 /vendor-bin/*/vendor/
 /spike/
 /.gitconfig
+/test-results/
+/playwright-report/
+/tests/e2e/.auth/

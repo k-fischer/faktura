@@ -1061,6 +1061,9 @@ T = {
  "Declining balance is not allowed for this acquisition date": "Degressive AfA ist für dieses Anschaffungsdatum nicht zulässig",
  "Receipt line not available": "Diese Ausgabe ist nicht verfügbar", "Before the acquisition": "Vor der Anschaffung",
  "Before it was put into service": "Vor der Inbetriebnahme", "Invalid date": "Ungültiges Datum",
+ # Accessible names of the line grid
+ "Quantity of line {n}": "Menge Zeile {n}", "Unit of line {n}": "Einheit Zeile {n}", "Unit price of line {n}": "Einzelpreis Zeile {n}",
+ "Discount of line {n}": "Rabatt Zeile {n}", "VAT rate of line {n}": "Steuersatz Zeile {n}",
  # Annual report
  "Year-end report (PDF)": "Jahresabschluss (PDF)",
  # Restore

@@ -3,7 +3,8 @@
 #
 # Unit tests and linting on the runner; integration tests inside the
 # official Nextcloud image against SQLite, PostgreSQL and MariaDB
-# (build-tools/ci-integration.sh, also usable locally).
+# (build-tools/ci-integration.sh, also usable locally); browser tests of the
+# main flows with Playwright against a fresh Nextcloud (build-tools/ci-e2e.sh).
 name: Tests
 
 on:
@@ -87,3 +88,32 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: intl, zip, gd, bcmath
+          coverage: none
+      - run: npm ci
+      - run: npm run build
+      - run: composer install --no-interaction --no-progress
+      - run: npx playwright install --with-deps chromium
+      - run: build-tools/ci-e2e.sh
+        env:
+          CI: 'true'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

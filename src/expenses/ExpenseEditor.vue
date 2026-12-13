@@ -247,6 +247,14 @@
 	</div>
 </template>
 
+<script>
+/**
+ * Id of a new expense that was saved by "Book": saving opens it in a new
+ * editor instance, which then asks for the confirmation.
+ */
+let bookAfterOpen = null
+</script>
+
 <script setup>
 import { mdiClose, mdiPlus, mdiReceiptTextOutline } from '@mdi/js'
 import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
@@ -432,9 +440,10 @@ function payload() {
 
 /**
  * @param {boolean} quiet no success toast
+ * @param {boolean} thenBook ask for booking once the new draft is open
  * @return {Promise<number|null>} id of the saved draft
  */
-async function save(quiet = false) {
+async function save(quiet = false, thenBook = false) {
 	busy.value = true
 	errors.value = {}
 	message.value = null
@@ -447,6 +456,7 @@ async function save(quiet = false) {
 			showSuccess(t('faktura', 'Saved'))
 		}
 		if (isNew.value) {
+			bookAfterOpen = thenBook ? data.expense.id : null
 			emit('open', data.expense.id)
 		}
 		return data.expense.id
@@ -464,8 +474,9 @@ const confirm = ref(null)
 
 /** Saves, then asks before booking */
 async function book() {
-	const id = await save(true)
-	if (id !== null) {
+	const wasNew = isNew.value
+	const id = await save(true, true)
+	if (id !== null && !wasNew) {
 		confirm.value = { kind: 'book' }
 	}
 }
@@ -601,6 +612,10 @@ onMounted(async () => {
 		categories.value = list.map((c) => ({ ...c, text: c.formField ? `${c.label} (${c.formField.split(' ')[0]})` : c.label }))
 		if (!isNew.value) {
 			fill(await api.expenses.get(props.companyId, props.id))
+			if (bookAfterOpen !== null && String(bookAfterOpen) === String(props.id)) {
+				confirm.value = { kind: 'book' }
+			}
+			bookAfterOpen = null
 		} else {
 			savedJson.value = JSON.stringify(payload())
 		}

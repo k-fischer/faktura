@@ -76,6 +76,13 @@ docker compose -f docker-compose.dev.yml --profile multidb up -d
 docker compose -f docker-compose.dev.yml exec -u www-data nextcloud-pgsql php occ app:enable faktura
 docker compose -f docker-compose.dev.yml exec -u www-data nextcloud-pgsql \
   php custom_apps/faktura/vendor/bin/phpunit -c custom_apps/faktura/tests/phpunit.integration.xml
+
+# Browser tests (Playwright, tests/e2e) of the main flows: company, customer,
+# invoice, payment, expense, asset, cash-basis summary and its PDF. Starts a
+# fresh Nextcloud on http://localhost:8099 (E2E_PORT) with the built app.
+npm run build
+npx playwright install chromium   # or E2E_DOCKER=1: Playwright's Docker image
+npm run test:e2e                  # E2E_KEEP=1 keeps Nextcloud running
 ```
 
 Runtime libraries are scoped into `vendor-scoped/` (see docs/architecture.md);

@@ -12,7 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Year-end report as PDF (Bookkeeping → Cash-basis accounts → "Year-end report (PDF)"): profit, the values per field of the Beilage E 1a (Austria) or the Anlage EÜR (Germany), expenses by category, the asset register of the year, for small businesses the turnover against the limit, and all single entries, in the company's PDF design.
 
 ### Changed
+- Browser tests (Playwright) of the main flows run in CI.
 - Business entertainment ("Bewirtung") counts only with its deductible share in the cash-basis summary: 50 % in Austria (§ 20 Abs. 1 Z 3 EStG), 70 % in Germany (§ 4 Abs. 5 Satz 1 Nr. 2 EStG); the input tax stays deductible. The summary names the non-deductible amount and the expense editor explains it on lines of that category.
+
+### Fixed
+- "Book" on a new, not yet saved expense only saved the draft; it now asks for the confirmation and books it.
 
 ## [0.5.0] - 2026-12-11
 
