@@ -36,6 +36,7 @@ use OCA\Faktura\Payment\Import\ImportException;
 use OCA\Faktura\Payment\Import\ImportMessage;
 use OCA\Faktura\Payment\Import\PayPalCsvParser;
 use OCA\Faktura\Payment\Matching\Allocation;
+use OCA\Faktura\Payment\Matching\AutoBookPolicy;
 use OCA\Faktura\Payment\Matching\MatchProposal;
 use OCA\Faktura\Payment\Matching\MatchResult;
 use OCA\Faktura\Payment\Matching\OpenItem;
@@ -117,6 +118,28 @@ class BankImportService {
 	}
 
 	/**
+	 * Imports transactions fetched by the automatic bank sync into one of
+	 * the company's accounts. Like a file import, but:
+	 * - transactions that look like ones imported before from a file
+	 *   (same account, day, amount and counterparty) are skipped, since
+	 *   nobody looks at a preview;
+	 * - with $autoBook, payments are booked by the stricter AutoBookPolicy;
+	 *   without, everything stays open for review.
+	 *
+	 * Access is checked by the caller (BankSyncService).
+	 *
+	 * @return array{import: BankImport, open: int, openIncoming: int, preset: ?string} openIncoming: new incoming payments left for review
+	 */
+	public function importSynced(string $userId, int $companyId, string $label, BankStatement $statement, BankAccount $account, bool $autoBook): array {
+		$result = $this->atomic(fn (): array => $this->store(
+			$userId, $companyId, $label, 'enablebanking', $statement, null, $account, [], true, $autoBook ? 'policy' : 'off',
+		), $this->db);
+		$result['openIncoming'] = count(array_filter($result['rows'], static fn (array $r) => $r['status'] === 'new' && !$r['booked'] && $r['amount'] > 0));
+		unset($result['rows']);
+		return $result;
+	}
+
+	/**
 	 * @param ?array<string, mixed> $mapping
 	 * @return array{0: string, 1: BankStatement, 2: ?string, 3: ?BankAccount}
 	 */
@@ -131,9 +154,12 @@ class BankImportService {
 
 	/**
 	 * @param list<int> $skip
+	 * @param bool $skipSimilar skip possible duplicates of earlier imports
+	 * @param 'matcher'|'policy'|'off' $autoBook how payments are booked without asking: by the matcher's
+	 *                                           score (file import), by AutoBookPolicy (bank sync) or not at all
 	 * @return array{import: BankImport, open: int, preset: ?string, rows: list<array<string, mixed>>}
 	 */
-	private function store(string $userId, int $companyId, string $filename, string $source, BankStatement $statement, ?string $presetId, ?BankAccount $chosen, array $skip): array {
+	private function store(string $userId, int $companyId, string $filename, string $source, BankStatement $statement, ?string $presetId, ?BankAccount $chosen, array $skip, bool $skipSimilar = false, string $autoBook = 'matcher'): array {
 		$now = $this->time->getTime();
 		[$accountIds, $accountWarnings] = $this->assignAccounts($companyId, $statement, $source, $chosen, $now);
 		$distinct = array_values(array_unique(array_filter($accountIds, static fn ($id) => $id !== null)));
@@ -166,7 +192,7 @@ class BankImportService {
 				'status' => isset($known[$fingerprint]) ? 'duplicate' : (isset($similar[$i]) ? 'possible_duplicate' : 'new'),
 				'booked' => false,
 			];
-			if (isset($known[$fingerprint]) || isset($skip[$i])) {
+			if (isset($known[$fingerprint]) || isset($skip[$i]) || ($skipSimilar && isset($similar[$i]))) {
 				$duplicates++;
 				$rows[] = $row;
 				continue;
@@ -175,6 +201,11 @@ class BankImportService {
 			$entry->setBankAccountId($accountIds[$i] ?? null);
 			$entry = $this->entries->insert($entry);
 			$new++;
+			// Review everything by hand
+			if ($autoBook === 'off') {
+				$rows[] = $row;
+				continue;
+			}
 			// A return debit (R-transaction) of one of our direct debits
 			$returned = $this->returnedItems($entry, $collected);
 			if ($returned !== null) {
@@ -186,9 +217,13 @@ class BankImportService {
 				continue;
 			}
 			$result = $matcher->match($tx, array_values($openItems));
-			if ($result->status === MatchResult::AUTO) {
+			$best = null;
+			if ($autoBook === 'policy') {
+				$best = AutoBookPolicy::decide($result)['proposal'] ?? null;
+			} elseif ($result->status === MatchResult::AUTO) {
 				$best = $result->best();
-				assert($best !== null);
+			}
+			if ($best !== null) {
 				$this->book($entry, $best->allocations, null);
 				$booked++;
 				$row['booked'] = true;

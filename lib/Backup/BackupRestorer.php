@@ -159,6 +159,8 @@ class BackupRestorer {
 		$company['receipts_folder'] = $newRoot === DocumentExportService::DEFAULT_ROOT && ($company['receipts_folder'] ?? null) === null ? null : $newRoot;
 		$company['backup_state'] = null;
 		$company['backup_settings'] = self::moveBackupFolder($company['backup_settings'] ?? null, $oldRoot, $newRoot);
+		// The bank sync needs its private key again (not in the backup) and a new consent
+		$company['bank_sync_settings'] = self::disableBankSync($company['bank_sync_settings'] ?? null);
 		foreach (BackupTables::REDACTED['faktura_companies'] as $column) {
 			$company[$column] = null;
 		}
@@ -217,6 +219,16 @@ class BackupRestorer {
 						}
 						$row['enabled'] = false;
 						$row['running_since'] = null;
+						if (!$this->users->userExists((string)$row['user_id'])) {
+							$row['user_id'] = $userId;
+						}
+						break;
+					case 'faktura_bank_connections':
+						// Without session (not in the backup) the bank has to be connected again
+						$row['status'] = 'expired';
+						$row['running_since'] = null;
+						$row['notified'] = 'expired';
+						$row['accounts'] = self::remapBankAccounts($row['accounts'] ?? null, $ids['faktura_bank_accounts'] ?? []);
 						if (!$this->users->userExists((string)$row['user_id'])) {
 							$row['user_id'] = $userId;
 						}
@@ -431,6 +443,35 @@ class BackupRestorer {
 			return $newRoot . '/' . substr($path, strlen($oldRoot) + 1);
 		}
 		return $newRoot . '/' . self::OTHER_FOLDER . '/' . $path;
+	}
+
+	/** Bank sync settings of a restored company: switched off, everything else kept. */
+	public static function disableBankSync(mixed $json): ?string {
+		$data = is_string($json) ? json_decode($json, true) : null;
+		if (!is_array($data)) {
+			return null;
+		}
+		$data['enabled'] = false;
+		return json_encode($data, JSON_THROW_ON_ERROR);
+	}
+
+	/**
+	 * Points the account assignment of a restored bank connection to the
+	 * new bank account ids.
+	 *
+	 * @param array<int, int> $accountIds old id => new id
+	 */
+	public static function remapBankAccounts(mixed $json, array $accountIds): ?string {
+		$data = is_string($json) ? json_decode($json, true) : null;
+		if (!is_array($data)) {
+			return null;
+		}
+		foreach ($data as $i => $account) {
+			if (is_array($account) && isset($account['bankAccountId'])) {
+				$data[$i]['bankAccountId'] = $accountIds[(int)$account['bankAccountId']] ?? null;
+			}
+		}
+		return json_encode(array_values($data), JSON_THROW_ON_ERROR);
 	}
 
 	/** Moves a custom backup target folder below the old invoice folder along with it. */

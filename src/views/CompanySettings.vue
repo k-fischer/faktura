@@ -45,6 +45,11 @@
 		<DunningSettings v-else-if="activeTab === 'dunning'" :companyId="company.id" :canEdit="canEdit" />
 		<MailAccountSettings v-else-if="activeTab === 'mail'" :companyId="company.id" :canEdit="canEdit" />
 		<InboxSettings v-else-if="activeTab === 'inbox'" :companyId="company.id" :canEdit="canEdit" />
+		<BankSyncSettings
+			v-else-if="activeTab === 'banksync'"
+			:companyId="company.id"
+			:canEdit="canEdit"
+			:defaultCountry="company.countryCode || 'DE'" />
 		<BackupSettings v-else-if="activeTab === 'backup'" :companyId="company.id" :canEdit="canEdit" />
 		<MemberSettings v-else-if="activeTab === 'members'" :companyId="company.id" :canEdit="canEdit" />
 	</div>
@@ -57,6 +62,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import BackupSettings from '../backup/BackupSettings.vue'
 import RestoreBackup from '../backup/RestoreBackup.vue'
+import BankSyncSettings from '../banksync/BankSyncSettings.vue'
 import EntityForm from '../components/EntityForm.vue'
 import DunningSettings from '../dunning/DunningSettings.vue'
 import InboxSettings from '../inbox/InboxSettings.vue'
@@ -70,7 +76,7 @@ import { selectCompany, upsertCompany } from '../store.js'
 const props = defineProps({
 	/** null to create a new company */
 	company: { type: Object, default: null },
-	/** Section: company, design, dunning, mail, inbox, backup or members */
+	/** Section: company, design, dunning, mail, inbox, banksync, backup or members */
 	tab: { type: String, default: 'company' },
 })
 
@@ -82,6 +88,7 @@ const tabs = [
 	{ value: 'dunning', label: t('faktura', 'Payment reminders') },
 	{ value: 'mail', label: t('faktura', 'E-mail') },
 	{ value: 'inbox', label: t('faktura', 'Receipt inbox') },
+	{ value: 'banksync', label: t('faktura', 'Bank sync') },
 	{ value: 'backup', label: t('faktura', 'Backup') },
 	{ value: 'members', label: t('faktura', 'Members') },
 ]

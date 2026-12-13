@@ -67,6 +67,29 @@ class Notifier implements INotifier {
 				$notification->setParsedMessage($l->t('See Company settings > Backup for details.'));
 				$notification->setLink($page . '#/settings/backup');
 				break;
+			case 'bank_sync_summary':
+				$booked = (int)($params['booked'] ?? 0);
+				$review = (int)($params['review'] ?? 0);
+				$notification->setParsedSubject($l->n('%n payment assigned automatically', '%n payments assigned automatically', $booked)
+					. ', ' . $l->n('%n to review', '%n to review', $review));
+				$notification->setParsedMessage($l->t('Bank sync of "%s". Automatic bookings can be undone in the bank view.', [(string)($params['company'] ?? '')]));
+				$notification->setLink($page . '#/bank');
+				break;
+			case 'bank_sync_expiring':
+				$notification->setParsedSubject($l->n('The bank access to "%s" expires in %n day', 'The bank access to "%s" expires in %n days', (int)($params['days'] ?? 0), [(string)($params['bank'] ?? '')]));
+				$notification->setParsedMessage($l->t('Connect the bank again under Company settings > Bank sync, so that payments keep arriving.'));
+				$notification->setLink($page . '#/settings/banksync');
+				break;
+			case 'bank_sync_expired':
+				$notification->setParsedSubject($l->t('The bank access to "%s" has expired', [(string)($params['bank'] ?? '')]));
+				$notification->setParsedMessage($l->t('Connect the bank again under Company settings > Bank sync, so that payments keep arriving.'));
+				$notification->setLink($page . '#/settings/banksync');
+				break;
+			case 'bank_sync_failed':
+				$notification->setParsedSubject($l->t('The bank sync of "%s" failed', [(string)($params['bank'] ?? '')]));
+				$notification->setParsedMessage($l->t('See Company settings > Bank sync for details.'));
+				$notification->setLink($page . '#/settings/banksync');
+				break;
 			default:
 				throw new UnknownNotificationException();
 		}

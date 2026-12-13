@@ -39,6 +39,8 @@ final class BackupTables {
 		'faktura_bank_imports' => Db\BankImport::class,
 		'faktura_bank_entries' => Db\BankEntry::class,
 		'faktura_assets' => Db\Asset::class,
+		// after the bank accounts: they are named in the accounts JSON
+		'faktura_bank_connections' => Db\BankConnection::class,
 		'faktura_inbox_sources' => Db\InboxSource::class,
 		'faktura_inbox_items' => Db\InboxItem::class,
 		'faktura_audit_log' => Db\AuditLogEntry::class,
@@ -50,7 +52,8 @@ final class BackupTables {
 	 * left empty and have to be entered again after a restore.
 	 */
 	public const REDACTED = [
-		'faktura_companies' => ['mail_secret'],
+		'faktura_companies' => ['mail_secret', 'bank_sync_secret'],
+		'faktura_bank_connections' => ['session_id', 'auth_state'],
 		'faktura_inbox_sources' => ['secret'],
 	];
 
@@ -90,7 +93,7 @@ final class BackupTables {
 	/** *_id columns that are not row references (identifiers, user ids, file ids). */
 	public const NOT_REFERENCES = [
 		'id', 'company_id', 'user_id', 'archive_user_id', 'vat_id', 'peppol_id', 'supplier_vat_id', 'sepa_creditor_id',
-		'end_to_end_id', 'message_id', 'amended_from_creditor_id', 'entity_id', 'orig_company_id', 'orig_entity_id',
+		'end_to_end_id', 'message_id', 'session_id', 'amended_from_creditor_id', 'entity_id', 'orig_company_id', 'orig_entity_id',
 		'pdf_file_id', 'xml_file_id', 'file_id', 'source_file_id',
 	];
 
@@ -110,6 +113,7 @@ final class BackupTables {
 		'sepa_run' => 'faktura_sepa_runs',
 		'inbox_source' => 'faktura_inbox_sources',
 		'asset' => 'faktura_assets',
+		'bank_connection' => 'faktura_bank_connections',
 	];
 
 	/** Short name used for the files in the archive: faktura_documents -> documents */

@@ -25,6 +25,12 @@
 				{{ t('faktura', 'Bank accounts') }}
 			</NcButton>
 			<NcButton
+				v-if="!viewer && syncable.length"
+				:disabled="syncing"
+				@click="fetchNow">
+				{{ syncing ? t('faktura', 'Fetching from the bank') : t('faktura', 'Fetch now') }}
+			</NcButton>
+			<NcButton
 				v-if="!viewer"
 				variant="primary"
 				:disabled="uploading"
@@ -34,6 +40,18 @@
 		</div>
 		<p class="bank__muted">
 			{{ t('faktura', 'Bank statements as CAMT.053 (XML, also several in a ZIP archive) or CSV, and PayPal activity exports (CSV). Payments that clearly belong to an invoice are booked automatically; everything else waits here for you.') }}
+		</p>
+
+		<NcNoteCard v-for="c in attention" :key="'sync-' + c.id" :type="c.status === 'active' ? 'warning' : 'error'">
+			<p>
+				{{ c.status === 'active'
+					? t('faktura', 'The bank access to {bank} expires soon.', { bank: c.institution })
+					: t('faktura', 'The bank access to {bank} has expired; no new transactions arrive.', { bank: c.institution }) }}
+				<a href="#/settings/banksync">{{ t('faktura', 'Connect again') }}</a>
+			</p>
+		</NcNoteCard>
+		<p v-if="bankSync && bankSync.settings.enabled && syncable.length" class="bank__muted">
+			{{ t('faktura', 'Transactions of the connected banks arrive automatically once a day; payments that clearly belong to an invoice are booked and marked "automatically" (undo with "Undo booking").') }}
 		</p>
 
 		<NcNoteCard v-if="summary" :type="summary.warnings.length ? 'warning' : 'success'">
@@ -270,6 +288,44 @@ async function loadAccounts() {
 	}
 }
 onMounted(loadAccounts)
+
+/** Automatic bank sync: connections, for "Fetch now" and expiry warnings */
+const bankSync = ref(null)
+const syncing = ref(false)
+const syncable = computed(() => (bankSync.value?.settings.enabled ? bankSync.value.connections.filter((c) => c.status === 'active') : []))
+const attention = computed(() => (bankSync.value?.settings.enabled
+	? bankSync.value.connections.filter((c) => c.status === 'expired' || (c.status === 'active' && c.expiresSoon))
+	: []))
+
+async function loadBankSync() {
+	try {
+		bankSync.value = await api.bankSync.get(props.companyId)
+	} catch {
+		bankSync.value = null
+	}
+}
+onMounted(loadBankSync)
+
+async function fetchNow() {
+	syncing.value = true
+	try {
+		bankSync.value = await api.bankSync.syncAll(props.companyId)
+		const results = bankSync.value.connections.filter((c) => c.status === 'active' || c.status === 'expired')
+		const failed = results.filter((c) => c.lastError)
+		const booked = results.reduce((sum, c) => sum + (c.lastResult?.booked ?? 0), 0)
+		const imported = results.reduce((sum, c) => sum + (c.lastResult?.imported ?? 0), 0)
+		if (failed.length) {
+			showError(t('faktura', 'Fetching from {bank} failed: {error}', { bank: failed[0].institution, error: failed[0].lastError }))
+		} else {
+			showSuccess(t('faktura', '{new} new transactions, {booked} booked automatically', { new: imported, booked }))
+		}
+		await load()
+	} catch (e) {
+		showError(errorText(e))
+	} finally {
+		syncing.value = false
+	}
+}
 
 const emptyText = computed(() => ({
 	open: t('faktura', 'Nothing to assign'),

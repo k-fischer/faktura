@@ -76,6 +76,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setBackupSettings(?string $backupSettings)
  * @method ?string getBackupState() JSON, last run of the backup export
  * @method void setBackupState(?string $backupState)
+ * @method ?string getBankSyncSettings() JSON, see BankSync\BankSyncSettings
+ * @method void setBankSyncSettings(?string $bankSyncSettings)
+ * @method ?string getBankSyncSecret() private key of the bank sync application, encrypted with ICrypto
+ * @method void setBankSyncSecret(?string $bankSyncSecret)
  * @method int getCreatedAt()
  * @method void setCreatedAt(int $createdAt)
  * @method int getUpdatedAt()
@@ -114,6 +118,8 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $mailSecret = null;
 	protected ?string $backupSettings = null;
 	protected ?string $backupState = null;
+	protected ?string $bankSyncSettings = null;
+	protected ?string $bankSyncSecret = null;
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
 
@@ -150,6 +156,8 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('mailSecret', 'string');
 		$this->addType('backupSettings', 'string');
 		$this->addType('backupState', 'string');
+		$this->addType('bankSyncSettings', 'string');
+		$this->addType('bankSyncSecret', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');
 	}
@@ -158,7 +166,7 @@ class Company extends Entity implements \JsonSerializable {
 		$data = ['id' => $this->getId()];
 		foreach (array_keys($this->getFieldTypes()) as $field) {
 			// these have their own endpoints; the mail password never leaves the server
-			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState'], true)) {
+			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState', 'bankSyncSettings', 'bankSyncSecret'], true)) {
 				$data[$field] = $this->$field;
 			}
 		}

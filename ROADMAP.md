@@ -82,6 +82,8 @@
 - [x] Revoke suggestion for final return reasons (MD01, AC04, AC06, AG01, MD07)
 - [ ] Amendment of the creditor name (OrgnlCdtrSchmeId/Nm)
 - [x] ZIP archives with several CAMT files (common in AT online banking); overlapping statements are taken once
+- [x] Automatic bank sync via PSD2 (Enable Banking, provider interface `BankSyncProvider` for more): daily background fetch, "Fetch now", account assignment, consent expiry reminders, strict automatic booking (AutoBookPolicy) with a daily summary notification (docs/bank-sync.md)
+- [ ] Bank sync: more providers (e.g. GoCardless Bank Account Data, FinTS directly), occ command, real-world test with N26/AT banks (needs an Enable Banking production application)
 ## Phase 4 – Exports (BMD, RZL, DATEV), ebInterface, Peppol
 - [x] Booking export for the tax advisor: DATEV Buchungsstapel (EXTF 7.0, DE) and RZL booking import (AT), per month, quarter or year, with editable SKR03/SKR04/EKR default accounts (see docs/accounting-export.md)
 - [ ] BMD booking import (AT): postponed (decision 2026-12-10), needs the BMD import specification
@@ -117,6 +119,7 @@
 - [ ] Nextcloud 36 once available
 
 ## Open tax / legal questions
+- Bank sync (Enable Banking): without a contract an application runs in "restricted mode" (only own linked accounts). Enable Banking describes that mode as for evaluation and "individual non-commercial use"; whether a business account of a sole trader / small business may be used that way is unclear. Check the terms ("Restriction of Use") or ask Enable Banking; a paid contract is available on request.
 - Incoming reverse charge / intra-community acquisitions (VAT category AE or K on a received e-invoice): the expense is taken over with 0 % and a warning. The buyer's own VAT liability and the matching input tax (AT KZ 057/066 or 070/065, DE Kz 46/47, 89/93, 61/67) are not booked yet; needs a decision how to record them.
 - Small businesses: the advance VAT return (UVA / UStVA) is hidden from the navigation unless "Show advance VAT return for small businesses" is turned on. Assumption: a small business only has to file when VAT is owed anyway, e.g. as recipient of EU services (reverse charge, AT § 19 Abs. 1 UStG, DE § 13b UStG), domestic reverse charge (construction) or intra-Community acquisitions above the acquisition threshold (AT EUR 11,000, DE EUR 12,500). Whether the tax office can still request returns from an AT small business, and whether a zero return is ever needed, is not confirmed. Showing the entry automatically needs reverse-charge purchases to be recorded first (see above).
 - AT/ebInterface: does e-rechnung.gv.at accept `CreditMemo` with positive amounts for corrections; when to use `CancelledOriginalDocument` (see docs/ebinterface.md).

@@ -156,6 +156,18 @@ export const api = {
 		items: (companyId, id) => request('get', `/companies/${companyId}/inbox-sources/${id}/items`),
 		test: (companyId, settings, password, id = null) => request('post', `/companies/${companyId}/inbox-test`, { settings, password, id }),
 	},
+	bankSync: {
+		get: (companyId) => request('get', `/companies/${companyId}/bank-sync`),
+		save: (companyId, data) => request('put', `/companies/${companyId}/bank-sync/settings`, data),
+		test: (companyId) => request('post', `/companies/${companyId}/bank-sync/test`),
+		institutions: (companyId, country) => request('get', `/companies/${companyId}/bank-sync/institutions`, undefined, { country }),
+		connect: (companyId, institution, country, psuType) => request('post', `/companies/${companyId}/bank-sync/connections`, { institution, country, psuType }),
+		reconnect: (companyId, id) => request('post', `/companies/${companyId}/bank-sync/connections/${id}/reconnect`),
+		assign: (companyId, id, accounts) => request('put', `/companies/${companyId}/bank-sync/connections/${id}/accounts`, { accounts }),
+		sync: (companyId, id) => request('post', `/companies/${companyId}/bank-sync/connections/${id}/sync`),
+		syncAll: (companyId) => request('post', `/companies/${companyId}/bank-sync/sync`),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/bank-sync/connections/${id}`),
+	},
 	backup: {
 		get: (companyId) => request('get', `/companies/${companyId}/backup`),
 		save: (companyId, data) => request('put', `/companies/${companyId}/backup`, data),
