@@ -33,6 +33,7 @@
 - **Accounting export** for DATEV (with receipt images) and RZL
 - **Backups** as a readable ZIP (manual or scheduled into a Nextcloud folder) and restore as a new company
 - Customers, articles, several companies per Nextcloud, company members with roles
+- Works on the phone too: lists as cards, editors and settings fit small screens
 - **Works on the phone:** in Safari or Chrome on a smartphone lists turn into cards and every view fits the screen, in light and dark mode
 
 ### AI assistants
@@ -63,13 +64,14 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 - **Buchhaltungsexport** für DATEV (mit Belegbildern) und RZL
 - **Datensicherung** als lesbares ZIP (von Hand oder automatisch in einen Nextcloud-Ordner) und Wiederherstellung als neue Firma
 - Kunden, Artikel, mehrere Firmen pro Nextcloud, Firmenmitglieder mit Rollen
+- Auch am Handy nutzbar: Listen als Karten, Editoren und Einstellungen passen auf kleine Bildschirme
 - **Auch am Handy:** in Safari oder Chrome am Smartphone werden Listen zu Karten und jede Ansicht passt auf den Bildschirm, hell wie dunkel
 
 ### KI-Assistenten
 Ein eingebauter **MCP-Server** lässt Assistenten wie Claude mit einem Nextcloud-App-Passwort Belege lesen und Entwürfe anlegen. Standardmäßig aus; welche Werkzeuggruppen aktiv sind, legt der Admin fest.
 
 **Status:** Beta. Bitte mit eigenen Daten testen und Backups machen; erzeugte Rechnungen vor dem Versand prüfen. Faktura hilft bei Steuerwerten, ersetzt aber keine Steuerberatung.]]></description>
-	<version>0.6.0</version>
+	<version>0.6.1</version>
 	<licence>agpl</licence>
 	<author homepage="https://kfischer.dev">Klaus Fischer</author>
 	<namespace>Faktura</namespace>
