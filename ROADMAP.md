@@ -99,7 +99,7 @@
 
 ## Backup
 - [x] Backup export per company (docs/backup.md): ZIP with all tables as JSON and CSV, all referenced files, manifest with SHA-256; by hand, as download or on a schedule (daily/weekly/monthly) into a Files folder with retention; check of stored backups; `occ faktura:backup:run|verify`; MCP group "backup"
-- [ ] Restore: import a backup into an empty company (new ids, files re-uploaded, finalized documents keep number, content hash and audit chain)
+- [x] Restore a backup as a new company (UI and `occ faktura:backup:restore`): new ids, files re-uploaded, finalized documents keep number and content hash, audit chain verifies (original ids kept for restored entries), recurring invoices paused and inbox sources off
 - [ ] Backup target outside Nextcloud (e.g. WebDAV/S3/SFTP) or encrypted ZIP, if needed
 
 ## AI assistants (MCP)

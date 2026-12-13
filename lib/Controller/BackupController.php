@@ -19,7 +19,7 @@ use OCP\AppFramework\Http\StreamResponse;
 use OCP\IRequest;
 use OCP\IUserSession;
 
-/** Backup export of a company: settings, "back up now", download, check. Owners only. */
+/** Backup export of a company: settings, "back up now", download, check (owners only); restore as a new company. */
 #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
 class BackupController extends Controller {
 	use ApiErrors;
@@ -74,5 +74,19 @@ class BackupController extends Controller {
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/backup/{fileId}/verify', requirements: ['fileId' => '\d+'])]
 	public function verify(int $companyId, int $fileId): Response {
 		return $this->handle(fn () => $this->backups->verify($this->userId(), $companyId, $fileId));
+	}
+
+	/** What restoring the chosen backup (path in the user's files) would do. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/restore/check')]
+	public function inspectRestore(string $path = ''): Response {
+		return $this->handle(fn () => $this->backups->inspectRestore($this->userId(), $path));
+	}
+
+	/** Restores the chosen backup as a new company of the user. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/restore')]
+	public function restore(string $path = ''): Response {
+		return $this->handle(fn () => $this->backups->restore($this->userId(), $path));
 	}
 }

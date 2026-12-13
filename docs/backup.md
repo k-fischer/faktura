@@ -139,11 +139,45 @@ To check without Faktura: `sha256sum` each entry against the `sha256` map.
 
 ## Restore
 
-There is no import yet (ROADMAP). Because the data is complete and
-documented, a restore into an empty company is possible: insert the tables
-in the order of `tables`, mapping the old ids to new ones, upload the files
-from `files/` and set the file id columns to the new file ids via
-`files.json`. Finalized documents must keep their number, content hash and
-audit chain; that is why the import will be a separate, carefully tested
-step. Until then, the server backup is the way to restore Faktura itself;
-the backup export is the way to get at the data without it.
+A backup can be restored as a **new company**, in the same or in another
+Nextcloud (with the same or a newer version of Faktura):
+
+- In Faktura: Company settings → Backup → **Restore from a backup** (also
+  offered when setting up the first company) → choose the ZIP in your
+  files. Faktura checks it and shows what will happen before anything is
+  changed.
+- As admin: `occ faktura:backup:restore /path/to/backup.zip <user>`
+  (`--dry-run` only checks and shows the plan).
+
+The restoring user becomes owner and holds the archive. What happens:
+
+- The backup is checked first (checksums, row counts). A damaged backup is
+  rejected and nothing is created.
+- Every row gets a new id; references between rows (customer of an invoice,
+  corrected invoice, payments, mandates, bank entries, receipt inbox, …) are
+  mapped to the new ids. Existing companies are never touched.
+- Finalized invoices, credit notes and booked expenses keep their number,
+  content and content hash; number ranges continue where they were.
+- Files are uploaded into the restoring user's files, below the company's
+  invoice folder as before (default `Faktura`). When that folder already
+  holds files (e.g. the original company still exists), they go to
+  `Faktura (wiederhergestellt)` instead and the company uses that folder.
+  Files that were outside the invoice folder or held by another member go to
+  `<folder>/Wiederhergestellt/`. The logo is restored too.
+- The audit log is restored with its hashes. Restored entries keep the ids
+  their hash was computed with (`orig_company_id`, `orig_entity_id`), so
+  the chain still verifies; it continues with a `restore` entry naming the
+  checksum of the backup and the original company id. Ids inside the
+  payload of old entries are the original ones. Anchor files of the old
+  company (`Audit/<year>/`) are not part of the backup; new ones are
+  written from now on.
+- Members are taken over when their Nextcloud user exists here; others are
+  left out (listed before restoring).
+- Things that would act on their own are switched off: recurring invoices
+  are paused (otherwise the original and the restored company would both
+  send them) and receipt inbox sources are disabled. Passwords (sender
+  account, receipt inbox) are not in the backup and have to be entered
+  again.
+- Columns of a newer Faktura version that this version does not know are
+  left out with a warning; columns added since the backup get their
+  defaults.

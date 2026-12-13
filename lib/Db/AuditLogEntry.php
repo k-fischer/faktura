@@ -30,6 +30,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setPrevHash(?string $prevHash)
  * @method string getHash()
  * @method void setHash(string $hash)
+ * @method ?int getOrigCompanyId()
+ * @method void setOrigCompanyId(?int $origCompanyId)
+ * @method ?int getOrigEntityId()
+ * @method void setOrigEntityId(?int $origEntityId)
  */
 class AuditLogEntry extends Entity implements \JsonSerializable {
 	protected int $companyId = 0;
@@ -41,6 +45,10 @@ class AuditLogEntry extends Entity implements \JsonSerializable {
 	protected int $createdAt = 0;
 	protected ?string $prevHash = null;
 	protected string $hash = '';
+	/** Company id the hash was computed with, when the entry was restored from a backup */
+	protected ?int $origCompanyId = null;
+	/** Entity id the hash was computed with, when the entry was restored from a backup */
+	protected ?int $origEntityId = null;
 
 	public function __construct() {
 		$this->addType('companyId', 'integer');
@@ -52,6 +60,8 @@ class AuditLogEntry extends Entity implements \JsonSerializable {
 		$this->addType('createdAt', 'integer');
 		$this->addType('prevHash', 'string');
 		$this->addType('hash', 'string');
+		$this->addType('origCompanyId', 'integer');
+		$this->addType('origEntityId', 'integer');
 	}
 
 	public function jsonSerialize(): array {

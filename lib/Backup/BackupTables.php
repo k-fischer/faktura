@@ -33,10 +33,11 @@ final class BackupTables {
 		'faktura_sepa_mandates' => Db\SepaMandate::class,
 		'faktura_sepa_runs' => Db\SepaRun::class,
 		'faktura_sepa_run_items' => Db\SepaRunItem::class,
-		'faktura_bank_imports' => Db\BankImport::class,
-		'faktura_bank_entries' => Db\BankEntry::class,
 		'faktura_expenses' => Db\Expense::class,
 		'faktura_expense_lines' => Db\ExpenseLine::class,
+		// after the expenses: fee_expense_id of return debits
+		'faktura_bank_imports' => Db\BankImport::class,
+		'faktura_bank_entries' => Db\BankEntry::class,
 		'faktura_inbox_sources' => Db\InboxSource::class,
 		'faktura_inbox_items' => Db\InboxItem::class,
 		'faktura_audit_log' => Db\AuditLogEntry::class,
@@ -57,6 +58,55 @@ final class BackupTables {
 		'faktura_documents' => ['pdf_file_id', 'xml_file_id'],
 		'faktura_dunnings' => ['pdf_file_id'],
 		'faktura_expenses' => ['file_id', 'source_file_id'],
+	];
+
+	/**
+	 * Columns pointing to a row of another table (besides company_id), for
+	 * the restore, which gives every row a new id. Referenced tables come
+	 * earlier in TABLES, except for references within the same table
+	 * (corrected invoice, reversed expense), which are set afterwards.
+	 * BackupTablesTest checks that every *_id column is either listed here
+	 * or in NOT_REFERENCES.
+	 */
+	public const REFERENCES = [
+		'faktura_documents' => ['customer_id' => 'faktura_customers', 'referenced_document_id' => 'faktura_documents'],
+		'faktura_document_lines' => ['document_id' => 'faktura_documents', 'article_id' => 'faktura_articles'],
+		'faktura_document_taxes' => ['document_id' => 'faktura_documents'],
+		'faktura_recurring' => ['template_id' => 'faktura_documents', 'last_document_id' => 'faktura_documents'],
+		'faktura_payments' => ['document_id' => 'faktura_documents', 'bank_account_id' => 'faktura_bank_accounts'],
+		'faktura_dunnings' => ['document_id' => 'faktura_documents'],
+		'faktura_sepa_mandates' => ['customer_id' => 'faktura_customers'],
+		'faktura_sepa_runs' => ['bank_account_id' => 'faktura_bank_accounts'],
+		'faktura_sepa_run_items' => ['run_id' => 'faktura_sepa_runs', 'document_id' => 'faktura_documents', 'mandate_id' => 'faktura_sepa_mandates'],
+		'faktura_bank_imports' => ['bank_account_id' => 'faktura_bank_accounts'],
+		'faktura_bank_entries' => ['import_id' => 'faktura_bank_imports', 'bank_account_id' => 'faktura_bank_accounts', 'customer_id' => 'faktura_customers', 'fee_expense_id' => 'faktura_expenses'],
+		'faktura_expenses' => ['reverses_id' => 'faktura_expenses'],
+		'faktura_expense_lines' => ['expense_id' => 'faktura_expenses'],
+		'faktura_inbox_items' => ['source_id' => 'faktura_inbox_sources', 'expense_id' => 'faktura_expenses'],
+	];
+
+	/** *_id columns that are not row references (identifiers, user ids, file ids). */
+	public const NOT_REFERENCES = [
+		'id', 'company_id', 'user_id', 'archive_user_id', 'vat_id', 'peppol_id', 'supplier_vat_id', 'sepa_creditor_id',
+		'end_to_end_id', 'message_id', 'amended_from_creditor_id', 'entity_id', 'orig_company_id', 'orig_entity_id',
+		'pdf_file_id', 'xml_file_id', 'file_id', 'source_file_id',
+	];
+
+	/** Audit log entity_type => table, to point restored entries to the new rows. */
+	public const AUDIT_ENTITIES = [
+		'company' => 'faktura_companies',
+		'article' => 'faktura_articles',
+		'bank_account' => 'faktura_bank_accounts',
+		'creditor' => 'faktura_creditors',
+		'customer' => 'faktura_customers',
+		'document' => 'faktura_documents',
+		'dunning' => 'faktura_dunnings',
+		'expense' => 'faktura_expenses',
+		'payment' => 'faktura_payments',
+		'recurring' => 'faktura_recurring',
+		'sepa_mandate' => 'faktura_sepa_mandates',
+		'sepa_run' => 'faktura_sepa_runs',
+		'inbox_source' => 'faktura_inbox_sources',
 	];
 
 	/** Short name used for the files in the archive: faktura_documents -> documents */

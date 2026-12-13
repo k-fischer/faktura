@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Restore from a backup: Company settings → Backup → "Restore from a backup" (also offered when setting up the first company) (or `occ faktura:backup:restore <zip> <user>`) checks a backup ZIP, shows what will happen and restores it as a new company with all records and files. Finalized invoices keep number, content and content hash, numbering continues, and the audit log keeps its hash chain. Recurring invoices are paused and receipt inbox sources switched off after the restore. See docs/backup.md.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

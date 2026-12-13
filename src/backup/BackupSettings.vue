@@ -107,6 +107,7 @@
 				</table>
 			</div>
 		</template>
+		<RestoreBackup />
 	</section>
 </template>
 
@@ -121,6 +122,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import EntityForm from '../components/EntityForm.vue'
+import RestoreBackup from './RestoreBackup.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { backupFields, formatSize, verifySummary } from './backup.js'
 

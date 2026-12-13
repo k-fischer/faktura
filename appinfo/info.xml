@@ -92,6 +92,7 @@ Ein eingebauter **MCP-Server** lässt Assistenten wie Claude mit einem Nextcloud
 		<command>OCA\Faktura\Command\InboxCheck</command>
 		<command>OCA\Faktura\Command\BackupRun</command>
 		<command>OCA\Faktura\Command\BackupVerify</command>
+		<command>OCA\Faktura\Command\BackupRestore</command>
 	</commands>
 	<settings>
 		<admin>OCA\Faktura\Settings\Admin</admin>

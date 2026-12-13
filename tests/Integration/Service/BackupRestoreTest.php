@@ -1,0 +1,260 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Integration\Service;
+
+use OCA\Faktura\Backup\BackupRestorer;
+use OCA\Faktura\Backup\BackupTables;
+use OCA\Faktura\Backup\BackupWriter;
+use OCA\Faktura\Db\AuditLogEntryMapper;
+use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\CompanyUserMapper;
+use OCA\Faktura\Db\Customer;
+use OCA\Faktura\Db\CustomerMapper;
+use OCA\Faktura\Db\Document;
+use OCA\Faktura\Db\DocumentLine;
+use OCA\Faktura\Db\DocumentLineMapper;
+use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\PaymentMapper;
+use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Money\ScaledDecimal;
+use OCA\Faktura\Service\AuditLogService;
+use OCA\Faktura\Service\BackupService;
+use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\DocumentExportService;
+use OCA\Faktura\Service\DocumentFinalizer;
+use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\PaymentService;
+use OCP\Files\File;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+use ZipArchive;
+
+/** Backup, restore as a new company, compare. */
+final class BackupRestoreTest extends TestCase {
+	private const USER = 'faktura-restore-test';
+	private const OTHER = 'faktura-restore-other';
+
+	private int $companyId;
+	/** @var list<int> */
+	private array $restored = [];
+	private Folder $files;
+	/** @var list<string> */
+	private array $temp = [];
+
+	protected function setUp(): void {
+		$users = Server::get(IUserManager::class);
+		foreach ([self::USER, self::OTHER] as $user) {
+			if (!$users->userExists($user)) {
+				$users->createUser($user, 'Test-Password-' . bin2hex(random_bytes(8)));
+			}
+		}
+		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
+			'name' => 'Restore Test e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678',
+			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien', 'iban' => 'AT611904300234573201',
+			'email' => 'office@restore.example', 'phone' => '+43 1 234567', 'currency' => 'EUR',
+		])->getId();
+		$this->files = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+	}
+
+	protected function tearDown(): void {
+		$db = Server::get(IDBConnection::class);
+		foreach ([$this->companyId, ...$this->restored] as $id) {
+			foreach (array_keys(BackupTables::TABLES) as $table) {
+				$qb = $db->getQueryBuilder();
+				$qb->delete($table)->where($qb->expr()->eq($table === 'faktura_companies' ? 'id' : 'company_id', $qb->createNamedParameter($id)))->executeStatement();
+			}
+		}
+		foreach ([self::USER, self::OTHER] as $user) {
+			$folder = Server::get(IRootFolder::class)->getUserFolder($user);
+			foreach ($folder->getDirectoryListing() as $node) {
+				if (str_starts_with($node->getName(), 'Faktura')) {
+					$node->delete();
+				}
+			}
+		}
+		foreach ($this->temp as $path) {
+			@unlink($path);
+		}
+	}
+
+	private function finalizedInvoice(): Document {
+		$cu = new Customer();
+		$cu->setCompanyId($this->companyId);
+		$cu->setCustomerNumber('K-1');
+		$cu->setKind('business');
+		$cu->setName('Beispiel GmbH');
+		$cu->setStreet('Ring 5');
+		$cu->setPostalCode('80331');
+		$cu->setCity('München');
+		$cu->setCountryCode('DE');
+		$cu->setCreatedAt(time());
+		$cu->setUpdatedAt(time());
+		$cu = Server::get(CustomerMapper::class)->insert($cu);
+
+		$d = new Document();
+		$d->setCompanyId($this->companyId);
+		$d->setType('invoice');
+		$d->setStatus('draft');
+		$d->setCustomerId($cu->getId());
+		$d->setIssueDate('2026-12-09');
+		$d->setServiceDateFrom('2026-12-01');
+		$d->setServiceDateTo('2026-12-01');
+		$d->setDueDate('2026-12-23');
+		$d->setCurrency('EUR');
+		$d->setCountryCode('AT');
+		$d->setLanguage('de');
+		$d->setCreatedAt(time());
+		$d->setUpdatedAt(time());
+		$d = Server::get(DocumentMapper::class)->insert($d);
+
+		$l = new DocumentLine();
+		$l->setCompanyId($this->companyId);
+		$l->setDocumentId($d->getId());
+		$l->setPosition(1);
+		$l->setName('Beratung');
+		$l->setQuantityE6(ScaledDecimal::toInt('7.5'));
+		$l->setUnitCode('HUR');
+		$l->setUnitPriceE6(ScaledDecimal::toInt('95'));
+		$l->setVatCategory('S');
+		$l->setVatRateE6(ScaledDecimal::toInt('20'));
+		Server::get(DocumentLineMapper::class)->insert($l);
+
+		$doc = Server::get(DocumentFinalizer::class)->finalize($this->companyId, $d->getId(), self::USER);
+		Server::get(DocumentExportService::class)->export($this->companyId, $doc->getId(), self::USER);
+		return $doc;
+	}
+
+	private function backup(): string {
+		$result = Server::get(BackupWriter::class)->write($this->companyId, self::USER);
+		$this->temp[] = $result['path'];
+		return $result['path'];
+	}
+
+	private function restore(string $zip, string $user): array {
+		$result = Server::get(BackupRestorer::class)->restore($zip, $user, (string)hash_file('sha256', $zip));
+		$this->restored[] = $result['companyId'];
+		return $result;
+	}
+
+	public function testRestoreKeepsDocumentsFilesAndAuditChain(): void {
+		$invoice = $this->finalizedInvoice();
+		Server::get(PaymentService::class)->record($this->companyId, $invoice->getId(), 5000, '2026-12-10', 'transfer', 'Teilzahlung', null, self::USER);
+		$draft = Server::get(DocumentService::class)->derive(self::USER, $this->companyId, $invoice->getId(), 'credit_note');
+		$credit = Server::get(DocumentFinalizer::class)->finalize($this->companyId, $draft->getId(), self::USER);
+		$zip = $this->backup();
+
+		$inspect = Server::get(BackupRestorer::class)->inspect($zip, self::OTHER);
+		self::assertTrue($inspect['ok'], implode(', ', $inspect['errors']));
+		self::assertSame('Faktura', $inspect['folder']);
+		self::assertSame([], $inspect['missingUsers']);
+
+		$result = $this->restore($zip, self::OTHER);
+		$newId = $result['companyId'];
+		self::assertNotSame($this->companyId, $newId);
+		self::assertSame('Faktura', $result['folder']);
+		self::assertSame('Restore Test e.U.', $result['name']);
+
+		$company = Server::get(CompanyMapper::class)->find($newId);
+		self::assertSame(self::OTHER, $company->getArchiveUserId());
+		$roles = [];
+		foreach (Server::get(CompanyUserMapper::class)->findByCompany($newId) as $m) {
+			$roles[$m->getUserId()] = $m->getRole();
+		}
+		self::assertSame(['faktura-restore-test' => 'owner', 'faktura-restore-other' => 'owner'], $roles);
+
+		$docs = Server::get(DocumentMapper::class);
+		$old = [$docs->findInCompany($this->companyId, $invoice->getId()), $docs->findInCompany($this->companyId, $credit->getId())];
+		$new = [];
+		foreach ($old as $o) {
+			$match = array_values(array_filter($docs->findAllInCompany($newId), static fn (Document $d) => $d->getNumber() === $o->getNumber()));
+			self::assertCount(1, $match, (string)$o->getNumber());
+			$n = $match[0];
+			self::assertSame($o->getContentHash(), $n->getContentHash());
+			self::assertSame($o->getGrossTotal(), $n->getGrossTotal());
+			self::assertSame($o->getStatus(), $n->getStatus());
+			self::assertSame($o->getCustomerSnapshot(), $n->getCustomerSnapshot());
+			$new[] = $n;
+		}
+		// References point to the new rows
+		self::assertSame($new[0]->getId(), $new[1]->getReferencedDocumentId());
+		self::assertNotSame($old[0]->getCustomerId(), $new[0]->getCustomerId());
+		$payments = Server::get(PaymentMapper::class)->findByDocument($newId, $new[0]->getId());
+		self::assertCount(1, $payments);
+		self::assertSame(5000, $payments[0]->getAmount());
+		self::assertCount(1, Server::get(DocumentLineMapper::class)->findByDocument($newId, $new[0]->getId()));
+
+		// The archived PDF is in the restoring user's files, byte for byte
+		$pdf = Server::get(IRootFolder::class)->getUserFolder(self::OTHER)->getFirstNodeById((int)$new[0]->getPdfFileId());
+		self::assertInstanceOf(File::class, $pdf);
+		$original = $this->files->getFirstNodeById((int)$old[0]->getPdfFileId());
+		self::assertInstanceOf(File::class, $original);
+		self::assertSame(hash('sha256', $original->getContent()), hash('sha256', $pdf->getContent()));
+		self::assertStringStartsWith('/' . self::OTHER . '/files/Faktura/Rechnungen/', $pdf->getPath());
+
+		// The audit chain verifies and ends with the restore
+		self::assertNull(Server::get(AuditLogService::class)->verify($newId));
+		$latest = Server::get(AuditLogEntryMapper::class)->findLatest($newId);
+		self::assertSame('restore', $latest->getAction());
+		self::assertSame($this->companyId, json_decode((string)$latest->getPayload(), true)['originalCompanyId']);
+
+		// Numbering continues
+		$next = Server::get(DocumentService::class)->derive(self::OTHER, $newId, $new[0]->getId(), 'credit_note');
+		$next = Server::get(DocumentFinalizer::class)->finalize($newId, $next->getId(), self::OTHER);
+		self::assertNotSame($new[1]->getNumber(), $next->getNumber());
+		self::assertNull(Server::get(AuditLogService::class)->verify($newId));
+
+		// A backup of the restored company restores again, chain intact
+		$originalId = $this->companyId;
+		$this->companyId = $newId;
+		$zip = $this->backup();
+		$this->companyId = $originalId;
+		$again = $this->restore($zip, self::OTHER);
+		self::assertSame('Faktura (wiederhergestellt)', $again['folder']);
+		self::assertNull(Server::get(AuditLogService::class)->verify($again['companyId']));
+	}
+
+	public function testDamagedBackupIsRejectedAndNothingIsCreated(): void {
+		$this->finalizedInvoice();
+		$zip = $this->backup();
+		$z = new ZipArchive();
+		$z->open($zip);
+		$z->addFromString('data/documents.json', '[]');
+		$z->close();
+		$before = count(Server::get(CompanyMapper::class)->findAllIds());
+		try {
+			$this->restore($zip, self::OTHER);
+			self::fail('Damaged backup restored');
+		} catch (ValidationException $e) {
+			self::assertArrayHasKey('file', $e->errors);
+		}
+		self::assertSame($before, count(Server::get(CompanyMapper::class)->findAllIds()));
+		self::assertFalse(Server::get(IRootFolder::class)->getUserFolder(self::OTHER)->nodeExists('Faktura'));
+	}
+
+	public function testRestoreFromUserFilesViaService(): void {
+		$this->finalizedInvoice();
+		$zip = $this->backup();
+		$this->files->newFolder('Faktura-Upload')->newFile('backup.zip', (string)file_get_contents($zip));
+		$service = Server::get(BackupService::class);
+		$check = $service->inspectRestore(self::USER, 'Faktura-Upload/backup.zip');
+		self::assertTrue($check['ok']);
+		// The original company still uses "Faktura"
+		self::assertSame('Faktura (wiederhergestellt)', $check['folder']);
+		$result = $service->restore(self::USER, 'Faktura-Upload/backup.zip');
+		$this->restored[] = $result['companyId'];
+		self::assertSame('Faktura (wiederhergestellt)', Server::get(CompanyMapper::class)->find($result['companyId'])->getReceiptsFolder());
+		self::assertTrue($this->files->nodeExists('Faktura (wiederhergestellt)/Rechnungen'));
+
+		$this->expectException(ValidationException::class);
+		$service->inspectRestore(self::USER, 'Faktura-Upload/missing.zip');
+	}
+}

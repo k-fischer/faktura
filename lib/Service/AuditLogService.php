@@ -79,12 +79,16 @@ class AuditLogService {
 		return null;
 	}
 
+	/**
+	 * Entries restored from a backup keep the ids they were hashed with in
+	 * orig_company_id / orig_entity_id (their company and entity ids are new).
+	 */
 	public static function computeHash(AuditLogEntry $entry): string {
 		$data = CanonicalJson::encode([
-			'company_id' => $entry->getCompanyId(),
+			'company_id' => $entry->getOrigCompanyId() ?? $entry->getCompanyId(),
 			'user_id' => $entry->getUserId(),
 			'entity_type' => $entry->getEntityType(),
-			'entity_id' => $entry->getEntityId(),
+			'entity_id' => $entry->getOrigEntityId() ?? $entry->getEntityId(),
 			'action' => $entry->getAction(),
 			'payload' => $entry->getPayload(),
 			'created_at' => $entry->getCreatedAt(),
