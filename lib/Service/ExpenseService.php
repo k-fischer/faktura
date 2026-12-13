@@ -293,14 +293,20 @@ class ExpenseService {
 	/**
 	 * Categories with the tax form field of the company's country.
 	 *
-	 * @return list<array{key: string, label: string, formField: string}>
+	 * @return list<array{key: string, label: string, formField: string, deductiblePercent: ?int, law: ?string}>
 	 */
 	public function categories(string $userId, int $companyId): array {
 		$this->access->requireMember($userId, $companyId);
-		$fields = $this->countries->get($this->companies->find($companyId)->getCountryCode())->getExpenseFormFields();
+		$country = $this->countries->get($this->companies->find($companyId)->getCountryCode());
+		$fields = $country->getExpenseFormFields();
+		$limited = $country->getLimitedExpenseShares();
 		$out = [];
 		foreach (ExpenseCategories::LABELS as $key => $label) {
-			$out[] = ['key' => $key, 'label' => ExpenseCategories::label($key), 'formField' => $fields[$key] ?? ''];
+			$out[] = [
+				'key' => $key, 'label' => ExpenseCategories::label($key), 'formField' => $fields[$key] ?? '',
+				// Share deductible for income tax when only part counts (entertainment)
+				'deductiblePercent' => $limited[$key]['percent'] ?? null, 'law' => $limited[$key]['law'] ?? null,
+			];
 		}
 		return $out;
 	}

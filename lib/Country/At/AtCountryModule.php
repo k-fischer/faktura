@@ -168,6 +168,16 @@ final class AtCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	/**
+	 * Entertainment of business partners with mainly advertising purpose:
+	 * half deductible (§ 20 Abs. 1 Z 3 EStG). Pure representation is not
+	 * deductible at all, entertainment as part of the service fully (choose
+	 * another category or a private share for those).
+	 */
+	public function getLimitedExpenseShares(): array {
+		return ['entertainment' => ['percent' => 50, 'law' => '§ 20 Abs. 1 Z 3 EStG']];
+	}
+
 	public function getRetentionYears(): int {
 		return 7;
 	}
