@@ -25,14 +25,18 @@ production use is available on request.
 
 ## 1. Create an Enable Banking application
 
+Faktura shows a short version of these steps under *Company settings →
+Bank sync → Guide: connect Enable Banking step by step*.
+
 1. Sign up at <https://enablebanking.com> and open the control panel:
-   <https://enablebanking.com/cp/applications>.
-2. *Register new application* → environment **Production** (sandbox apps
-   only see test banks).
+   *API applications* (<https://enablebanking.com/cp/applications>).
+2. *Register new application* → environment **Production**, not Sandbox
+   (sandbox apps only see test banks).
 3. Choose *Generate in the browser (using SubtleCrypto) and export private
    key*. After registering, the browser downloads the private key as
    `<application-id>.pem`. Keep it safe; it is the password of the
-   application.
+   application. Best do this on a computer: on a phone the file ends up in
+   the downloads folder and has to be uploaded to Faktura from there.
 4. Under *Redirect URLs* enter the address Faktura shows under
    *Company settings → Bank sync → Redirect URL*, e.g.
    `https://cloud.example.com/apps/faktura/bank-sync/callback`
@@ -45,9 +49,17 @@ production use is available on request.
 ## 2. Link your accounts (activates restricted mode)
 
 A new production application is *inactive*. In the control panel use
-*Activate by linking accounts* and log in at your bank (e.g. N26, listed
-under Germany). Only these linked accounts can be read later. This step
-does not give Faktura access yet; that happens in step 4.
+*Activate by linking accounts* and log in at your bank. Only these linked
+accounts can be read later. This step does not give Faktura access yet;
+that happens in step 4.
+
+- **Country**: choose it by the first two letters of the IBAN (`DE…` →
+  Germany, `AT…` → Austria). Some banks are listed in several countries,
+  e.g. N26 under Germany and Austria; a German N26 account (DE IBAN) is
+  only found under Germany.
+- **Usage type**: *business* for a business account, *personal* for a
+  private one. Use the same country and type in step 4.
+- Confirm the access in your banking app if the bank asks for it.
 
 ## 3. Enter the application in Faktura
 
@@ -65,7 +77,8 @@ does not give Faktura access yet; that happens in step 4.
 ## 4. Connect the bank
 
 *Connect a bank* → country → bank → kind of account (business or
-personal) → *Continue to the bank*. You log in at your bank and confirm
+personal) → *Continue to the bank*. Choose the same country (by the IBAN)
+and kind of account as when linking the account in step 2. You log in at your bank and confirm
 the accounts; the bank sends you back to Faktura. Then choose for each
 account which Faktura bank account it books into (accounts with a known
 IBAN are assigned automatically; *Do not fetch* skips an account). The

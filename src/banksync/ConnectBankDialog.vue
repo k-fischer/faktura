@@ -15,6 +15,9 @@
 				:options="countryOptions"
 				:reduce="(o) => o.value"
 				:clearable="false" />
+			<p class="connect__muted">
+				{{ t('faktura', 'Choose the country by the first two letters of the IBAN (DE… → Germany), even if your bank, like N26, is also listed in another country. Use the same country as when linking the account at Enable Banking.') }}
+			</p>
 			<NcSelect
 				v-model="institution"
 				:inputLabel="t('faktura', 'Bank')"
@@ -30,6 +33,9 @@
 				:options="psuOptions"
 				:reduce="(o) => o.value"
 				:clearable="false" />
+			<p v-if="institution" class="connect__muted">
+				{{ t('faktura', 'Choose "Business account" for a business account and "Personal account" for a private one: the same usage type ("business" or "personal") as when linking the account at Enable Banking.') }}
+			</p>
 			<p v-if="institution" class="connect__muted">
 				{{ n('faktura', 'The access lasts up to %n day; Faktura reminds you before it ends.', 'The access lasts up to %n days; Faktura reminds you before it ends.', Math.min(180, institution.maxConsentDays)) }}
 				<template v-if="institution.beta">
@@ -131,6 +137,7 @@ async function start() {
 }
 
 .connect__muted {
+	margin: -4px 0 0;
 	color: var(--color-text-maxcontrast);
 }
 </style>

@@ -10,8 +10,19 @@
 			{{ t('faktura', 'Faktura fetches the booked transactions of your bank accounts once a day and books payments that clearly belong to an open invoice. Everything else waits under Bank for you. The CSV and CAMT import keeps working alongside.') }}
 		</p>
 		<p class="banksync__hint">
-			{{ t('faktura', 'The bank access goes through Enable Banking, a licensed account information service under PSD2. You need your own (free) Enable Banking application; the instructions are in docs/bank-sync.md of Faktura.') }}
+			{{ t('faktura', 'The bank access goes through Enable Banking, a licensed account information service under PSD2. You need your own (free) Enable Banking application.') }}
 		</p>
+		<details class="banksync__guide" :open="guideOpen">
+			<summary>{{ t('faktura', 'Guide: connect Enable Banking step by step') }}</summary>
+			<ol>
+				<li v-for="(step, i) in guideSteps" :key="i">
+					{{ step }}
+				</li>
+			</ol>
+			<p>
+				<a :href="docsUrl" target="_blank" rel="noopener noreferrer">{{ t('faktura', 'Detailed guide (opens GitHub)') }} ↗</a>
+			</p>
+		</details>
 		<NcNoteCard type="warning">
 			<p>{{ t('faktura', 'Without a contract an Enable Banking application runs in "restricted mode": it can only read the accounts you linked to it yourself in the Enable Banking control panel. Enable Banking describes this mode as meant for evaluation and individual, non-commercial use. Whether using it for a business account is allowed is not clear; check the Enable Banking terms or ask them.') }}</p>
 		</NcNoteCard>
@@ -210,8 +221,20 @@ const keyPem = ref('')
 const keyName = ref('')
 const connecting = ref(false)
 const bankAccounts = ref([])
+/** open while nothing is set up yet */
+const guideOpen = computed(() => !!data.value && !data.value.hasKey && !data.value.connections.length)
 
 const fields = settingsFields()
+
+const docsUrl = 'https://github.com/k-fischer/faktura/blob/main/docs/bank-sync.md'
+const guideSteps = [
+	t('faktura', 'Sign up at enablebanking.com and open Control Panel → API applications → "Register new application". Choose the environment "Production", not "Sandbox" (a sandbox only knows test banks).'),
+	t('faktura', 'Let the browser generate the key. It downloads the file <application ID>.pem; keep it safe. Best do this on a computer; on a phone look for the file in the downloads folder.'),
+	t('faktura', 'Enter the redirect URL shown below under "Redirect URLs" of the application, exactly as shown (use "Copy").'),
+	t('faktura', 'Click "Activate by linking accounts" and log in at your bank. Choose the country by the first two letters of the IBAN (DE… → Germany, even if the bank, like N26, is also listed under Austria) and the usage type "business" for a business account or "personal" for a private one. Confirm in your banking app.'),
+	t('faktura', 'Here: enter the application ID, upload the .pem file, turn on the bank sync, save and click "Check access to Enable Banking".'),
+	t('faktura', 'Click "Connect a bank" with the same country and kind of account, log in at the bank and then choose under "Book into" the Faktura bank account the transactions go to.'),
+]
 
 const targetOptions = computed(() => [
 	{ value: null, label: t('faktura', 'Do not fetch') },
@@ -401,6 +424,30 @@ async function remove(c) {
 .banksync__hint {
 	margin-bottom: 12px;
 	max-width: 900px;
+}
+
+.banksync__guide {
+	max-width: 900px;
+	margin-bottom: 12px;
+	padding: 8px 12px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large);
+}
+
+.banksync__guide summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.banksync__guide ol {
+	margin: 8px 0 0;
+	padding-inline-start: 24px;
+	list-style: decimal;
+}
+
+.banksync__guide li {
+	margin-bottom: 6px;
+	overflow-wrap: anywhere;
 }
 
 .banksync h4 {
