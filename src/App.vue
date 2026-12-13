@@ -130,7 +130,7 @@
 				v-else-if="view === 'assets'"
 				:key="'assets-' + state.companyId"
 				:companyId="state.companyId"
-				:canEdit="currentCompany.role !== 'viewer'"
+				:viewer="!canEdit"
 				:smallBusiness="!!currentCompany.smallBusiness" />
 			<CashBasisReport
 				v-else-if="view === 'cash-basis'"
@@ -187,11 +187,11 @@ import {
 	mdiBankOutline,
 	mdiBankTransferIn,
 	mdiChartBoxOutline,
-	mdiLaptop,
 	mdiCogOutline,
 	mdiExport,
 	mdiFileDocumentEditOutline,
 	mdiFileDocumentOutline,
+	mdiLaptop,
 	mdiPackageVariantClosed,
 	mdiPercentBoxOutline,
 	mdiPlus,
@@ -212,12 +212,12 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import AssetRegister from './assets/AssetRegister.vue'
 import BankImport from './bank/BankImport.vue'
 import DocumentEditor from './documents/DocumentEditor.vue'
 import DocumentList from './documents/DocumentList.vue'
 import DunningList from './dunning/DunningList.vue'
 import AccountingExport from './expenses/AccountingExport.vue'
-import AssetRegister from './assets/AssetRegister.vue'
 import CashBasisReport from './expenses/CashBasisReport.vue'
 import ExpenseEditor from './expenses/ExpenseEditor.vue'
 import ExpenseList from './expenses/ExpenseList.vue'

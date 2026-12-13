@@ -15,7 +15,7 @@
 				:options="years"
 				:clearable="false"
 				@update:modelValue="load" />
-			<NcButton v-if="canEdit" variant="primary" @click="editing = { asset: null }">
+			<NcButton v-if="!viewer" variant="primary" @click="editing = { asset: null }">
 				<template #icon>
 					<NcIconSvgWrapper :path="mdiPlus" />
 				</template>
@@ -58,8 +58,8 @@
 							:key="a.id"
 							:class="{ 'assets__row--done': a.opening === 0 && a.amount === 0 }"
 							tabindex="0"
-							@click="canEdit && (editing = { asset: a })"
-							@keydown.enter="canEdit && (editing = { asset: a })">
+							@click="!viewer && (editing = { asset: a })"
+							@keydown.enter="!viewer && (editing = { asset: a })">
 							<td>
 								<span class="assets__name">{{ a.name }}</span>
 								<span v-if="a.disposedOn" class="muted"> · {{ t('faktura', 'disposed of {date}', { date: formatDate(a.disposedOn) }) }}</span>
@@ -133,7 +133,7 @@ import { methodLabel } from './assets.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
-	canEdit: { type: Boolean, default: true },
+	viewer: { type: Boolean, default: false },
 	smallBusiness: { type: Boolean, default: false },
 })
 

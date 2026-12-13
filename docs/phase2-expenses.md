@@ -70,10 +70,44 @@ for now (**review**: line numbers per year).
 | fees | 9230 | Gebühren, Beiträge |
 | other | 9230 Übrige Betriebsausgaben | Übrige unbeschränkt abziehbare Betriebsausgaben |
 
-Fixed assets above the low-value threshold (AT EUR 1,000 since 2023,
-DE EUR 800 / pool EUR 250–1,000 since 2018, **review**) need an asset register
-with depreciation; Phase 2 records them under `depreciation` per year and the
-register follows later.
+Fixed assets above the low-value threshold go into the asset register
+(below); their depreciation replaces the receipt in the summary.
+
+## Asset register (Bookkeeping → Fixed assets)
+
+Table `faktura_assets`: name, category (`depreciation` or `low_value_assets`),
+acquisition and in-service date, cost (cents), useful life, method
+(`immediate`, `linear`, `declining`), declining rate, private share,
+disposal date, optional link to the receipt line it was bought with
+(`expense_id`, `expense_line_id`, unique per company).
+
+"Take over from a booked receipt" lists booked, not reversed receipt lines of
+the two categories that are not linked yet. The cost is net plus the VAT that
+is not deductible (gross without input tax deduction).
+
+The rules come from the country module (`getDepreciationRules()`):
+
+| | AT | DE |
+|---|---|---|
+| Low-value limit (immediate write-off) | EUR 1,000 (§ 13 EStG) | EUR 800 net (§ 6 Abs. 2 EStG) |
+| First year | half-year rule: in service after 30 June = half (§ 7 Abs. 2 EStG) | by months, month of acquisition included (§ 7 Abs. 1 Satz 4 EStG) |
+| Declining balance | acquired since 1 July 2020, max 30 % (§ 7 Abs. 1a EStG) | acquired 2020–2022 (max 25 %, 2.5 × linear), April–December 2024 (20 %, 2 ×), July 2025 – 2027 (30 %, 3 ×) (§ 7 Abs. 2 EStG) |
+
+`OCA\Faktura\Asset\Depreciation::schedule()` computes the yearly amounts:
+linear is cost / life (first year pro rata), the last year takes the rest;
+declining balance switches to linear on the remaining value as soon as that
+is higher. In the year of disposal the remaining book value is written off.
+The private share reduces the amount that counts as expense.
+
+In the cash-basis summary a linked receipt line no longer counts as expense
+(its deductible input tax still does); each asset adds its business share of
+the year's depreciation to its category, dated 31 December
+(reference `AfA <name>`). Assets are part of the backup and the restore.
+
+Not modelled: DE pool for EUR 250–1,000 (Sammelposten), AT exclusions from
+declining balance (buildings, intangible and used assets, cars other than
+electric ones: the user chooses), proceeds of a sale (income, enter it
+separately), the booking export of depreciation.
 
 ## Income
 
@@ -113,7 +147,7 @@ to the expense, which serves as the own receipt ("Eigenbeleg").
 ## Out of scope for Phase 2
 
 Double-entry bookkeeping, balance sheets, VAT returns (UVA/UStVA, Phase 4
-with the exports), asset register with depreciation schedules.
+with the exports).
 
 ## Reading receipts (e-invoices, PDF text, OCR) and bulk import
 

@@ -4,11 +4,13 @@
 import { t } from '@nextcloud/l10n'
 
 /** Depreciation methods for the select */
-export const methodOptions = () => [
-	{ id: 'linear', label: t('faktura', 'Linear') },
-	{ id: 'declining', label: t('faktura', 'Declining balance') },
-	{ id: 'immediate', label: t('faktura', 'Low-value asset: written off at once') },
-]
+export function methodOptions() {
+	return [
+		{ id: 'linear', label: t('faktura', 'Linear') },
+		{ id: 'declining', label: t('faktura', 'Declining balance') },
+		{ id: 'immediate', label: t('faktura', 'Low-value asset: written off at once') },
+	]
+}
 
 /**
  * Label of a method
