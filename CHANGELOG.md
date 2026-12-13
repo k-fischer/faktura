@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Bank sync: a step-by-step guide for setting up Enable Banking under Company settings → Bank sync (open while nothing is set up yet), with a link to docs/bank-sync.md. The "Connect a bank" dialog explains how to pick the country (by the IBAN, e.g. a German N26 account under Germany) and the kind of account.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added
