@@ -38,6 +38,7 @@ final class BackupTables {
 		// after the expenses: fee_expense_id of return debits
 		'faktura_bank_imports' => Db\BankImport::class,
 		'faktura_bank_entries' => Db\BankEntry::class,
+		'faktura_assets' => Db\Asset::class,
 		'faktura_inbox_sources' => Db\InboxSource::class,
 		'faktura_inbox_items' => Db\InboxItem::class,
 		'faktura_audit_log' => Db\AuditLogEntry::class,
@@ -83,6 +84,7 @@ final class BackupTables {
 		'faktura_expenses' => ['reverses_id' => 'faktura_expenses'],
 		'faktura_expense_lines' => ['expense_id' => 'faktura_expenses'],
 		'faktura_inbox_items' => ['source_id' => 'faktura_inbox_sources', 'expense_id' => 'faktura_expenses'],
+		'faktura_assets' => ['expense_id' => 'faktura_expenses', 'expense_line_id' => 'faktura_expense_lines'],
 	];
 
 	/** *_id columns that are not row references (identifiers, user ids, file ids). */
@@ -107,6 +109,7 @@ final class BackupTables {
 		'sepa_mandate' => 'faktura_sepa_mandates',
 		'sepa_run' => 'faktura_sepa_runs',
 		'inbox_source' => 'faktura_inbox_sources',
+		'asset' => 'faktura_assets',
 	];
 
 	/** Short name used for the files in the archive: faktura_documents -> documents */

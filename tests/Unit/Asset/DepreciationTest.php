@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Unit\Asset;
+
+use OCA\Faktura\Asset\Depreciation;
+use OCA\Faktura\Country\At\AtCountryModule;
+use OCA\Faktura\Country\De\DeCountryModule;
+use PHPUnit\Framework\TestCase;
+
+final class DepreciationTest extends TestCase {
+	/** @return array<int, int> year => amount */
+	private static function amounts(array $schedule): array {
+		return array_column($schedule, 'amount', 'year');
+	}
+
+	public function testAustriaLinearFirstHalf(): void {
+		// Laptop 1,800, 3 years, in service in March: full year
+		$s = Depreciation::schedule(180000, '2026-03-10', 3, Depreciation::LINEAR, (new AtCountryModule())->getDepreciationRules());
+		self::assertSame([2026 => 60000, 2027 => 60000, 2028 => 60000], self::amounts($s));
+		self::assertSame(0, end($s)['closing']);
+	}
+
+	public function testAustriaLinearSecondHalfTakesHalfAYearAtBothEnds(): void {
+		$s = Depreciation::schedule(180000, '2026-07-01', 3, Depreciation::LINEAR, (new AtCountryModule())->getDepreciationRules());
+		self::assertSame([2026 => 30000, 2027 => 60000, 2028 => 60000, 2029 => 30000], self::amounts($s));
+	}
+
+	public function testGermanyLinearByMonths(): void {
+		// October: 3 of 12 months
+		$s = Depreciation::schedule(120000, '2026-10-15', 3, Depreciation::LINEAR, (new DeCountryModule())->getDepreciationRules());
+		self::assertSame([2026 => 10000, 2027 => 40000, 2028 => 40000, 2029 => 30000], self::amounts($s));
+		self::assertSame(120000, array_sum(self::amounts($s)));
+	}
+
+	public function testImmediateWriteOff(): void {
+		$s = Depreciation::schedule(79900, '2026-11-02', 3, Depreciation::IMMEDIATE, (new DeCountryModule())->getDepreciationRules());
+		self::assertSame([2026 => 79900], self::amounts($s));
+	}
+
+	public function testDecliningSwitchesToLinear(): void {
+		// 10,000, 5 years, 30 %, full first year (AT, January)
+		$s = Depreciation::schedule(1000000, '2026-01-05', 5, Depreciation::DECLINING, (new AtCountryModule())->getDepreciationRules(), 30.0);
+		$a = self::amounts($s);
+		self::assertSame(300000, $a[2026]);
+		self::assertSame(210000, $a[2027]);
+		// 2028: declining 147,000 vs linear 490,000/3 = 163,333 -> switch
+		self::assertSame(163333, $a[2028]);
+		self::assertSame('switch', $s[2]['kind']);
+		self::assertSame(1000000, array_sum($a));
+		self::assertCount(5, $s);
+	}
+
+	public function testDisposalWritesOffTheRest(): void {
+		$s = Depreciation::schedule(180000, '2026-03-10', 3, Depreciation::LINEAR, (new AtCountryModule())->getDepreciationRules(), 0.0, '2027-05-01');
+		self::assertSame([2026 => 60000, 2027 => 120000], self::amounts($s));
+		self::assertSame('disposal', $s[1]['kind']);
+		self::assertSame(120000, Depreciation::bookValueAt(180000, $s, 2026));
+		self::assertSame(0, Depreciation::bookValueAt(180000, $s, 2027));
+		self::assertSame(180000, Depreciation::bookValueAt(180000, $s, 2025));
+	}
+
+	public function testDecliningRateLimits(): void {
+		$de = (new DeCountryModule())->getDepreciationRules();
+		self::assertSame(30.0, $de->maxDecliningPercent('2026-02-01', 10));
+		self::assertSame(20.0, $de->maxDecliningPercent('2026-02-01', 15)); // 3 × 6.67 %
+		self::assertNull($de->maxDecliningPercent('2023-06-01', 10));
+		self::assertNull($de->maxDecliningPercent('2028-01-01', 10));
+		self::assertSame(30.0, (new AtCountryModule())->getDepreciationRules()->maxDecliningPercent('2026-02-01', 3));
+		self::assertNull((new AtCountryModule())->getDepreciationRules()->maxDecliningPercent('2019-02-01', 5));
+	}
+}

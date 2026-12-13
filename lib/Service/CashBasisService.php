@@ -31,6 +31,7 @@ class CashBasisService {
 		private ExpenseMapper $expenses,
 		private ExpenseLineMapper $lines,
 		private CountryRegistry $countries,
+		private AssetService $assets,
 	) {
 	}
 
@@ -68,6 +69,8 @@ class CashBasisService {
 				'field' => $rules['incomeField'], 'net' => $amount - $tax, 'tax' => $tax, 'amount' => $gross ? $amount : $amount - $tax];
 		}
 
+		$depreciation = $this->assets->forCashBasis($companyId, $year);
+		$assetLines = array_flip($depreciation['linkedLines']);
 		$booked = $this->expenses->findBookedPaidIn($companyId, $year);
 		$linesByExpense = $this->lines->findByExpenses($companyId, array_map(static fn ($e): int => (int)$e->getId(), $booked));
 		$categories = [];
@@ -76,6 +79,14 @@ class CashBasisService {
 		foreach ($booked as $expense) {
 			$deductibleExpense = $expense->getDeductibleTax() !== 0;
 			foreach ($linesByExpense[$expense->getId()] ?? [] as $line) {
+				if (isset($assetLines[(int)$line->getId()])) {
+					// Bought an asset: its depreciation counts instead (below); the input tax is deductible now
+					$deductible = $deductibleExpense
+						? ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), false)
+						: 0;
+					$inputTax += $deductible;
+					continue;
+				}
 				$private = $line->getPrivatePercentE6();
 				$deductible = $deductibleExpense
 					? ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $private, false)
@@ -99,6 +110,14 @@ class CashBasisService {
 					'reference' => trim($expense->getNumber() . ' ' . $expense->getSupplierName()), 'category' => $key,
 					'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => $deductible, 'amount' => $gross ? $amount + $deductible : $amount];
 			}
+		}
+		foreach ($depreciation['entries'] as ['asset' => $asset, 'amount' => $amount]) {
+			$key = $asset->getCategory();
+			$categories[$key] ??= ['category' => $key, 'label' => ExpenseCategories::label($key), 'field' => $fields[$key] ?? '', 'amount' => 0, 'count' => 0];
+			$categories[$key]['amount'] += $amount;
+			$categories[$key]['count']++;
+			$entries[] = ['date' => sprintf('%04d-12-31', $year), 'kind' => 'expense', 'reference' => 'AfA ' . $asset->getName(),
+				'category' => $key, 'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => 0, 'amount' => $amount];
 		}
 		$order = array_flip(array_keys(ExpenseCategories::LABELS));
 		uasort($categories, static fn (array $a, array $b): int => ($order[$a['category']] ?? 99) <=> ($order[$b['category']] ?? 99));

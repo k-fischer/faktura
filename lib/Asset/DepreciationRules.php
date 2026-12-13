@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Asset;
+
+/**
+ * Depreciation rules of a country (CountryModule::getDepreciationRules()).
+ */
+final class DepreciationRules {
+	/** AT: half a year's depreciation when put into service in the second half (§ 7 Abs. 2 EStG) */
+	public const FIRST_YEAR_HALF = 'half_year';
+	/** DE: by months, the month of acquisition counts (§ 7 Abs. 1 Satz 4 EStG) */
+	public const FIRST_YEAR_MONTHS = 'months';
+
+	/**
+	 * @param int $lowValueLimit cents: assets up to this cost may be written off at once
+	 * @param string $firstYear FIRST_YEAR_HALF or FIRST_YEAR_MONTHS
+	 * @param list<array{from: string, to: ?string, maxPercent: int, maxFactor: ?float, law: string}> $declining
+	 *                                                                                                           periods (by acquisition date) in which declining-balance depreciation is allowed
+	 * @param string $lowValueLaw legal basis of the immediate write-off
+	 */
+	public function __construct(
+		public readonly int $lowValueLimit,
+		public readonly string $firstYear,
+		public readonly array $declining,
+		public readonly string $lowValueLaw,
+		public readonly string $linearLaw,
+	) {
+	}
+
+	/**
+	 * Highest declining-balance rate (percent) for an asset acquired on
+	 * that date with that useful life, or null when not allowed.
+	 */
+	public function maxDecliningPercent(string $acquiredOn, int $usefulLifeYears): ?float {
+		foreach ($this->declining as $period) {
+			if ($acquiredOn >= $period['from'] && ($period['to'] === null || $acquiredOn <= $period['to'])) {
+				$max = (float)$period['maxPercent'];
+				if ($period['maxFactor'] !== null && $usefulLifeYears > 0) {
+					$max = min($max, $period['maxFactor'] * 100 / $usefulLifeYears);
+				}
+				return round($max, 2);
+			}
+		}
+		return null;
+	}
+
+	public function decliningLaw(string $acquiredOn): ?string {
+		foreach ($this->declining as $period) {
+			if ($acquiredOn >= $period['from'] && ($period['to'] === null || $acquiredOn <= $period['to'])) {
+				return $period['law'];
+			}
+		}
+		return null;
+	}
+}

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Country\De;
 
 use DateTimeImmutable;
+use OCA\Faktura\Asset\DepreciationRules;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 
@@ -158,6 +159,28 @@ final class DeCountryModule extends AbstractCountryModule {
 				'G' => 'VAT-exempt export supply.',
 			],
 		];
+	}
+
+	/**
+	 * Low-value assets up to EUR 800 net (§ 6 Abs. 2 EStG), first year by
+	 * months (§ 7 Abs. 1 Satz 4 EStG). Declining balance (§ 7 Abs. 2 EStG)
+	 * only for movable assets acquired in the periods the law allowed it:
+	 * 2020–2022 (2.5 times linear, max 25 %), April–December 2024 (2 times,
+	 * max 20 %) and July 2025 – December 2027 (3 times, max 30 %).
+	 * The pool for assets of EUR 250–1,000 (Sammelposten) is not modelled.
+	 */
+	public function getDepreciationRules(): DepreciationRules {
+		return new DepreciationRules(
+			80000,
+			DepreciationRules::FIRST_YEAR_MONTHS,
+			[
+				['from' => '2020-01-01', 'to' => '2022-12-31', 'maxPercent' => 25, 'maxFactor' => 2.5, 'law' => '§ 7 Abs. 2 EStG'],
+				['from' => '2024-04-01', 'to' => '2024-12-31', 'maxPercent' => 20, 'maxFactor' => 2.0, 'law' => '§ 7 Abs. 2 EStG'],
+				['from' => '2025-07-01', 'to' => '2027-12-31', 'maxPercent' => 30, 'maxFactor' => 3.0, 'law' => '§ 7 Abs. 2 EStG'],
+			],
+			'§ 6 Abs. 2 EStG',
+			'§ 7 Abs. 1 EStG',
+		);
 	}
 
 	/**

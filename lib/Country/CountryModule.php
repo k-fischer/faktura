@@ -57,6 +57,9 @@ interface CountryModule {
 	 */
 	public function getExpenseFormFields(): array;
 
+	/** Depreciation of fixed assets: low-value limit, first-year rule, declining-balance periods. */
+	public function getDepreciationRules(): \OCA\Faktura\Asset\DepreciationRules;
+
 	/**
 	 * Expense categories that are only partly deductible for income tax,
 	 * e.g. business entertainment (AT 50 %, DE 70 %). The cash-basis summary

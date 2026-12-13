@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Country\At;
 
 use DateTimeImmutable;
+use OCA\Faktura\Asset\DepreciationRules;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\InvoiceData;
@@ -166,6 +167,22 @@ final class AtCountryModule extends AbstractCountryModule {
 			'fees' => '9230 Übrige Betriebsausgaben',
 			'other' => '9230 Übrige Betriebsausgaben',
 		];
+	}
+
+	/**
+	 * Low-value assets up to EUR 1,000 (§ 13 EStG, since 2023), half-year rule
+	 * (§ 7 Abs. 2 EStG), declining balance up to 30 % for assets acquired
+	 * since 1 July 2020 (§ 7 Abs. 1a EStG; not for buildings, intangible or
+	 * used assets and cars other than electric ones: the user's choice).
+	 */
+	public function getDepreciationRules(): DepreciationRules {
+		return new DepreciationRules(
+			100000,
+			DepreciationRules::FIRST_YEAR_HALF,
+			[['from' => '2020-07-01', 'to' => null, 'maxPercent' => 30, 'maxFactor' => null, 'law' => '§ 7 Abs. 1a EStG']],
+			'§ 13 EStG',
+			'§ 7 Abs. 1 EStG',
+		);
 	}
 
 	/**
