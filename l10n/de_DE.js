@@ -1267,6 +1267,8 @@ OC.L10N.register(
  ],
  "The backup of \"%s\" failed": "Die Sicherung von „%s“ ist fehlgeschlagen",
  "See Company settings > Backup for details.": "Details unter Firmeneinstellungen > Sicherung.",
- "A backup of this company is running right now": "Gerade läuft bereits eine Sicherung dieser Firma"
+ "A backup of this company is running right now": "Gerade läuft bereits eine Sicherung dieser Firma",
+ "{category}: only {percent} % of {full} count as expense ({law}); {amount} are not deductible. The input tax stays deductible.": "{category}: nur {percent} % von {full} zählen als Ausgabe ({law}); {amount} sind nicht absetzbar. Die Vorsteuer bleibt abziehbar.",
+ "Only {percent} % of this count as expense in the cash-basis summary ({law}); the input tax stays deductible. Faktura applies this automatically, do not enter it as private share.": "In der E/A-Rechnung zählen davon nur {percent} % als Ausgabe ({law}); die Vorsteuer bleibt abziehbar. Faktura rechnet das automatisch, bitte nicht als Privatanteil eintragen."
 },
 "nplurals=2; plural=(n != 1);");

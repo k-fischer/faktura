@@ -63,6 +63,12 @@ final class CountryModuleTest extends TestCase {
 		self::assertNull($at->getExemptionNote('S'));
 	}
 
+	public function testEntertainmentIsPartlyDeductible(): void {
+		self::assertSame(50, (new AtCountryModule())->getLimitedExpenseShares()['entertainment']['percent']);
+		self::assertSame(70, (new DeCountryModule())->getLimitedExpenseShares()['entertainment']['percent']);
+		self::assertSame(['entertainment'], array_keys((new AtCountryModule())->getLimitedExpenseShares()));
+	}
+
 	public function testRetentionYears(): void {
 		self::assertSame(7, (new AtCountryModule())->getRetentionYears());
 		self::assertSame(10, (new DeCountryModule())->getRetentionYears());

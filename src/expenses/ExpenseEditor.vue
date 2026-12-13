@@ -165,6 +165,9 @@
 							<NcCheckboxRadioSwitch v-model="line.deductible" class="eline__deductible" :disabled="readonly || smallBusiness">
 								{{ t('faktura', 'Input tax deductible') }}
 							</NcCheckboxRadioSwitch>
+							<p v-if="limitedShare(line)" class="eline__note">
+								{{ t('faktura', 'Only {percent} % of this count as expense in the cash-basis summary ({law}); the input tax stays deductible. Faktura applies this automatically, do not enter it as private share.', { percent: limitedShare(line).deductiblePercent, law: limitedShare(line).law }) }}
+							</p>
 							<span class="eline__tax num">
 								{{ t('faktura', 'VAT') }} {{ preview(line)?.tax ?? '–' }}
 							</span>
@@ -283,6 +286,16 @@ const isNew = computed(() => props.id === 'new')
 const expense = ref(null)
 const fileName = ref(null)
 const categories = ref([])
+
+/**
+ * Category of the line when only part of it is deductible (entertainment)
+ *
+ * @param {object} line expense line
+ */
+function limitedShare(line) {
+	const category = categories.value.find((c) => c.key === line.category)
+	return category?.deductiblePercent ? category : null
+}
 const loading = ref(true)
 const busy = ref(false)
 const errors = ref({})
@@ -755,6 +768,12 @@ a.receipt__name {
 .eline__amount,
 .eline__deductible {
 	grid-column: span 2;
+}
+
+.eline__note {
+	grid-column: 1 / -1;
+	color: var(--color-text-maxcontrast);
+	font-size: 0.9em;
 }
 
 .eline__tax {

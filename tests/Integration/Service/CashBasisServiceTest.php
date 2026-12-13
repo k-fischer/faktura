@@ -90,10 +90,11 @@ final class CashBasisServiceTest extends TestCase {
 		// telecom: 120 gross, 25 % private -> 90 business share, minus 15 input tax = 75
 		$this->assertSame(7500, $byCategory['telecom']['amount']);
 		$this->assertStringStartsWith('9230', $byCategory['telecom']['field']);
-		// entertainment: not deductible -> full 50 gross
-		$this->assertSame(5000, $byCategory['entertainment']['amount']);
+		// entertainment: input tax not deductible -> 50 gross, of which 50 % count (§ 20 Abs. 1 Z 3 EStG)
+		$this->assertSame(2500, $byCategory['entertainment']['amount']);
+		$this->assertSame([['category' => 'entertainment', 'label' => 'Bewirtung', 'percent' => 50, 'law' => '§ 20 Abs. 1 Z 3 EStG', 'full' => 5000, 'amount' => 2500]], $report['nonDeductible']);
 		$this->assertSame(1500, $report['vat']['inputTax']);
-		$this->assertSame(50000 - 12500, $report['profit']);
+		$this->assertSame(50000 - 10000, $report['profit']);
 
 		$csv = Server::get(CashBasisService::class)->csv(self::USER, $this->companyId, 2026);
 		$this->assertStringContainsString('2026-12-20;Einnahme;', $csv);
@@ -107,7 +108,9 @@ final class CashBasisServiceTest extends TestCase {
 		// 100 gross of 1190 (19 %) -> VAT 15.97 (rounded share)
 		$this->assertSame(10000, $report['income']['gross']);
 		$this->assertSame(1597, $report['income']['tax']);
-		// gross method: income gross - expenses business share incl. input tax
-		$this->assertSame(10000 - (9000 + 5000), $report['profit']);
+		// gross method: income gross - expenses business share incl. input tax; entertainment 70 %
+		$this->assertSame(10000 - (9000 + 3500), $report['profit']);
+		$this->assertSame(70, $report['nonDeductible'][0]['percent']);
+		$this->assertSame(1500, $report['nonDeductible'][0]['amount']);
 	}
 }

@@ -160,6 +160,16 @@ final class DeCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	/**
+	 * Business entertainment for a business reason: 70 % deductible
+	 * (§ 4 Abs. 5 Satz 1 Nr. 2 EStG), the input tax in full. Entertaining
+	 * only employees (e.g. a company party) is fully deductible: choose
+	 * another category for that.
+	 */
+	public function getLimitedExpenseShares(): array {
+		return ['entertainment' => ['percent' => 70, 'law' => '§ 4 Abs. 5 Satz 1 Nr. 2 EStG']];
+	}
+
 	public function getRetentionYears(): int {
 		return 10;
 	}

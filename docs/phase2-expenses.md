@@ -35,7 +35,7 @@ into the tax forms (AT: Beilage E 1a, DE: Anlage EÜR).
 | category | key, see below |
 | description | |
 | net, vat_rate_e6, tax | cents / rate ×10^6 |
-| deductible | input tax deductible (false for small businesses, entertainment share etc.) |
+| deductible | input tax deductible (false for small businesses, receipts without VAT etc.) |
 | private_percent_e6 | private share that is not a business expense (e.g. phone 30 %) |
 
 Booking works like finalizing an invoice: one transaction assigns the number,
@@ -61,7 +61,7 @@ for now (**review**: line numbers per year).
 | rent | 9180 Miet- und Pachtaufwand, Leasing | Miete / Pacht / Leasing |
 | commissions_licences | 9190 Provisionen an Dritte, Lizenzgebühren | Übrige Betriebsausgaben |
 | advertising | 9200 Werbe- und Repräsentationsaufwendungen | Werbekosten |
-| entertainment | 9200 (only 50 % deductible in AT and 70 % in DE, **review**) | Bewirtungsaufwendungen (nicht abziehbarer Teil gesondert) |
+| entertainment | 9200 (the summary counts 50 %, § 20 Abs. 1 Z 3 EStG; DE 70 %, § 4 Abs. 5 Satz 1 Nr. 2 EStG; input tax in full) | Bewirtungsaufwendungen (nicht abziehbarer Teil gesondert) |
 | interest | 9220 Zinsen und ähnliche Aufwendungen | Schuldzinsen |
 | social_insurance | 9225 Eigene Pflichtversicherungsbeiträge | (not a business expense in DE, Sonderausgaben) |
 | office | 9230 Übrige Betriebsausgaben | Laufende EDV-Kosten / Arbeitsmittel |

@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Business entertainment ("Bewirtung") counts only with its deductible share in the cash-basis summary: 50 % in Austria (§ 20 Abs. 1 Z 3 EStG), 70 % in Germany (§ 4 Abs. 5 Satz 1 Nr. 2 EStG); the input tax stays deductible. The summary names the non-deductible amount and the expense editor explains it on lines of that category.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

@@ -41,6 +41,7 @@ class CashBasisService {
 	 *   vat: array{incomeField: string, received: int, inputTaxField: string, inputTax: int},
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
 	 *   expenseTotal: int, profit: int,
+	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
 	 *   entries: list<array{date: string, kind: string, reference: string, category: string, field: string, net: int, tax: int, amount: int}>
 	 * }
 	 */
@@ -50,6 +51,7 @@ class CashBasisService {
 		$country = $this->countries->get($company->getCountryCode());
 		$rules = $country->getCashBasisRules((bool)$company->getSmallBusiness());
 		$fields = $country->getExpenseFormFields();
+		$limited = $country->getLimitedExpenseShares();
 		$gross = $rules['vatMethod'] === 'gross';
 		$entries = [];
 
@@ -69,6 +71,7 @@ class CashBasisService {
 		$booked = $this->expenses->findBookedPaidIn($companyId, $year);
 		$linesByExpense = $this->lines->findByExpenses($companyId, array_map(static fn ($e): int => (int)$e->getId(), $booked));
 		$categories = [];
+		$nonDeductible = [];
 		$inputTax = 0;
 		foreach ($booked as $expense) {
 			$deductibleExpense = $expense->getDeductibleTax() !== 0;
@@ -81,6 +84,14 @@ class CashBasisService {
 				$amount = ExpenseCalculator::businessShare($line->getNet() + $line->getTax(), $private) - $deductible;
 				$inputTax += $deductible;
 				$key = $line->getCategory();
+				if (isset($limited[$key])) {
+					// Only partly deductible (entertainment); the input tax stays deductible
+					$full = $amount;
+					$amount = self::percentOf($full, $limited[$key]['percent']);
+					$nonDeductible[$key] ??= ['category' => $key, 'label' => ExpenseCategories::label($key), 'percent' => $limited[$key]['percent'], 'law' => $limited[$key]['law'], 'full' => 0, 'amount' => 0];
+					$nonDeductible[$key]['full'] += $full;
+					$nonDeductible[$key]['amount'] += $full - $amount;
+				}
 				$categories[$key] ??= ['category' => $key, 'label' => ExpenseCategories::label($key), 'field' => $fields[$key] ?? '', 'amount' => 0, 'count' => 0];
 				$categories[$key]['amount'] += $amount;
 				$categories[$key]['count']++;
@@ -108,6 +119,7 @@ class CashBasisService {
 			'vat' => ['incomeField' => $rules['vatIncomeField'], 'received' => $income['tax'], 'inputTaxField' => $rules['inputTaxField'], 'inputTax' => $inputTax],
 			'expenses' => array_values($categories),
 			'expenseTotal' => $expenseTotal,
+			'nonDeductible' => array_values($nonDeductible),
 			'profit' => $profit,
 			'entries' => $entries,
 		];
@@ -129,6 +141,11 @@ class CashBasisService {
 		$csv = (string)stream_get_contents($out);
 		fclose($out);
 		return "\u{FEFF}" . $csv;
+	}
+
+	/** Share of an amount in whole percent, commercially rounded. */
+	public static function percentOf(int $amount, int $percent): int {
+		return BigDecimal::of($amount)->multipliedBy($percent)->dividedBy(100, 0, RoundingMode::HALF_UP)->toInt();
 	}
 
 	/** VAT part of a payment, in the ratio of the document. */
