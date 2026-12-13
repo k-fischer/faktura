@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
 ### Added
 - Restore from a backup: Company settings → Backup → "Restore from a backup" (also offered when setting up the first company) (or `occ faktura:backup:restore <zip> <user>`) checks a backup ZIP, shows what will happen and restores it as a new company with all records and files. Finalized invoices keep number, content and content hash, numbering continues, and the audit log keeps its hash chain. Recurring invoices are paused and receipt inbox sources switched off after the restore. See docs/backup.md.
 - Asset register (Bookkeeping → Fixed assets): equipment, vehicles and other fixed assets with linear or declining-balance depreciation or immediate write-off of low-value assets, by the rules of Austria (EUR 1,000 limit, half-year rule, declining balance up to 30 %) and Germany (EUR 800 limit, first year by months, declining balance in the periods the law allows). Assets can be taken over from a booked receipt; their depreciation then counts in the cash-basis summary instead of the receipt. Private share and disposal are supported. See docs/phase2-expenses.md.
