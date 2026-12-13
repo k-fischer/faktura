@@ -33,10 +33,13 @@
 	#app-content-vue > * > h2:first-child,
 	#app-content-vue > * > :first-child > h2:first-child {
 		margin-inline-start: 40px;
+		max-width: calc(100% - 40px);
 	}
 
 	#app-content-vue h2 {
+		min-width: 0;
 		overflow-wrap: break-word;
+		hyphens: auto;
 	}
 
 	/* Never wider than the screen */
@@ -128,6 +131,7 @@
 		grid-template-columns: 38% minmax(0, 1fr);
 		column-gap: 8px;
 		align-items: baseline;
+		justify-items: start;
 	}
 
 	table.fk-stack.fk-stack > * > tr > [data-label] > * {
