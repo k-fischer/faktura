@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Fixed costs (Bookkeeping → Fixed costs): recurring expenses such as a phone contract, a mailbox service, rent or software subscriptions, with lines (category, VAT, private share), monthly, quarterly, half-yearly or yearly. A background job creates the expense draft of each period on its due date, marked "Receipt missing". A receipt that arrives through the receipt inbox, a watched folder or an upload is recognised (VAT ID, sender, texts on the invoice) and attached to the waiting draft instead of creating a new one; when the amount fits, the expense is booked at once (on the due date if that is still ahead). A different amount keeps it a draft and sends a notification; with "The amount varies" the invoice's amount is taken and a price change is reported. A debit from the bank sync or bank import is assigned to its expense and sets the payment day. For suppliers whose invoices are in a portal, their info mail in the receipt inbox becomes a reminder with a link to the portal. Contract end, notice period and automatic renewal give reminders 30 and 7 days before the last day to cancel; the overview shows the cost per year. Payments that recur with a similar amount are suggested as fixed costs, and "Set up as fixed cost" in the expense editor takes over an existing expense. Once a month, before the VAT return is due, a notification lists the receipts of past months that are still missing. See docs/fixed-costs.md.
 
+### Fixed
+- Receipt inbox on the phone: the "Check now" button of a mailbox or folder card no longer shrinks to one letter per line; the buttons move to their own row below the text when the card is narrow.
+
 ## [0.6.2] - 2026-12-13
 
 ### Fixed
