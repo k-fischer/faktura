@@ -581,13 +581,17 @@ async function scanReceipt(path) {
 	scanning.value = true
 	try {
 		let result = await api.expenses.scan(props.companyId, path)
+		// With the Nextcloud Assistant the rule-based reading comes along; it is used if the AI takes too long
+		const fallback = result.suggestion ?? null
 		if (result.status === 'pending') {
-			message.value = { type: 'info', text: t('faktura', 'Recognising text …') }
+			message.value = { type: 'info', text: result.ai ? t('faktura', 'Reading the receipt with AI …') : t('faktura', 'Recognising text …') }
 			for (let i = 0; i < 40 && result.status === 'pending' && form.value.filePath === path; i++) {
 				await new Promise((resolve) => setTimeout(resolve, 3000))
 				result = { ...result, ...await api.expenses.scanResult(props.companyId, result.taskId) }
 			}
-			if (result.status !== 'done') {
+			if (result.status !== 'done' && fallback) {
+				result = { status: 'done', suggestion: fallback }
+			} else if (result.status !== 'done') {
 				message.value = null
 			}
 		}

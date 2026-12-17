@@ -157,6 +157,7 @@ class ExpenseImportService {
 				];
 				continue;
 			}
+			$withText = $suggestion;
 			unset($suggestion['text']);
 			$extra = ['filePath' => $path] + ($note !== null && $note !== '' ? ['note' => mb_substr($note, 0, 4000)] : []);
 			$input = $extra + self::input($suggestion);
@@ -168,6 +169,9 @@ class ExpenseImportService {
 				$suggestion = null;
 			}
 			$used[$file->getId()] = true;
+			if ($withText !== null) {
+				$this->scans->improveDraftLater($userId, $companyId, (int)$expense->getId(), $withText);
+			}
 			$created[] = [
 				'id' => $expense->getId(),
 				'name' => $file->getName(),
@@ -184,7 +188,7 @@ class ExpenseImportService {
 	 * @param array<string, mixed>|null $s suggestion of ReceiptScanService
 	 * @return array<string, mixed> expense input
 	 */
-	private static function input(?array $s): array {
+	public static function input(?array $s): array {
 		if ($s === null) {
 			return [];
 		}

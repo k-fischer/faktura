@@ -67,6 +67,35 @@ method, categories, VAT rates, private shares and deductibility, and the
 split of the total over several lines in the same proportion. So the second
 receipt of a supplier is usually right once the first one was corrected.
 
+### Reading with AI (optional, off by default)
+
+Administration settings → Faktura → "Read receipts with AI" (`ReceiptAiSettings`):
+
+- **Nextcloud Assistant**: the PDF text goes to Nextcloud's task processing
+  (`core:text2text`, "Free text to text prompt") with the instruction and the
+  JSON schema of `ReceiptAiPrompt`; whichever provider the admin set up
+  answers: a local model (llm2) or OpenAI and compatible services through
+  `integration_openai`. Asynchronous: the editor polls the task like OCR and
+  shows the rule-based reading if the answer takes longer than two minutes;
+  for an inbox draft, `ReceiptAiListener` fills in the answer when the task
+  is done, but only while nobody has saved the draft.
+- **Claude (Anthropic API)**: `AnthropicReceiptReader` sends the file itself
+  (PDF as a document block, images as image blocks, up to 10 MB) to the
+  Messages API with structured output (`output_config.format` json_schema,
+  effort low), synchronously, through Nextcloud's HTTP client (proxy and
+  certificate settings apply). Default model `claude-opus-5-5`, changeable
+  (e.g. `claude-haiku-5-5`). The API key is a sensitive app config value and
+  is never sent back to the browser or logged. The receipt leaves the server;
+  the admin page says so.
+
+E-invoices are never sent to an AI (they are exact). Every answer is checked
+(`ReceiptAiPrompt::normalize`: dates, amounts, VAT IDs, rates of the
+company's country; anything else is dropped), then the supplier memory and
+the duplicate check run as for any other reading. Without a usable answer
+(error, refusal, no JSON) the rule-based reading is used. The document is
+fenced as data in the prompt, and the result is always a draft a person
+checks, so text on a receipt cannot do more than fill in wrong values.
+
 ## Duplicates
 
 Every taken attachment or file is a row in `faktura_inbox_items`, inserted

@@ -16,6 +16,9 @@ use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Expense\Ai\AnthropicReceiptReader;
+use OCA\Faktura\Expense\Ai\ReceiptAiPrompt;
+use OCA\Faktura\Expense\Ai\ReceiptAiSettings;
 use OCA\Faktura\Expense\InboundInvoiceReader;
 use OCA\Faktura\Expense\ReceiptTextParser;
 use OCA\Faktura\Expense\SupplierMemory;
@@ -27,6 +30,7 @@ use OCP\Files\NotFoundException;
 use OCP\TaskProcessing\IManager;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\ImageToTextOpticalCharacterRecognition;
+use OCP\TaskProcessing\TaskTypes\TextToText;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -39,6 +43,12 @@ use Throwable;
  *    ("core:image2text:ocr"), only if an OCR provider app is installed;
  *    runs asynchronously, the editor polls scanResult()
  *
+ * With AI reading switched on by the admin (ReceiptAiSettings), receipts
+ * that are no e-invoice are read by the Claude API right away (also photos
+ * and scans), or their text goes to the Nextcloud Assistant as a background
+ * task ("core:text2text") whose result the editor polls like OCR. The
+ * heuristic stays the fallback whenever the AI gives no usable answer.
+ *
  * Nothing is stored; the suggestion only prefills the editor.
  */
 class ReceiptScanService {
@@ -46,6 +56,8 @@ class ReceiptScanService {
 	private const OCR_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/tiff', 'application/pdf'];
 	/** Below this, a PDF's text layer is treated as missing (scanned PDF) */
 	private const MIN_TEXT = 30;
+	/** Custom id of an Assistant task for a stored draft: receipt-draft:<company>:<expense> */
+	public const DRAFT_TASK = 'receipt-draft:';
 
 	public function __construct(
 		private CompanyAccess $access,
@@ -57,6 +69,8 @@ class ReceiptScanService {
 		private InboundInvoiceReader $einvoices,
 		private ReceiptTextParser $textParser,
 		private IManager $taskProcessing,
+		private ReceiptAiSettings $ai,
+		private AnthropicReceiptReader $claude,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -71,6 +85,14 @@ class ReceiptScanService {
 			return ['status' => 'none', 'ocrAvailable' => false];
 		}
 		$suggestion = $this->suggest($companyId, $file);
+		if ($suggestion !== null && $suggestion['format'] === 'pdf_text' && isset($suggestion['text']) && $this->ai->usesAssistant()) {
+			$taskId = $this->scheduleAssistant($userId, $companyId, (string)$suggestion['text'], self::customId($companyId));
+			unset($suggestion['text']);
+			if ($taskId !== null) {
+				// The heuristic result is shown if the AI takes too long
+				return ['status' => 'pending', 'taskId' => $taskId, 'ai' => true, 'suggestion' => $suggestion];
+			}
+		}
 		if ($suggestion !== null) {
 			unset($suggestion['text']);
 			return ['status' => 'done', 'suggestion' => $suggestion];
@@ -103,8 +125,14 @@ class ReceiptScanService {
 		if ($invoice !== null) {
 			return $this->checkOwn($companyId, $invoice);
 		}
-		if (str_starts_with($content, '%PDF')) {
-			$text = $this->pdfText($content);
+		$text = str_starts_with($content, '%PDF') ? $this->pdfText($content) : '';
+		if ($this->ai->usesAnthropic()) {
+			$read = $this->readWithClaude($companyId, $content, $file->getMimetype(), $text);
+			if ($read !== null) {
+				return $read + ($text !== '' ? ['text' => mb_substr($text, 0, 20000)] : []);
+			}
+		}
+		if ($text !== '') {
 			if (mb_strlen(trim($text)) >= self::MIN_TEXT) {
 				$suggestion = $this->parseText($companyId, $text, 'pdf_text');
 				// For recognising fixed costs by a text anywhere on the receipt
@@ -130,11 +158,81 @@ class ReceiptScanService {
 		if ($task->getUserId() !== $userId || $task->getAppId() !== Application::APP_ID || $task->getCustomId() !== self::customId($companyId)) {
 			throw new DoesNotExistException('Task not found');
 		}
+		$ai = $task->getTaskTypeId() === TextToText::ID;
 		return match ($task->getStatus()) {
-			Task::STATUS_SUCCESSFUL => $this->ocrResult($companyId, $task),
-			Task::STATUS_FAILED, Task::STATUS_CANCELLED => ['status' => 'failed'],
+			Task::STATUS_SUCCESSFUL => $ai ? $this->assistantResult($companyId, $task) : $this->ocrResult($companyId, $task),
+			Task::STATUS_FAILED, Task::STATUS_CANCELLED => $ai ? $this->assistantResult($companyId, $task) : ['status' => 'failed'],
 			default => ['status' => 'pending'],
 		};
+	}
+
+	/**
+	 * Suggestion from a finished (or failed) Nextcloud Assistant task; falls
+	 * back to the heuristic on the receipt text sent with the task.
+	 *
+	 * @return array{status: 'done'|'none', suggestion?: array<string, mixed>}
+	 */
+	private function assistantResult(int $companyId, Task $task): array {
+		$suggestion = $this->fromAssistant($companyId, $task);
+		return $suggestion !== null ? ['status' => 'done', 'suggestion' => $suggestion] : ['status' => 'none'];
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function fromAssistant(int $companyId, Task $task): ?array {
+		$answer = $task->getStatus() === Task::STATUS_SUCCESSFUL ? ($task->getOutput()['output'] ?? null) : null;
+		$decoded = is_string($answer) ? ReceiptAiPrompt::decode($answer) : null;
+		$suggestion = $decoded !== null ? ReceiptAiPrompt::normalize($decoded, $this->rates($companyId)) : null;
+		if ($suggestion !== null) {
+			return $this->checkOwn($companyId, $suggestion);
+		}
+		$prompt = $task->getInput()['input'] ?? '';
+		$text = is_string($prompt) && preg_match('/<document>\n(.*)\n<\/document>$/s', $prompt, $m) === 1 ? $m[1] : '';
+		return $text !== '' ? $this->parseText($companyId, $text, 'pdf_text') : null;
+	}
+
+	/**
+	 * Sends the receipt text to the Nextcloud Assistant ("core:text2text").
+	 *
+	 * @return ?int task id, null when no provider is set up or scheduling failed
+	 */
+	public function scheduleAssistant(string $userId, int $companyId, string $text, string $customId): ?int {
+		try {
+			if (!in_array(TextToText::ID, $this->taskProcessing->getAvailableTaskTypeIds(false, $userId), true)) {
+				return null;
+			}
+			$company = $this->companies->find($companyId);
+			$prompt = ReceiptAiPrompt::textPrompt($company->getCountryCode(), [$company->getName()], $company->getVatId(), $text);
+			$task = new Task(TextToText::ID, ['input' => $prompt], Application::APP_ID, $userId, $customId);
+			$this->taskProcessing->scheduleTask($task);
+			return (int)$task->getId();
+		} catch (Throwable $e) {
+			$this->logger->warning('Receipt AI: could not schedule a Nextcloud Assistant task', ['exception' => $e]);
+			return null;
+		}
+	}
+
+	/**
+	 * For a draft created from a heuristic reading (receipt inbox, upload):
+	 * asks the Nextcloud Assistant in the background; ReceiptAiListener
+	 * fills in the answer if nobody has changed the draft meanwhile.
+	 *
+	 * @param array<string, mixed> $suggestion as returned by suggest(), with its text
+	 */
+	public function improveDraftLater(string $userId, int $companyId, int $expenseId, array $suggestion): void {
+		if (($suggestion['format'] ?? null) === 'pdf_text' && is_string($suggestion['text'] ?? null) && $this->ai->usesAssistant()) {
+			$this->scheduleAssistant($userId, $companyId, $suggestion['text'], self::DRAFT_TASK . $companyId . ':' . $expenseId);
+		}
+	}
+
+	/** @return array<string, mixed>|null */
+	private function readWithClaude(int $companyId, string $content, string $mime, string $text): ?array {
+		$company = $this->companies->find($companyId);
+		$instruction = ReceiptAiPrompt::instruction($company->getCountryCode(), [$company->getName()], $company->getVatId());
+		$answer = $this->claude->read($content, $mime, $text, $instruction);
+		$suggestion = $answer !== null ? ReceiptAiPrompt::normalize($answer, $this->rates($companyId)) : null;
+		return $suggestion !== null ? $this->checkOwn($companyId, $suggestion) : null;
 	}
 
 	/** @return array{status: 'done'|'none', suggestion?: array<string, mixed>} */
@@ -176,12 +274,17 @@ class ReceiptScanService {
 	/** @return array<string, mixed>|null */
 	private function parseText(int $companyId, string $text, string $format): ?array {
 		$company = $this->companies->find($companyId);
+		$suggestion = $this->textParser->parse($text, $this->rates($companyId), $company->getVatId(), $format, [$company->getName()]);
+		return $suggestion !== null ? $this->checkOwn($companyId, $suggestion) : null;
+	}
+
+	/** @return list<string> VAT rates of the company's country today, e.g. ['20', '13', '10', '0'] */
+	private function rates(int $companyId): array {
 		$rates = [];
-		foreach ($this->countries->get($company->getCountryCode())->getVatRates(new DateTimeImmutable()) as $rate) {
+		foreach ($this->countries->get($this->companies->find($companyId)->getCountryCode())->getVatRates(new DateTimeImmutable()) as $rate) {
 			$rates[] = str_contains($rate->rate, '.') ? rtrim(rtrim($rate->rate, '0'), '.') : $rate->rate;
 		}
-		$suggestion = $this->textParser->parse($text, array_values(array_unique($rates)), $company->getVatId(), $format, [$company->getName()]);
-		return $suggestion !== null ? $this->checkOwn($companyId, $suggestion) : null;
+		return array_values(array_unique($rates));
 	}
 
 	/**

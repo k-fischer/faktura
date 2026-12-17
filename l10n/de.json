@@ -1665,7 +1665,23 @@
   "The bank sync has not fetched transactions for more than two days, so a payment may be missing. Reminders are sent again once the bank sync works.": "Der Bankabruf hat seit mehr als zwei Tagen keine Umsätze geholt, eine Zahlung könnte also fehlen. Mahnungen gehen wieder hinaus, sobald der Bankabruf funktioniert.",
   "The owner who switched it on is no longer a member of the company. Save the reminder settings again to continue.": "Die Person, die es eingeschaltet hat, ist nicht mehr Mitglied der Firma. Zum Fortsetzen die Mahneinstellungen erneut speichern.",
   "See Overdue for details.": "Details unter „Überfällig“.",
-  "Fees and interest are only charged to business customers; private customers get the reminder without them.": "Mahnspesen und Zinsen werden nur Firmenkunden verrechnet; Privatkund:innen bekommen die Mahnung ohne."
+  "Fees and interest are only charged to business customers; private customers get the reminder without them.": "Mahnspesen und Zinsen werden nur Firmenkunden verrechnet; Privatkund:innen bekommen die Mahnung ohne.",
+  "Read receipts with AI": "Belege mit KI lesen",
+  "Receipts that are no e-invoice (plain PDFs, scans, photos) are read by rules, which often miss the supplier or the receipt number. An AI reads them much like a person would. Off by default; every result stays a draft that a person checks before booking.": "Belege ohne E-Rechnung (einfache PDFs, Scans, Fotos) werden nach Regeln gelesen, die Lieferant oder Belegnummer oft verfehlen. Eine KI liest sie ähnlich wie ein Mensch. Standardmäßig aus; jedes Ergebnis bleibt ein Entwurf, der vor dem Buchen geprüft wird.",
+  "Off: read by rules only": "Aus: nur nach Regeln lesen",
+  "Nextcloud Assistant": "Nextcloud-Assistent",
+  "The text of the receipt goes to the AI provider set up for the Nextcloud Assistant (\"Free text to text prompt\"): a local model on your own server, or a service such as OpenAI through its integration app. The result arrives in the background after a short while.": "Der Text des Belegs geht an den KI-Anbieter, der für den Nextcloud-Assistenten eingerichtet ist („Freier Text-zu-Text-Prompt“): ein lokales Modell auf dem eigenen Server oder ein Dienst wie OpenAI über dessen Integrations-App. Das Ergebnis kommt nach kurzer Zeit im Hintergrund.",
+  "No provider for \"Free text to text prompt\" is installed yet: set one up under Administration settings → Artificial intelligence.": "Noch kein Anbieter für „Freier Text-zu-Text-Prompt“ installiert: unter Verwaltungseinstellungen → Künstliche Intelligenz einrichten.",
+  "Claude (Anthropic API)": "Claude (Anthropic-API)",
+  "The receipt file itself (PDF or image) is sent to Anthropic and read right away, scans and photos too. Needs an API key from console.anthropic.com; each receipt costs about one cent.": "Die Belegdatei selbst (PDF oder Bild) wird an Anthropic geschickt und sofort gelesen, auch Scans und Fotos. Braucht einen API-Schlüssel von console.anthropic.com; ein Beleg kostet etwa einen Cent.",
+  "Receipts leave this server: they are processed by Anthropic PBC (USA) under its commercial terms. Receipts can contain personal data. Check that this is allowed for your business (GDPR: data processing agreement, transfer to a third country) before switching it on.": "Belege verlassen diesen Server: Sie werden von Anthropic PBC (USA) zu dessen kommerziellen Bedingungen verarbeitet. Belege können personenbezogene Daten enthalten. Vor dem Einschalten prüfen, ob das für das Unternehmen zulässig ist (DSGVO: Auftragsverarbeitungsvertrag, Übermittlung in ein Drittland).",
+  "API key": "API-Schlüssel",
+  "Stored. Enter a new key to replace it.": "Gespeichert. Zum Ersetzen einen neuen Schlüssel eingeben.",
+  "Model": "Modell",
+  "Default: %s. A smaller model such as claude-haiku-5-5 is cheaper.": "Standard: %s. Ein kleineres Modell wie claude-haiku-5-5 ist günstiger.",
+  "Saved, but Claude is only used once an API key is stored.": "Gespeichert, aber Claude wird erst verwendet, wenn ein API-Schlüssel hinterlegt ist.",
+  "Reading the receipt with AI …": "Beleg wird mit KI gelesen …",
+  "Receipt read by AI. Please check every field before booking.": "Beleg von der KI gelesen. Bitte vor dem Buchen alle Felder prüfen."
  },
  "pluralForm": "nplurals=2; plural=(n != 1);"
 }
