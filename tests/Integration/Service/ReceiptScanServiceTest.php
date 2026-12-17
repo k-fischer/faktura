@@ -11,6 +11,7 @@ use OCA\Faktura\Country\At\AtCountryModule;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Expense\InboundInvoiceReader;
 use OCA\Faktura\Expense\ReceiptTextParser;
@@ -46,7 +47,7 @@ final class ReceiptScanServiceTest extends TestCase {
 		$root = $this->createMock(IRootFolder::class);
 		$root->method('getUserFolder')->willReturn($this->folder);
 		return new ReceiptScanService(
-			$this->createMock(CompanyAccess::class), $companies, $this->createMock(ExpenseMapper::class), new CountryRegistry([new AtCountryModule()]), $root,
+			$this->createMock(CompanyAccess::class), $companies, $this->createMock(ExpenseMapper::class), $this->createMock(ExpenseLineMapper::class), new CountryRegistry([new AtCountryModule()]), $root,
 			new InboundInvoiceReader(), new ReceiptTextParser(), $tasks, new NullLogger(),
 		);
 	}

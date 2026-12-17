@@ -50,7 +50,7 @@ final class ExpenseServiceTest extends TestCase {
 		$qb = $db->getQueryBuilder();
 		$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($this->companyId)))->executeStatement();
 		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
-		foreach (['Faktura', 'receipt-test.pdf', 'einvoice-test.xml', 'Belege-Import'] as $name) {
+		foreach (['Faktura', 'receipt-test.pdf', 'receipt-learn.pdf', 'einvoice-test.xml', 'Belege-Import'] as $name) {
 			if ($folder->nodeExists($name)) {
 				$folder->get($name)->delete();
 			}
@@ -122,6 +122,26 @@ final class ExpenseServiceTest extends TestCase {
 
 		$this->expectException(ValidationException::class);
 		$scans->scan(self::USER, $this->companyId, '/missing.xml');
+	}
+
+	public function testScanLearnsFromTheSuppliersLastExpense(): void {
+		$checked = $this->expenses->create(self::USER, $this->companyId, $this->input([
+			'supplierName' => 'Elektro Huber Handels GmbH', 'supplierVatId' => 'ATU87654321', 'receiptNumber' => '2026/0700',
+		]));
+		$this->expenses->book(self::USER, $this->companyId, $checked->getId());
+
+		$dompdf = new Dompdf();
+		$dompdf->loadHtml('<p>Herr</p><p>Max Muster</p><p>Ring 1</p><p>1010 Wien</p><p>Rechnung Nr. 2026/0815 vom 03.11.2026</p><p>Gesamtbetrag EUR 90,00</p><p>Elektro Huber GmbH, UID ATU87654321</p>');
+		$dompdf->render();
+		Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFile('receipt-learn.pdf', (string)$dompdf->output());
+		$s = Server::get(ReceiptScanService::class)->scan(self::USER, $this->companyId, '/receipt-learn.pdf')['suggestion'];
+
+		$this->assertSame('Elektro Huber Handels GmbH', $s['supplierName']);
+		$this->assertContains('learned', $s['warnings']);
+		// 120 € office + 60 € telecom (50 % private) last time: 90 € split 2:1
+		$this->assertSame(['60.00', '30.00'], array_column($s['lines'], 'amount'));
+		$this->assertSame(['office', 'telecom'], array_column($s['lines'], 'category'));
+		$this->assertSame(['0', '50'], array_column($s['lines'], 'privatePercent'));
 	}
 
 	public function testImportFolderAndUpload(): void {

@@ -126,6 +126,7 @@ export function scanText(invoice, linesTaken) {
 		several_rates: t('faktura', 'The receipt has several VAT rates; split the amount into one line per rate.'),
 		no_total: t('faktura', 'No total found; please enter the amounts.'),
 		duplicate: t('faktura', 'An expense with this supplier and receipt number already exists.'),
+		learned: t('faktura', 'Supplier name, categories and split were taken from the last checked expense of this supplier.'),
 	}
 	for (const w of invoice.warnings) {
 		if (texts[w]) {

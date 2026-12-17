@@ -393,6 +393,7 @@ T = {
     'Text recognised in the image. The values are guesses: please check every field.': 'Text im Bild erkannt. Die Werte sind geschätzt, bitte jedes Feld prüfen.',
     'Values taken from the text of the PDF. They are guesses: please check every field.': 'Werte aus dem Text der PDF übernommen. Sie sind geschätzt, bitte jedes Feld prüfen.',
     'Existing amounts were kept.': 'Vorhandene Beträge wurden beibehalten.',
+    'Supplier name, categories and split were taken from the last checked expense of this supplier.': 'Lieferantenname, Kategorien und Aufteilung wurden von der letzten geprüften Ausgabe dieses Lieferanten übernommen.',
     'The receipt has several VAT rates; split the amount into one line per rate.': 'Der Beleg hat mehrere Steuersätze. Bitte den Betrag auf eine Zeile je Steuersatz aufteilen.',
     'No total found; please enter the amounts.': 'Kein Gesamtbetrag gefunden, bitte die Beträge eintragen.',
     'Recognising text …': 'Text wird erkannt …',

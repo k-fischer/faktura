@@ -13,10 +13,12 @@ use DateTimeImmutable;
 use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\InboundInvoiceReader;
 use OCA\Faktura\Expense\ReceiptTextParser;
+use OCA\Faktura\Expense\SupplierMemory;
 use OCA\Faktura\Vendor\Smalot\PdfParser\Parser;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\File;
@@ -49,6 +51,7 @@ class ReceiptScanService {
 		private CompanyAccess $access,
 		private CompanyMapper $companies,
 		private ExpenseMapper $expenses,
+		private ExpenseLineMapper $lines,
 		private CountryRegistry $countries,
 		private IRootFolder $rootFolder,
 		private InboundInvoiceReader $einvoices,
@@ -188,6 +191,7 @@ class ReceiptScanService {
 	 * @return array<string, mixed>
 	 */
 	private function checkOwn(int $companyId, array $suggestion): array {
+		$suggestion = $this->learn($companyId, $suggestion);
 		$vatId = $suggestion['supplierVatId'] ?? null;
 		$number = $suggestion['invoiceNumber'] ?? null;
 		if (is_string($number) && $this->expenses->existsReceipt($companyId, $number, is_string($vatId) ? $vatId : null, $suggestion['supplierName'] ?? null)) {
@@ -199,6 +203,28 @@ class ReceiptScanService {
 			$suggestion['warnings'][] = 'own_invoice';
 		}
 		return $suggestion;
+	}
+
+	/**
+	 * Takes over name, category, VAT rate and split of the supplier's last
+	 * checked expense (see SupplierMemory).
+	 *
+	 * @param array<string, mixed> $suggestion
+	 * @return array<string, mixed>
+	 */
+	private function learn(int $companyId, array $suggestion): array {
+		$vatId = is_string($suggestion['supplierVatId'] ?? null) ? $suggestion['supplierVatId'] : null;
+		$name = is_string($suggestion['supplierName'] ?? null) ? $suggestion['supplierName'] : null;
+		try {
+			$checked = $this->expenses->findLatestChecked($companyId, $vatId, $vatId === null ? $name : null);
+			if ($checked === null) {
+				return $suggestion;
+			}
+			return SupplierMemory::apply($suggestion, $checked, $this->lines->findByExpense($companyId, (int)$checked->getId()));
+		} catch (Throwable $e) {
+			$this->logger->warning('Receipt scan: cannot apply the supplier\'s last expense', ['exception' => $e]);
+			return $suggestion;
+		}
 	}
 
 	private static function customId(int $companyId): string {

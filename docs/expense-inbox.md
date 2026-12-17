@@ -52,6 +52,21 @@ Nextcloud Mail accounts are not reused: the Mail app has no public API to
 read other apps' accounts, its stored credentials are its own, and the inbox
 should work without Mail installed.
 
+## Reading the receipts
+
+Each file goes through the same reader as an upload in the expense editor
+(`ReceiptScanService`): an e-invoice (ZUGFeRD/Factur-X, XRechnung) is read
+exactly; a plain PDF with a text layer is guessed by `ReceiptTextParser`
+(supplier = company name with a legal form nearest to its VAT ID, never the
+recipient block; labels before or after their value; labelled dates).
+
+Then the supplier's last checked expense (booked, or a draft saved again
+after its creation; same VAT ID, or the same name without one) fills in what
+a guess cannot know (`SupplierMemory`): the name as entered, country, payment
+method, categories, VAT rates, private shares and deductibility, and the
+split of the total over several lines in the same proportion. So the second
+receipt of a supplier is usually right once the first one was corrected.
+
 ## Duplicates
 
 Every taken attachment or file is a row in `faktura_inbox_items`, inserted
