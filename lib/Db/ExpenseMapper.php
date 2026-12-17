@@ -14,6 +14,9 @@ use OCP\IDBConnection;
  * @extends CompanyScopedMapper<Expense>
  */
 class ExpenseMapper extends CompanyScopedMapper {
+	/** A draft saved this long after its creation was saved by a person */
+	public const CHECKED_AFTER_SECONDS = 5;
+
 	public function __construct(IDBConnection $db) {
 		parent::__construct($db, 'faktura_expenses', Expense::class);
 	}
@@ -142,7 +145,7 @@ class ExpenseMapper extends CompanyScopedMapper {
 	/** Whether an expense with this supplier receipt number exists (same VAT ID or name). */
 	/**
 	 * The newest expense of a supplier that a person has checked: booked,
-	 * or a draft saved again after it was created. Reversals are left out.
+	 * or a draft saved again after it was created (CHECKED_AFTER_SECONDS). Reversals are left out.
 	 * Matched by VAT ID, or by the exact name when there is no VAT ID.
 	 */
 	public function findLatestChecked(int $companyId, ?string $supplierVatId, ?string $supplierName): ?Expense {
@@ -162,7 +165,8 @@ class ExpenseMapper extends CompanyScopedMapper {
 			->andWhere($e->isNull('reverses_id'))
 			->andWhere($e->orX(
 				$e->eq('status', $qb->createNamedParameter('booked')),
-				$e->gt('updated_at', 'created_at'),
+				// Saved again later; created_at and updated_at of a new draft may differ by a second
+				$e->gt('updated_at', $qb->createFunction('created_at + ' . self::CHECKED_AFTER_SECONDS)),
 			))
 			->orderBy('id', 'DESC')
 			->setMaxResults(1);
