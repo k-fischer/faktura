@@ -136,6 +136,31 @@ class Notifier implements INotifier {
 				$notification->setParsedMessage($l->t('The current term ends on %s. Without cancellation it is extended automatically.', [self::date($params['end'] ?? null)]));
 				$notification->setLink($page . '#/fixed-costs');
 				break;
+			case 'dunning_auto_pending':
+				$notification->setParsedSubject($l->n('%n payment reminder is waiting for your approval', '%n payment reminders are waiting for your approval', (int)($params['count'] ?? 0)));
+				$notification->setParsedMessage($l->t('Automatic dunning of "%s". Check them under Overdue and approve them there.', [(string)($params['company'] ?? '')]));
+				$notification->setLink($page . '#/dunning');
+				break;
+			case 'dunning_auto_sent':
+				$failed = (int)($params['failed'] ?? 0);
+				$attention = (int)($params['attention'] ?? 0);
+				$notification->setParsedSubject($l->n('%n payment reminder sent automatically', '%n payment reminders sent automatically', (int)($params['sent'] ?? 0))
+					. ($failed > 0 ? ', ' . $l->n('%n could not be sent', '%n could not be sent', $failed) : ''));
+				$notification->setParsedMessage($attention > 0
+					? $l->n('Company "%s". %n invoice needs a look (no e-mail address or last reminder not sent).', 'Company "%s". %n invoices need a look (no e-mail address or last reminder not sent).', $attention, [(string)($params['company'] ?? '')])
+					: $l->t('Company "%s". The letters are in your files under Mahnungen.', [(string)($params['company'] ?? '')]));
+				$notification->setLink($page . '#/dunning');
+				break;
+			case 'dunning_auto_held':
+				$notification->setParsedSubject($l->t('Automatic dunning of "%s" is on hold', [(string)($params['company'] ?? '')]));
+				$notification->setParsedMessage(match ((string)($params['reason'] ?? '')) {
+					'mail_server' => $l->t('No mail server is set up, so no reminder can be sent. Set one up or switch the automatic dunning to approval.'),
+					'bank_stale' => $l->t('The bank sync has not fetched transactions for more than two days, so a payment may be missing. Reminders are sent again once the bank sync works.'),
+					'run_as' => $l->t('The owner who switched it on is no longer a member of the company. Save the reminder settings again to continue.'),
+					default => $l->t('See Overdue for details.'),
+				});
+				$notification->setLink($page . (($params['reason'] ?? '') === 'bank_stale' ? '#/settings/banksync' : '#/dunning'));
+				break;
 			default:
 				throw new UnknownNotificationException();
 		}

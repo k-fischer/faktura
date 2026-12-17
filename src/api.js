@@ -218,6 +218,9 @@ export const api = {
 		pdfUrl: (companyId, id) => url(`/companies/${companyId}/dunnings/${id}/pdf`),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/dunnings/${id}/mail`),
 		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/dunnings/${id}/mail`, data),
+		autoState: (companyId) => request('get', `/companies/${companyId}/dunning/auto`),
+		approve: (companyId, documentIds) => request('post', `/companies/${companyId}/dunning/approve`, { documentIds }),
+		block: (companyId, documentId, blocked) => request('put', `/companies/${companyId}/documents/${documentId}/dunning-block`, { blocked }),
 	},
 	bank: {
 		/**
