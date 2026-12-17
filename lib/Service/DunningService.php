@@ -161,6 +161,10 @@ class DunningService {
 
 	/**
 	 * Issues the next reminder for an invoice and archives its PDF.
+	 *
+	 * @param bool $automatic issued by the automatic run or its approval: fees
+	 *                        and interest only for business customers (AT § 1333 ABGB,
+	 *                        DE § 286 Abs. 3 / § 288 BGB, see ROADMAP.md)
 	 */
 	public function create(string $userId, int $companyId, int $documentId, bool $automatic = false): Dunning {
 		$this->access->requireEditor($userId, $companyId);
@@ -184,9 +188,10 @@ class DunningService {
 
 			$currency = $document->getCurrency();
 			$open = Money::ofMinor($openCents, $currency);
-			$fee = Money::of($config['fee'], $currency);
+			$charges = !$automatic || self::isBusiness($document);
+			$fee = $charges ? Money::of($config['fee'], $currency) : Money::zero($currency);
 			$previousFees = array_sum(array_map(static fn (Dunning $d): int => $d->getFee(), $history));
-			$rateE6 = $settings['interestRate'] !== null ? ScaledDecimal::toInt($settings['interestRate']) : 0;
+			$rateE6 = $charges && $settings['interestRate'] !== null ? ScaledDecimal::toInt($settings['interestRate']) : 0;
 			$due = new DateTimeImmutable(substr((string)$document->getDueDate(), 0, 10));
 			$days = Interest::days($due, $today);
 			$interest = Interest::amount($open, $rateE6, $days);
@@ -308,6 +313,12 @@ class DunningService {
 		}
 	}
 
+	/** The customer of the invoice is a business (snapshot kind), not a consumer or unknown. */
+	public static function isBusiness(Document $document): bool {
+		$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
+		return ($snapshot['kind'] ?? null) === 'business';
+	}
+
 	/**
 	 * Approval of the automatic run: issues and sends the next reminder of
 	 * each invoice that the automatic rules would remind now.
@@ -327,7 +338,7 @@ class DunningService {
 				continue;
 			}
 			try {
-				$r = $this->remindAndSend($userId, $companyId, $id);
+				$r = $this->remindAndSend($userId, $companyId, $id, true);
 				$results[] = ['documentId' => $id, 'number' => $row['number'], 'dunningId' => (int)$r['dunning']->getId(), 'sent' => $r['sent'], 'error' => $r['error']];
 			} catch (FinalizationException $e) {
 				$results[] = ['documentId' => $id, 'number' => $row['number'], 'dunningId' => null, 'sent' => false, 'error' => $e->getMessage()];

@@ -91,6 +91,7 @@
 					<ul class="dunning-settings__rules">
 						<li>{{ t('faktura', 'Checked once a day. A reminder is only due when the waiting days of its level have passed and the payment deadline of the previous reminder is over.') }}</li>
 						<li>{{ t('faktura', 'Never automatic: invoices paid by direct debit, invoices marked "Do not remind automatically", customers without an e-mail address, and repeating the highest level.') }}</li>
+						<li>{{ t('faktura', 'Fees and interest are only charged to business customers; private customers get the reminder without them.') }}</li>
 						<li>{{ t('faktura', 'With bank sync, nothing is sent while the bank data is older than two days.') }}</li>
 						<li>{{ t('faktura', 'Reminders are issued in the name of the owner who saves these settings.') }}</li>
 					</ul>

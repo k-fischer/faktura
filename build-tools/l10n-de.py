@@ -1343,6 +1343,7 @@ T = {
  "The bank sync has not fetched transactions for more than two days, so a payment may be missing. Reminders are sent again once the bank sync works.": "Der Bankabruf hat seit mehr als zwei Tagen keine Umsätze geholt, eine Zahlung könnte also fehlen. Mahnungen gehen wieder hinaus, sobald der Bankabruf funktioniert.",
  "The owner who switched it on is no longer a member of the company. Save the reminder settings again to continue.": "Die Person, die es eingeschaltet hat, ist nicht mehr Mitglied der Firma. Zum Fortsetzen die Mahneinstellungen erneut speichern.",
  "See Overdue for details.": "Details unter „Überfällig“.",
+ "Fees and interest are only charged to business customers; private customers get the reminder without them.": "Mahnspesen und Zinsen werden nur Firmenkunden verrechnet; Privatkund:innen bekommen die Mahnung ohne.",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

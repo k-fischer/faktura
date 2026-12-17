@@ -121,9 +121,9 @@ final class DunningAutoServiceTest extends TestCase {
 		}
 	}
 
-	private function customer(?string $email): int {
+	private function customer(?string $email, string $kind = 'business'): int {
 		return Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
-			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'email' => $email,
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'email' => $email, 'kind' => $kind,
 		])->getId();
 	}
 
@@ -230,6 +230,29 @@ final class DunningAutoServiceTest extends TestCase {
 		$row = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId')[$invoice->getId()];
 		self::assertSame('max_level', $row['autoReason']);
 		self::assertCount(3, $settings['levels']);
+	}
+
+	public function testFeesAndInterestOnlyForBusinessCustomers(): void {
+		$this->dunning->updateSettings(self::USER, $this->companyId, [
+			'interestRate' => '9.2',
+			'levels' => [['name' => 'Mahnung', 'days' => 0, 'fee' => '5', 'deadlineDays' => 7]],
+			'auto' => ['mode' => 'send', 'hour' => 0],
+		]);
+		$business = $this->invoice(40);
+		$consumer = $this->invoice(40, $this->customer('privat@example.org', 'consumer'));
+		$run = $this->auto->runAll($this->companyId, true)[0];
+		self::assertCount(2, $run['sent']);
+
+		$b = $this->dunning->history(self::USER, $this->companyId, $business->getId())[0];
+		self::assertSame(500, $b->getFee());
+		self::assertGreaterThan(0, $b->getInterest());
+		$c = $this->dunning->history(self::USER, $this->companyId, $consumer->getId())[0];
+		self::assertSame(0, $c->getFee());
+		self::assertSame(0, $c->getInterest());
+
+		// By hand the configured fee applies to everybody
+		$manual = $this->dunning->create(self::USER, $this->companyId, $this->invoice(40, $this->customer('privat@example.org', 'consumer'))->getId());
+		self::assertSame(500, $manual->getFee());
 	}
 
 	public function testSettingsWithoutAutoKeepIt(): void {

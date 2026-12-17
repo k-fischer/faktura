@@ -49,6 +49,16 @@ All of these must hold (`lib/Dunning/AutoPolicy.php`):
 6. The customer has an **e-mail address** (otherwise the invoice is listed in
    the summary to be sent by hand).
 
+### Fees and interest
+
+Reminders issued by the automatic run or by approving its proposals carry
+the configured fee and interest only for **business customers** (customer
+type "Business"). Private customers, and customers without a type, get the
+same reminder without fees and interest (AT § 1333 Abs. 2 ABGB, DE § 286
+Abs. 3 BGB; the EUR 40 flat fee and the higher B2B interest only apply
+between businesses anyway). A reminder created by hand uses the settings as
+they are.
+
 ### When nothing is sent
 
 In "Send automatically" mode the whole company is held back, with one
