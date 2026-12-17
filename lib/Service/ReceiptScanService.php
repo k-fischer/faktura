@@ -177,7 +177,7 @@ class ReceiptScanService {
 		foreach ($this->countries->get($company->getCountryCode())->getVatRates(new DateTimeImmutable()) as $rate) {
 			$rates[] = str_contains($rate->rate, '.') ? rtrim(rtrim($rate->rate, '0'), '.') : $rate->rate;
 		}
-		$suggestion = $this->textParser->parse($text, array_values(array_unique($rates)), $company->getVatId(), $format);
+		$suggestion = $this->textParser->parse($text, array_values(array_unique($rates)), $company->getVatId(), $format, [$company->getName()]);
 		return $suggestion !== null ? $this->checkOwn($companyId, $suggestion) : null;
 	}
 

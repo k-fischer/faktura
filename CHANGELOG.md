@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - Receipt inbox on the phone: the "Check now" button of a mailbox or folder card no longer shrinks to one letter per line; the buttons move to their own row below the text when the card is narrow.
 - Receipt inbox on the phone: the rule fields of a mailbox ("Sender contains", "Subject contains", …) were squeezed to a few letters; on a narrow screen each field now takes the full width, one below the other, so its label is readable. The field "Not if sender or subject contains" is now called "Exclude", with the explanation below it.
+- Reading plain PDF receipts (no e-invoice inside): the supplier is now the company name with a legal form (GmbH, AG, e.U., …) nearest to the supplier's VAT ID, e.g. in the footer, and never the recipient's address block ("Herr …", "Firma …") or the own company. Labels printed after their value ("81654058Rechnungsnummer:", as JasperReports writes them) are understood, a receipt number never takes the date from the next line, the date beside "Rechnungsdatum"/"Datum" wins over other dates, and VAT IDs on recipient lines ("UID des Leistungsempfängers") are skipped. With the right receipt number, the duplicate warning works for such receipts too.
 
 ## [0.6.2] - 2026-12-13
 
