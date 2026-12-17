@@ -90,10 +90,71 @@ class Notifier implements INotifier {
 				$notification->setParsedMessage($l->t('See Company settings > Bank sync for details.'));
 				$notification->setLink($page . '#/settings/banksync');
 				break;
+			case 'fixed_cost_review':
+				$reason = (string)($params['reason'] ?? '');
+				$notification->setParsedSubject($l->t('Fixed cost "%s": please check the receipt', [(string)($params['name'] ?? '')]));
+				$notification->setParsedMessage(match ($reason) {
+					'amount_differs' => $l->t('The receipt says %1$s, the fixed cost %2$s. The expense stays a draft; if the price has changed, change the fixed cost too.', [
+						self::money($params['amount'] ?? null), self::money($params['expected'] ?? null),
+					]),
+					'amount_unknown' => $l->t('The amount could not be read from the receipt. The expense stays a draft.'),
+					'date_unknown' => $l->t('The invoice date could not be read from the receipt. The expense stays a draft.'),
+					'duplicate' => $l->t('This receipt may have been booked before. The expense stays a draft.'),
+					'own_invoice' => $l->t('This looks like an invoice of your own company. The expense stays a draft.'),
+					default => $l->t('The expense could not be booked automatically and stays a draft.'),
+				});
+				$notification->setLink($page . '#/expenses/' . (int)($params['expense'] ?? 0));
+				break;
+			case 'fixed_cost_price':
+				$notification->setParsedSubject($l->t('Fixed cost "%1$s": the amount changed from %2$s to %3$s', [
+					(string)($params['name'] ?? ''), self::money($params['previous'] ?? null), self::money($params['amount'] ?? null),
+				]));
+				$notification->setLink($page . '#/expenses/' . (int)($params['expense'] ?? 0));
+				break;
+			case 'fixed_cost_fetch':
+				$url = (string)($params['url'] ?? '');
+				$notification->setParsedSubject($l->t('Fixed cost "%s": a new invoice is ready to be fetched', [(string)($params['name'] ?? '')]));
+				$notification->setParsedMessage($url !== ''
+					? $l->t('Download it from the portal and drop it on the expenses (or into the receipt inbox folder); it is attached to the waiting draft.')
+					: $l->t('Add the receipt to the waiting draft (drop it on the expenses or into the receipt inbox folder).'));
+				$notification->setLink($url !== '' ? $url : $page . '#/expenses');
+				break;
+			case 'fixed_cost_missing':
+				$count = (int)($params['count'] ?? 0);
+				$notification->setParsedSubject($l->n('%n fixed-cost receipt of past months is missing', '%n fixed-cost receipts of past months are missing', $count));
+				$notification->setParsedMessage(($params['smallBusiness'] ?? false)
+					? $l->t('Company "%s". Add the receipts so that the expenses can be booked.', [(string)($params['companyName'] ?? '')])
+					: $l->t('Company "%1$s". Add them before the VAT return is due on the %2$s.', [
+						(string)($params['companyName'] ?? ''), ($params['country'] ?? '') === 'DE' ? '10.' : '15.',
+					]));
+				$notification->setLink($page . '#/fixed-costs');
+				break;
+			case 'fixed_cost_notice':
+				$notification->setParsedSubject($l->t('Contract "%1$s": the last day to cancel is %2$s', [
+					(string)($params['name'] ?? ''), self::date($params['cancelBy'] ?? null),
+				]));
+				$notification->setParsedMessage($l->t('The current term ends on %s. Without cancellation it is extended automatically.', [self::date($params['end'] ?? null)]));
+				$notification->setLink($page . '#/fixed-costs');
+				break;
 			default:
 				throw new UnknownNotificationException();
 		}
 		$notification->setIcon($this->urls->getAbsoluteURL($this->urls->imagePath(Application::APP_ID, 'app.svg')));
 		return $notification;
+	}
+
+	/** 2990 → "29,90 €" (notifications are only in German and English; both read this fine) */
+	private static function money(mixed $cents): string {
+		if (!is_int($cents)) {
+			return '?';
+		}
+		$sign = $cents < 0 ? '-' : '';
+		$cents = abs($cents);
+		return $sign . number_format(intdiv($cents, 100), 0, ',', '.') . ',' . str_pad((string)($cents % 100), 2, '0', STR_PAD_LEFT) . ' €';
+	}
+
+	/** "2027-03-31" → "31.03.2027" */
+	private static function date(mixed $value): string {
+		return is_string($value) && preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $value, $m) === 1 ? "$m[3].$m[2].$m[1]" : '?';
 	}
 }

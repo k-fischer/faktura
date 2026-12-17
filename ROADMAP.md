@@ -53,6 +53,8 @@
 - [x] Suggestions from the PDF text layer and OCR (Nextcloud task processing, needs an OCR provider app); receipt import from a folder, upload and drag and drop, duplicate hint
 - [x] Receipt inbox (docs/expense-inbox.md): IMAP mailboxes and folders in Nextcloud Files are checked in the background; rules (sender, recipient, subject, file name, exclusions, regular expressions), file types, intervals, mark read / flag / move mails, move imported files; password encrypted with ICrypto; no duplicates (per mail attachment and by content); history, notifications, `occ faktura:inbox:check`
 - [ ] Receipt inbox follow-ups: OAuth login for Gmail / Microsoft 365 (only app passwords now), invoices sent as download links instead of attachments, one draft per mail when a mail carries PDF and XML of the same invoice, default category per rule, IMAP IDLE (push) instead of polling
+- [x] Fixed costs (docs/fixed-costs.md): recurring expense templates, drafts on each due date, receipts from the inbox attached and booked at once when the amount fits, bank debits assigned, portal reminders from info mails, contract end / notice period reminders, suggestions from recurring payments, missing-receipt reminder before the VAT return
+- [ ] Fixed-cost follow-ups: assign an open bank debit to a fixed-cost expense by hand, MCP tools for fixed costs
 - [x] Entertainment counts only with its deductible share (AT 50 %, DE 70 %) in the cash-basis summary, hint in the expense editor
 - [ ] OCR during bulk import (background job)
 - [x] Asset register (Bookkeeping → Fixed assets): linear, declining balance and immediate write-off by the country rules, taken over from booked receipts; depreciation replaces the receipt in the cash-basis summary

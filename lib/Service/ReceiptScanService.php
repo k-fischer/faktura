@@ -69,6 +69,7 @@ class ReceiptScanService {
 		}
 		$suggestion = $this->suggest($companyId, $file);
 		if ($suggestion !== null) {
+			unset($suggestion['text']);
 			return ['status' => 'done', 'suggestion' => $suggestion];
 		}
 
@@ -102,7 +103,9 @@ class ReceiptScanService {
 		if (str_starts_with($content, '%PDF')) {
 			$text = $this->pdfText($content);
 			if (mb_strlen(trim($text)) >= self::MIN_TEXT) {
-				return $this->parseText($companyId, $text, 'pdf_text');
+				$suggestion = $this->parseText($companyId, $text, 'pdf_text');
+				// For recognising fixed costs by a text anywhere on the receipt
+				return $suggestion !== null ? $suggestion + ['text' => mb_substr($text, 0, 20000)] : null;
 			}
 		}
 		return null;

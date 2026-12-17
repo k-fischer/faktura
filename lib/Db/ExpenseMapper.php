@@ -165,4 +165,57 @@ class ExpenseMapper extends CompanyScopedMapper {
 		$result->closeCursor();
 		return $found;
 	}
+
+	/**
+	 * Expenses created from a fixed cost, oldest period first.
+	 *
+	 * @return list<Expense>
+	 */
+	public function findByFixedCost(int $companyId, int $fixedCostId, ?string $status = null, int $limit = 200): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('fixed_cost_id', $qb->createNamedParameter($fixedCostId, IQueryBuilder::PARAM_INT)));
+		if ($status !== null) {
+			$qb->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($status)));
+		}
+		$qb->orderBy('fixed_cost_due', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults($limit);
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Fixed-cost drafts whose receipt is in and whose due day has come,
+	 * across all companies. Used only by the background job.
+	 *
+	 * @return list<Expense>
+	 */
+	public function findReadyFixedCostDrafts(string $today, ?int $companyId = null, int $limit = 200): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('status', $qb->createNamedParameter('draft')))
+			->andWhere($qb->expr()->eq('fixed_cost_state', $qb->createNamedParameter('ready')))
+			->andWhere($qb->expr()->isNotNull('paid_on'))
+			->andWhere($qb->expr()->lte('paid_on', $qb->createNamedParameter($today)))
+			->orderBy('id', 'ASC')
+			->setMaxResults($limit);
+		if ($companyId !== null) {
+			$qb->andWhere($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		}
+		return $this->findEntities($qb);
+	}
+
+	/** @return list<Expense> drafts created from fixed costs, oldest period first */
+	public function findFixedCostDrafts(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('draft')))
+			->andWhere($qb->expr()->isNotNull('fixed_cost_id'))
+			->orderBy('fixed_cost_due', 'ASC')->addOrderBy('id', 'ASC')
+			->setMaxResults(500);
+		return $this->findEntities($qb);
+	}
 }

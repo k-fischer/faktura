@@ -27,6 +27,7 @@
 
 ### Bookkeeping
 - **Expenses** with receipt preview; a **receipt inbox** imports invoices from IMAP mailboxes and Nextcloud folders (e-invoices are read automatically)
+- **Fixed costs** (phone contract, rent, subscriptions): the expense is created on each due date, the arriving invoice is attached and booked, the bank debit assigned; reminders for missing receipts, invoices to fetch from a portal and notice periods
 - **Cash-basis accounting** (Einnahmen-Ausgaben-Rechnung, E1a / EÜR) and **VAT returns** (UVA U30 / UStVA) as values to transfer
 - **Asset register** with depreciation by Austrian and German rules (low-value assets, half-year rule, declining balance)
 - **Year-end report as PDF** with the values for Beilage E 1a / Anlage EÜR, expenses by category and the asset register
@@ -57,6 +58,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 
 ### Buchhaltung
 - **Ausgaben** mit Belegvorschau; der **Belegeingang** holt Rechnungen aus IMAP-Postfächern und Nextcloud-Ordnern (E-Rechnungen werden automatisch ausgelesen)
+- **Fixkosten** (Handyvertrag, Miete, Abos): die Ausgabe entsteht zu jedem Fälligkeitstag, die eintreffende Rechnung wird angehängt und festgeschrieben, die Abbuchung zugeordnet; Erinnerungen an fehlende Belege, Rechnungen zum Abholen im Portal und Kündigungsfristen
 - **Einnahmen-Ausgaben-Rechnung** (E1a / EÜR) und **Umsatzsteuervoranmeldung** (UVA U30 / UStVA) als Werte zum Übertragen
 - **Anlagenverzeichnis** mit Abschreibung nach österreichischen und deutschen Regeln (GWG, Halbjahresregel, degressive AfA)
 - **Jahresabschluss als PDF** mit den Werten für Beilage E 1a / Anlage EÜR, Ausgaben nach Kategorie und Anlagenverzeichnis
@@ -97,6 +99,7 @@ Ein eingebauter **MCP-Server** lässt Assistenten wie Claude mit einem Nextcloud
 		<job>OCA\Faktura\BackgroundJob\ExpenseInboxJob</job>
 		<job>OCA\Faktura\BackgroundJob\BackupJob</job>
 		<job>OCA\Faktura\BackgroundJob\BankSyncJob</job>
+		<job>OCA\Faktura\BackgroundJob\FixedCostJob</job>
 	</background-jobs>
 	<commands>
 		<command>OCA\Faktura\Command\AuditVerify</command>
