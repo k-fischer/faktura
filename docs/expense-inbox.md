@@ -90,7 +90,12 @@ Administration settings → Faktura → "Read receipts with AI" (`ReceiptAiSetti
 
 E-invoices are never sent to an AI (they are exact). Every answer is checked
 (`ReceiptAiPrompt::normalize`: dates, amounts, VAT IDs, rates of the
-company's country; anything else is dropped), then the supplier memory and
+company's country; anything else is dropped) and compared with the
+rule-based reading of the same text (`ReceiptAiPrompt::checked`): a receipt
+number that looks like a date, and lines that do not add up to the total
+(e.g. net, VAT and gross as three lines, as small local models do), are
+replaced by the rule-based values, or by one line of the total. Then the
+supplier memory and
 the duplicate check run as for any other reading. Without a usable answer
 (error, refusal, no JSON) the rule-based reading is used. The document is
 fenced as data in the prompt, and the result is always a draft a person

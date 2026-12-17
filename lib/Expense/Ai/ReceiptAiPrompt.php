@@ -165,6 +165,56 @@ final class ReceiptAiPrompt {
 		];
 	}
 
+	/**
+	 * Keeps only the parts of an AI reading that hold together. A small
+	 * model may give a date as the receipt number, or list net, VAT and
+	 * gross as three lines: those parts come from the rule-based reading
+	 * of the same receipt instead.
+	 *
+	 * @param array<string, mixed> $ai from normalize()
+	 * @param array<string, mixed>|null $rules the rule-based reading, if any
+	 * @return array<string, mixed>
+	 */
+	public static function checked(array $ai, ?array $rules): array {
+		$number = $ai['invoiceNumber'] ?? null;
+		if (is_string($number) && self::looksLikeDate($number)) {
+			$ai['invoiceNumber'] = is_string($rules['invoiceNumber'] ?? null) && !self::looksLikeDate($rules['invoiceNumber']) ? $rules['invoiceNumber'] : null;
+		}
+		$total = $ai['total'] ?? null;
+		if (is_string($total) && !self::adds($ai['lines'] ?? [], $total)) {
+			$ruleLines = $rules['lines'] ?? [];
+			if (is_array($ruleLines) && $ruleLines !== [] && self::adds($ruleLines, $total)) {
+				$ai['lines'] = $ruleLines;
+			} else {
+				// One line of the total; the rate only when all AI lines agree on one
+				$rates = array_values(array_unique(array_column(is_array($ai['lines'] ?? null) ? $ai['lines'] : [], 'vatRate')));
+				$ai['lines'] = [['amount' => $total, 'vatRate' => count($rates) === 1 ? $rates[0] : '0', 'category' => 'other', 'description' => '']];
+			}
+		}
+		return $ai;
+	}
+
+	private static function looksLikeDate(string $value): bool {
+		$value = trim($value);
+		return preg_match('/^\d{1,2}[.\/\-]\d{1,2}[.\/\-](\d{2}|\d{4})$/', $value) === 1
+			|| preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1;
+	}
+
+	/** @param mixed $lines */
+	private static function adds(mixed $lines, string $total): bool {
+		if (!is_array($lines) || $lines === []) {
+			return false;
+		}
+		$cents = 0;
+		foreach ($lines as $line) {
+			if (!is_array($line) || !is_string($line['amount'] ?? null) || !is_numeric($line['amount'])) {
+				return false;
+			}
+			$cents += (int)round((float)$line['amount'] * 100);
+		}
+		return abs($cents - (int)round((float)$total * 100)) <= 1;
+	}
+
 	private static function amount(mixed $value): ?string {
 		if (is_int($value) || is_float($value)) {
 			$value = number_format((float)$value, 2, '.', '');

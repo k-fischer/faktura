@@ -52,6 +52,39 @@ final class ReceiptAiTest extends TestCase {
 		$this->assertSame(['20', '13', '10'], array_column($s['lines'], 'vatRate'));
 	}
 
+	/** What qwen2.5:3b answered for the Hörbi invoice on the test server */
+	public function testCheckedReplacesADateNumberAndLinesThatDoNotAddUp(): void {
+		$ai = ReceiptAiPrompt::normalize([
+			'supplierName' => 'Hutchison Drei Austria GmbH', 'invoiceNumber' => '11.12.2026', 'issueDate' => '2026-12-11', 'total' => '4.99',
+			'lines' => [['description' => 'Hörbi 60', 'amount' => '4.16', 'vatRate' => '20'], ['amount' => '0.83', 'vatRate' => '0'], ['amount' => '4.99', 'vatRate' => '20']],
+		], self::AT_RATES);
+		$rules = ['invoiceNumber' => '81654058', 'total' => '4.99', 'lines' => [['amount' => '4.99', 'vatRate' => '20', 'category' => 'other', 'description' => '']]];
+		$s = ReceiptAiPrompt::checked($ai, $rules);
+		$this->assertSame('81654058', $s['invoiceNumber']);
+		$this->assertSame($rules['lines'], $s['lines']);
+		$this->assertSame('ai', $s['format']);
+		$this->assertSame('Hutchison Drei Austria GmbH', $s['supplierName']);
+
+		// Without a rule-based reading: no number, one line of the total
+		$s = ReceiptAiPrompt::checked($ai, null);
+		$this->assertNull($s['invoiceNumber']);
+		$this->assertSame([['amount' => '4.99', 'vatRate' => '0', 'category' => 'other', 'description' => '']], $s['lines']);
+		// The rules giving a different total do not replace the lines
+		$s = ReceiptAiPrompt::checked($ai, ['invoiceNumber' => '2026-12-11', 'lines' => [['amount' => '9.99', 'vatRate' => '20']]]);
+		$this->assertNull($s['invoiceNumber']);
+		$this->assertSame('4.99', $s['lines'][0]['amount']);
+	}
+
+	public function testCheckedKeepsAReadingThatHoldsTogether(): void {
+		$ai = ReceiptAiPrompt::normalize(['invoiceNumber' => 'RE-2026/12', 'total' => '120.00', 'lines' => [
+			['amount' => '100.00', 'vatRate' => '20'], ['amount' => '20.00', 'vatRate' => '10'],
+		]], self::AT_RATES);
+		$this->assertSame($ai, ReceiptAiPrompt::checked($ai, ['invoiceNumber' => 'X', 'lines' => [['amount' => '120.00', 'vatRate' => '0']]]));
+		// Several lines with one rate that do not add up: that rate stays
+		$s = ReceiptAiPrompt::checked(ReceiptAiPrompt::normalize(['total' => '10.00', 'lines' => [['amount' => '5.00', 'vatRate' => '20'], ['amount' => '6.00', 'vatRate' => '20']]], self::AT_RATES), null);
+		$this->assertSame([['amount' => '10.00', 'vatRate' => '20', 'category' => 'other', 'description' => '']], $s['lines']);
+	}
+
 	public function testDecodeFindsTheObject(): void {
 		$this->assertSame(['a' => 1], ReceiptAiPrompt::decode("Sure!\n```json\n{\"a\": 1}\n```"));
 		$this->assertNull(ReceiptAiPrompt::decode('no json here'));

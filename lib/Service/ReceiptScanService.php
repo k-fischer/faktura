@@ -184,12 +184,13 @@ class ReceiptScanService {
 		$answer = $task->getStatus() === Task::STATUS_SUCCESSFUL ? ($task->getOutput()['output'] ?? null) : null;
 		$decoded = is_string($answer) ? ReceiptAiPrompt::decode($answer) : null;
 		$suggestion = $decoded !== null ? ReceiptAiPrompt::normalize($decoded, $this->rates($companyId)) : null;
-		if ($suggestion !== null) {
-			return $this->checkOwn($companyId, $suggestion);
-		}
 		$prompt = $task->getInput()['input'] ?? '';
 		$text = is_string($prompt) && preg_match('/<document>\n(.*)\n<\/document>$/s', $prompt, $m) === 1 ? $m[1] : '';
-		return $text !== '' ? $this->parseText($companyId, $text, 'pdf_text') : null;
+		$rules = $text !== '' ? $this->parseText($companyId, $text, 'pdf_text') : null;
+		if ($suggestion !== null) {
+			return $this->checkOwn($companyId, ReceiptAiPrompt::checked($suggestion, $rules));
+		}
+		return $rules;
 	}
 
 	/**
@@ -232,7 +233,11 @@ class ReceiptScanService {
 		$instruction = ReceiptAiPrompt::instruction($company->getCountryCode(), [$company->getName()], $company->getVatId());
 		$answer = $this->claude->read($content, $mime, $text, $instruction);
 		$suggestion = $answer !== null ? ReceiptAiPrompt::normalize($answer, $this->rates($companyId)) : null;
-		return $suggestion !== null ? $this->checkOwn($companyId, $suggestion) : null;
+		if ($suggestion === null) {
+			return null;
+		}
+		$rules = mb_strlen(trim($text)) >= self::MIN_TEXT ? $this->parseText($companyId, $text, 'pdf_text') : null;
+		return $this->checkOwn($companyId, ReceiptAiPrompt::checked($suggestion, $rules));
 	}
 
 	/** @return array{status: 'done'|'none', suggestion?: array<string, mixed>} */
