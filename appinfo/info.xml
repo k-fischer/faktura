@@ -26,7 +26,7 @@
 - **SEPA direct debits:** mandates, pain.008 files, pre-notification on the invoice, returned debits
 
 ### Bookkeeping
-- **Expenses** with receipt preview; a **receipt inbox** imports invoices from IMAP mailboxes and Nextcloud folders (e-invoices are read automatically)
+- **Expenses** with receipt preview; a **receipt inbox** imports invoices from IMAP mailboxes and Nextcloud folders (e-invoices are read automatically); plain PDFs are read by rules that learn per supplier, optionally by an AI (Nextcloud Assistant or Claude API, off by default)
 - **Fixed costs** (phone contract, rent, subscriptions): the expense is created on each due date, the arriving invoice is attached and booked, the bank debit assigned; reminders for missing receipts, invoices to fetch from a portal and notice periods
 - **Cash-basis accounting** (Einnahmen-Ausgaben-Rechnung, E1a / EÜR) and **VAT returns** (UVA U30 / UStVA) as values to transfer
 - **Asset register** with depreciation by Austrian and German rules (low-value assets, half-year rule, declining balance)
@@ -57,7 +57,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 - **SEPA-Lastschriften:** Mandate, pain.008-Dateien, Vorabankündigung auf der Rechnung, Rücklastschriften
 
 ### Buchhaltung
-- **Ausgaben** mit Belegvorschau; der **Belegeingang** holt Rechnungen aus IMAP-Postfächern und Nextcloud-Ordnern (E-Rechnungen werden automatisch ausgelesen)
+- **Ausgaben** mit Belegvorschau; der **Belegeingang** holt Rechnungen aus IMAP-Postfächern und Nextcloud-Ordnern (E-Rechnungen werden automatisch ausgelesen); einfache PDFs liest ein Regelwerk, das je Lieferant dazulernt, auf Wunsch eine KI (Nextcloud-Assistent oder Claude-API, standardmäßig aus)
 - **Fixkosten** (Handyvertrag, Miete, Abos): die Ausgabe entsteht zu jedem Fälligkeitstag, die eintreffende Rechnung wird angehängt und festgeschrieben, die Abbuchung zugeordnet; Erinnerungen an fehlende Belege, Rechnungen zum Abholen im Portal und Kündigungsfristen
 - **Einnahmen-Ausgaben-Rechnung** (E1a / EÜR) und **Umsatzsteuervoranmeldung** (UVA U30 / UStVA) als Werte zum Übertragen
 - **Anlagenverzeichnis** mit Abschreibung nach österreichischen und deutschen Regeln (GWG, Halbjahresregel, degressive AfA)
@@ -71,7 +71,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 Ein eingebauter **MCP-Server** lässt Assistenten wie Claude mit einem Nextcloud-App-Passwort Belege lesen und Entwürfe anlegen. Standardmäßig aus; welche Werkzeuggruppen aktiv sind, legt der Admin fest.
 
 **Status:** Beta. Bitte mit eigenen Daten testen und Backups machen; erzeugte Rechnungen vor dem Versand prüfen. Faktura hilft bei Steuerwerten, ersetzt aber keine Steuerberatung.]]></description>
-	<version>0.6.2</version>
+	<version>0.7.0</version>
 	<licence>agpl</licence>
 	<author homepage="https://kfischer.dev">Klaus Fischer</author>
 	<namespace>Faktura</namespace>
