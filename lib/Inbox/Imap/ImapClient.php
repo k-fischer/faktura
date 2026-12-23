@@ -29,9 +29,10 @@ final class ImapClient {
 	 * Opens a connection and logs in.
 	 *
 	 * @param 'ssl'|'starttls'|'none' $security
+	 * @param list<string> $addresses see SocketStream::addresses()
 	 */
-	public static function connect(string $host, int $port, string $security, bool $verifyCertificate, string $user, string $password, int $timeout = 20): self {
-		$client = new self(SocketStream::open($host, $port, $security, $verifyCertificate, $timeout));
+	public static function connect(string $host, int $port, string $security, bool $verifyCertificate, string $user, #[\SensitiveParameter] string $password, int $timeout = 20, array $addresses = []): self {
+		$client = new self(SocketStream::open($host, $port, $security, $verifyCertificate, $timeout, $addresses));
 		try {
 			$client->greeting();
 			if ($security === 'starttls') {
@@ -66,7 +67,7 @@ final class ImapClient {
 		$this->capabilities = [];
 	}
 
-	public function login(string $user, string $password): void {
+	public function login(string $user, #[\SensitiveParameter] string $password): void {
 		try {
 			$response = $this->command('LOGIN', [new Literal($user), new Literal($password)]);
 		} catch (ImapException $e) {
@@ -297,7 +298,7 @@ final class ImapClient {
 	 * @param list<string|Literal> $args
 	 * @return array{untagged: list<string>, text: string}
 	 */
-	public function command(string $name, array $args = []): array {
+	public function command(string $name, #[\SensitiveParameter] array $args = []): array {
 		$tag = 'F' . (++$this->tag);
 		$line = $tag . ' ' . $name;
 		foreach ($args as $arg) {

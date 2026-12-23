@@ -50,7 +50,7 @@
 						{{ n('faktura', 'Connected, %n folder found', 'Connected, %n folders found', testResult.mailboxes.length) }}
 					</span>
 					<span v-else-if="testResult" class="source__error">
-						{{ errorHint(testResult.kind) }} ({{ testResult.error }})
+						{{ errorHint(testResult.kind) }} ({{ t('faktura', withValues(testResult.error)) }})
 					</span>
 				</div>
 				<NcSelect
@@ -149,7 +149,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import EntityForm from '../components/EntityForm.vue'
-import { api, errorText } from '../api.js'
+import { api, errorText, withValues } from '../api.js'
 import { vReveal } from '../reveal.js'
 import { errorHint, splitErrors } from './inbox.js'
 

@@ -79,7 +79,7 @@ class InboxController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/inbox-test')]
-	public function test(int $companyId, array $settings = [], string $password = '', ?int $id = null): Response {
+	public function test(int $companyId, array $settings = [], #[\SensitiveParameter] string $password = '', ?int $id = null): Response {
 		return $this->handle(fn () => $this->inbox->testMailbox($this->userId(), $companyId, $settings, $password, $id ?: null));
 	}
 }

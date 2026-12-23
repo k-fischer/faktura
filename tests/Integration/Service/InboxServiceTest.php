@@ -12,16 +12,19 @@ use OCA\Faktura\Db\InboxItem;
 use OCA\Faktura\Db\InboxSourceMapper;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Inbox\Imap\ImapClient;
+use OCA\Faktura\Inbox\ImapConnector;
 use OCA\Faktura\Inbox\ItemRecorder;
 use OCA\Faktura\Inbox\MailboxImporter;
 use OCA\Faktura\Inbox\RunResult;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\FixedCostService;
 use OCA\Faktura\Service\InboxService;
 use OCA\Faktura\Tests\Integration\ImapTestMail;
 use OCA\Faktura\Tests\Unit\Inbox\FakeStream;
 use OCP\App\IAppManager;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -29,6 +32,7 @@ use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 
 require_once __DIR__ . '/../ImapTestMail.php';
 require_once dirname(__DIR__, 2) . '/Unit/Inbox/FakeStream.php';
@@ -389,6 +393,23 @@ final class InboxServiceTest extends TestCase {
 			new ImapClient(new FakeStream(implode("\r\n", $lines) . "\r\n")), $source, $source->settingsArray(), $state, static fn (): string => '', $result,
 		);
 		return [$result, $state];
+	}
+
+	/** A mailbox that takes long must not keep the others waiting, but still has to get on. */
+	public function testLongCheckStopsAndTheNextOneGoesOn(): void {
+		$id = $this->inbox->create(self::USER, $this->companyId, [
+			'type' => 'imap', 'name' => 'Belege', 'password' => 'secret',
+			'settings' => ['host' => 'imap.example.org', 'username' => 'belege', 'rules' => [], 'maxAgeDays' => 0],
+		])['id'];
+		$time = $this->createMock(ITimeFactory::class);
+		// Start, first mail, second mail
+		$time->method('getTime')->willReturnOnConsecutiveCalls(0, 0, 1000);
+		$importer = new MailboxImporter(Server::get(ImapConnector::class), Server::get(ExpenseImportService::class), Server::get(ItemRecorder::class), Server::get(FixedCostService::class), $time, Server::get(LoggerInterface::class));
+		$answers = ['* OK [UIDVALIDITY 7] ok', 'F1 OK done', '* SEARCH 1 2', 'F2 OK done', self::headers(1), self::headers(2), 'F3 OK done', self::message(1), 'F4 OK done', self::message(2), 'F5 OK done'];
+		$source = Server::get(InboxSourceMapper::class)->findInCompany($this->companyId, $id);
+		$result = new RunResult();
+		$state = $importer->runWith(new ImapClient(new FakeStream(implode("\r\n", $answers) . "\r\n")), $source, $source->settingsArray(), [], static fn (): string => '', $result);
+		self::assertSame([1, true, 1], [$result->checked, $result->more, $state['lastUid']]);
 	}
 
 	private static function headers(int $uid): string {

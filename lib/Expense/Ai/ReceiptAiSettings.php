@@ -62,7 +62,7 @@ class ReceiptAiSettings {
 	/**
 	 * @param ?string $apiKey null keeps the stored key, '' deletes it
 	 */
-	public function save(string $mode, string $model, ?string $apiKey): void {
+	public function save(string $mode, string $model, #[\SensitiveParameter] ?string $apiKey): void {
 		$this->config->setValueString(Application::APP_ID, self::KEY_MODE, in_array($mode, self::MODES, true) ? $mode : 'off');
 		$model = trim($model);
 		$this->config->setValueString(Application::APP_ID, self::KEY_MODEL, preg_match('/^[a-z0-9][a-z0-9.\-]{2,80}$/', $model) === 1 ? $model : '');

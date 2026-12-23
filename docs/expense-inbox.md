@@ -131,7 +131,12 @@ imported items stay, so nothing is imported twice.
   and never sent back to the browser.
 - Hosts in local networks are refused unless the admin sets
   `allow_local_remote_servers` (Nextcloud's `IRemoteHostValidator`), so the
-  feature cannot be used to probe the internal network.
+  feature cannot be used to probe the internal network. The name is looked up
+  first and the connection goes to the checked address, so a public name for
+  a local address is refused too.
+- Answers of the mail server have limits for size and time. A check of a
+  mailbox takes no new mails after 15 minutes, the next one goes on there,
+  and its connection ends after 25 minutes at the latest.
 - A source belongs to the user who created it: receipts are stored in their
   files and drafts are created in their name. Other owners can pause, check or
   delete it, but not change its settings (which could point into someone

@@ -57,20 +57,24 @@ class MailAccountService {
 	 * @param array<string, mixed> $input settings and, to change it, password
 	 * @return array<string, mixed>
 	 */
-	public function save(string $userId, int $companyId, array $input): array {
+	public function save(string $userId, int $companyId, #[\SensitiveParameter] array $input): array {
 		$this->access->requireOwner($userId, $companyId);
-		$company = $this->companies->find($companyId);
-		$current = MailAccountSettings::fromJson($company->getMailAccount());
-		$settings = MailAccountSettings::normalize($input, $current);
 		$password = is_string($input['password'] ?? null) ? $input['password'] : '';
 		// The password of a receipt inbox mailbox, copied encrypted as it is
 		$secret = $password !== '' ? $this->crypto->encrypt($password) : $this->inboxSecret($userId, $companyId, $input['passwordFromInbox'] ?? null);
-		if ($settings['enabled'] && $secret === null && ($company->getMailSecret() ?? '') === '') {
-			throw new ValidationException(['password' => 'Required']);
-		}
 
-		return $this->atomic(function () use ($userId, $companyId, $settings, $secret, $current): array {
+		return $this->atomic(function () use ($userId, $companyId, $input, $secret): array {
+			$this->audit->lock($companyId);
 			$company = $this->companies->find($companyId);
+			$current = MailAccountSettings::fromJson($company->getMailAccount());
+			$settings = MailAccountSettings::normalize($input, $current);
+			if ($secret === null) {
+				if (($company->getMailSecret() ?? '') !== '') {
+					self::requireSameConnection($settings, $current);
+				} elseif ($settings['enabled']) {
+					throw new ValidationException(['password' => 'Required']);
+				}
+			}
 			$company->setMailAccount(json_encode($settings, JSON_THROW_ON_ERROR));
 			if ($secret !== null) {
 				$company->setMailSecret($secret);
@@ -92,18 +96,23 @@ class MailAccountService {
 	 * @param array<string, mixed> $input settings and password (empty: the stored one)
 	 * @return array{ok: bool, kind: ?string, message: ?string, sentTo: ?string, folders: list<string>, sentFolderError: ?string, folderCreated?: bool}
 	 */
-	public function test(string $userId, int $companyId, array $input): array {
+	public function test(string $userId, int $companyId, #[\SensitiveParameter] array $input): array {
 		$this->access->requireOwner($userId, $companyId);
 		$company = $this->companies->find($companyId);
-		$settings = MailAccountSettings::normalize(['enabled' => true] + $input, MailAccountSettings::fromJson($company->getMailAccount()));
+		$current = MailAccountSettings::fromJson($company->getMailAccount());
+		$settings = MailAccountSettings::normalize(['enabled' => true] + $input, $current);
 		$fromInbox = $this->inboxSecret($userId, $companyId, $input['passwordFromInbox'] ?? null);
+		$entered = is_string($input['password'] ?? null) ? $input['password'] : '';
 		$password = match (true) {
-			is_string($input['password'] ?? null) && $input['password'] !== '' => $input['password'],
+			$entered !== '' => $entered,
 			$fromInbox !== null => $this->decrypt($fromInbox),
 			default => $this->password($company),
 		};
 		if ($password === '') {
 			throw new ValidationException(['password' => 'Required']);
+		}
+		if ($entered === '' && $fromInbox === null) {
+			self::requireSameConnection($settings, $current);
 		}
 		$to = $company->getEmail() ?: $this->users->get($userId)?->getEMailAddress() ?: $settings['fromAddress'];
 		try {
@@ -155,6 +164,16 @@ class MailAccountService {
 		}
 		$secret = $source->getSecret();
 		return $source->getType() === 'imap' && $secret !== null && $secret !== '' ? $secret : null;
+	}
+
+	/**
+	 * @param array<string, mixed> $settings
+	 * @param array<string, mixed> $current
+	 */
+	private static function requireSameConnection(array $settings, array $current): void {
+		if (!MailAccountSettings::sameConnection($settings, $current)) {
+			throw new ValidationException(['password' => 'Enter the password again: server, encryption or user name have changed']);
+		}
 	}
 
 	private function password(Company $company): string {

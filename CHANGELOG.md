@@ -6,12 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**Please note when updating**
+- **Passwords in the log:** please look in `nextcloud.log` and its older copies for errors of Faktura about the receipt inbox, sending e-mails or the bank sync. If there are any, change the password of the mailbox, replace the key of the bank sync and delete the old log files.
+- **Mail server in the local network:** if it can no longer be reached, the administrator has to set `allow_local_remote_servers` in config.php.
+
 ### Fixed
 - VAT return (AT): show 0 in a field when credit notes exceed the turnover (#251)
 - Backup: note about changed past periods also after restoring a backup from 0.12 or earlier (#251)
 - Company settings (DE): correct note about drafts when the small business limit was exceeded (#251)
 - Expenses: say when an expense is only paid in part (#251)
 - Expenses: last column of the list no longer cut off (#251)
+
+### Security
+- Sender account: enter the password again when the server, port, encryption or user name changes
+- Mail accounts: server names that lead into the local network are refused unless allowed
+- Mail accounts: a slow or endless answer of a mail server no longer holds up the others
+- Passwords and keys no longer get into the Nextcloud log
 
 ## [0.13.0] - 2026-12-26
 

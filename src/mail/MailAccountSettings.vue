@@ -67,7 +67,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import EntityForm from '../components/EntityForm.vue'
-import { api, errorText, hasFieldErrors } from '../api.js'
+import { api, errorText, hasFieldErrors, withValues } from '../api.js'
 import { defaultPort, mailAccountFields, smtpHostFor, testFailureText } from '../mail.js'
 
 const props = defineProps({
@@ -177,7 +177,7 @@ async function test() {
 				type: result.sentFolderError ? 'warning' : 'success',
 				text: t('faktura', 'The connection works. A test e-mail was sent to {email}.', { email: result.sentTo }),
 				detail: result.sentFolderError
-					? t('faktura', 'The copy could not be stored in the sent folder: {error}', { error: result.sentFolderError })
+					? t('faktura', 'The copy could not be stored in the sent folder: {error}', { error: t('faktura', withValues(result.sentFolderError)) })
 					: (form.value.saveSent
 							? (result.folderCreated
 									? t('faktura', 'The folder "{folder}" did not exist and was created; a copy is in it. If your mail program uses another folder for sent e-mails, choose it under "Folder for sent e-mails". Save the settings to use the account.', { folder: form.value.sentFolder })
@@ -185,7 +185,7 @@ async function test() {
 							: t('faktura', 'Save the settings to use the account.')),
 			}
 		} else {
-			message.value = { type: 'error', text: testFailureText(result.kind, form.value.sentFolder), detail: result.message }
+			message.value = { type: 'error', text: testFailureText(result.kind, form.value.sentFolder), detail: t('faktura', withValues(result.message)) }
 		}
 	} catch (e) {
 		errors.value = e.fields ?? {}
