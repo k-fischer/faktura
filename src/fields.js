@@ -65,6 +65,13 @@ export function companyFields() {
 		{ key: 'bic', label: 'BIC' },
 		{ key: 'bankName', label: t('faktura', 'Bank') },
 		{ key: 'sepaCreditorId', label: t('faktura', 'SEPA creditor ID'), helper: t('faktura', 'Only for SEPA direct debits, e.g. AT12ZZZ00000000001') },
+		{ key: 'section-cash', type: 'section', label: t('faktura', 'Cash book') },
+		{
+			key: 'cashBook',
+			label: t('faktura', 'Use the cash book'),
+			type: 'switch',
+			description: t('faktura', 'For businesses that take or pay cash; found under Payments. Turning it off only hides it: a cash book already started keeps its entries, still takes in cash payments and still counts in the reports.'),
+		},
 		{ key: 'section-files', type: 'section', label: t('faktura', 'Files') },
 		{ key: 'receiptsFolder', label: t('faktura', 'Folder for invoices and receipts'), helper: t('faktura', 'In the files of the archive user, e.g. inside a team folder. Default: Faktura'), wide: true },
 	]
@@ -109,6 +116,15 @@ export function customerFields() {
 		{ key: 'debtorAccount', label: t('faktura', 'Debtor account'), helper: t('faktura', 'Only for personal debtor accounts in the accounting export; empty: assigned on the next export') },
 		{ key: 'section-bank', type: 'section', label: t('faktura', 'Bank accounts') },
 		{ key: 'bankAccounts', label: t('faktura', 'Bank accounts'), type: 'bankAccounts' },
+	]
+}
+
+/** Fields of a vehicle */
+export function vehicleFields() {
+	return [
+		{ key: 'section-vehicle', type: 'section', label: t('faktura', 'Vehicle') },
+		{ key: 'plate', label: t('faktura', 'Licence plate'), required: true, span: 2, helper: t('faktura', 'e.g. B-AB 123') },
+		{ key: 'name', label: t('faktura', 'Name'), span: 4, helper: t('faktura', 'e.g. VW Crafter, or who drives it') },
 	]
 }
 

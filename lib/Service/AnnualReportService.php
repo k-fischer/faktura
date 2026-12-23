@@ -59,7 +59,11 @@ class AnnualReportService {
 		$date = static fn (?string $d): string => $d === null || $d === '' ? '' : $f->date(new DateTimeImmutable(substr($d, 0, 10)));
 		$gross = $report['vatMethod'] === 'gross';
 
-		$form = [['field' => $report['income']['field'], 'amount' => $money($report['income']['net']), 'kind' => 'income']];
+		$separate = $report['income']['taxFreeField'] !== '' && $report['income']['taxFree'] !== 0;
+		$form = [['field' => $report['income']['field'], 'amount' => $money($report['income']['net'] - ($separate ? $report['income']['taxFree'] : 0)), 'kind' => 'income']];
+		if ($separate) {
+			$form[] = ['field' => $report['income']['taxFreeField'], 'amount' => $money($report['income']['taxFree']), 'kind' => 'income'];
+		}
 		if ($gross) {
 			$form[] = ['field' => $report['vat']['incomeField'], 'amount' => $money($report['vat']['received']), 'kind' => 'income'];
 		}
@@ -105,6 +109,7 @@ class AnnualReportService {
 		return [
 			'country' => $country,
 			'year' => $year,
+			'vehicles' => array_map(static fn (array $v): array => ['plate' => $v['plate'] !== '' ? $v['plate'] : 'ohne Kennzeichen', 'name' => $v['name'], 'count' => $v['count'], 'amount' => $money($v['amount'])], $report['vehicles']),
 			'title' => $country === 'DE' ? 'Einnahmenüberschussrechnung ' . $year : 'Einnahmen-Ausgaben-Rechnung ' . $year,
 			'subtitle' => $country === 'DE' ? 'Übersicht für die Anlage EÜR' : 'Übersicht für die Beilage E 1a',
 			'period' => sprintf('01.01.%d – 31.12.%d', $year, $year),

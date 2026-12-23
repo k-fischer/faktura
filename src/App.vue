@@ -100,6 +100,17 @@
 				:defaults="{ unitCode: 'C62', vatRateKey: 'standard', unitPrice: '' }"
 				:service="articleService"
 				:preview="(a) => articlePreview(a, state.options, currentCompany.currency || 'EUR')" />
+			<MasterDataView
+				v-else-if="view === 'vehicles'"
+				:key="'vehicles-' + state.companyId"
+				:title="t('faktura', 'Vehicles')"
+				:newLabel="t('faktura', 'New vehicle')"
+				:editTitle="t('faktura', 'Edit vehicle')"
+				:emptyText="t('faktura', 'No vehicles yet')"
+				:columns="vehicleColumns"
+				:fields="vehicleFields()"
+				:service="vehicleService"
+				:preview="(v) => ({ title: v.plate ?? '', subtitle: v.name ?? '' })" />
 			<ExpenseEditor
 				v-else-if="view === 'expenses' && documentId"
 				:id="documentId"
@@ -108,8 +119,9 @@
 				:viewer="!canEdit"
 				:smallBusiness="!!currentCompany.smallBusiness"
 				:currency="currentCompany.currency || 'EUR'"
-				@close="go('expenses')"
-				@open="(id) => go('expenses', id)"
+				:backLabel="cashMonth ? t('faktura', 'Cash book') : ''"
+				@close="back('expenses')"
+				@open="(id) => go('expenses', id, cashMonth)"
 				@fixedCost="go('fixed-costs')" />
 			<ExpenseList
 				v-else-if="view === 'expenses'"
@@ -153,7 +165,8 @@
 				:companyId="state.companyId"
 				:options="state.options"
 				:smallBusiness="!!currentCompany.smallBusiness"
-				@close="go(view)"
+				:backLabel="cashMonth ? t('faktura', 'Cash book') : ''"
+				@close="back(view)"
 				@open="(id) => go(view, id)" />
 			<RecurringList
 				v-else-if="view === 'recurring'"
@@ -174,6 +187,16 @@
 				:owner="currentCompany.role === 'owner'"
 				@openDocument="(id) => go('invoices', id)"
 				@openExpense="(id) => go('expenses', id)" />
+			<CashBook
+				v-else-if="view === 'cash-book'"
+				:key="'cash-book-' + state.companyId"
+				:companyId="state.companyId"
+				:viewer="!canEdit"
+				:owner="currentCompany.role === 'owner'"
+				:countryCode="currentCompany.countryCode"
+				:initialMonth="cashMonth"
+				@openDocument="(id, month) => go('invoices', id, month)"
+				@openExpense="(id, month) => go('expenses', id, month)" />
 			<DirectDebits
 				v-else-if="view === 'sepa'"
 				:key="'sepa-' + state.companyId"
@@ -198,6 +221,8 @@ import {
 	mdiBankOutline,
 	mdiBankTransferIn,
 	mdiCalendarSyncOutline,
+	mdiCarOutline,
+	mdiCashRegister,
 	mdiChartBoxOutline,
 	mdiCogOutline,
 	mdiExport,
@@ -226,6 +251,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import AssetRegister from './assets/AssetRegister.vue'
 import BankImport from './bank/BankImport.vue'
+import CashBook from './cashbook/CashBook.vue'
 import DocumentEditor from './documents/DocumentEditor.vue'
 import DocumentList from './documents/DocumentList.vue'
 import DunningList from './dunning/DunningList.vue'
@@ -241,7 +267,7 @@ import CompanySettings from './views/CompanySettings.vue'
 import MasterDataView from './views/MasterDataView.vue'
 import OverviewView from './views/OverviewView.vue'
 import { api, errorText } from './api.js'
-import { articleFields, articlePreview, customerFields, customerPreview } from './fields.js'
+import { articleFields, articlePreview, customerFields, customerPreview, vehicleFields } from './fields.js'
 import { formatDecimal } from './format.js'
 import { canLeave, currentCompany, loadCompanies, returnTo, selectCompany, state } from './store.js'
 
@@ -260,6 +286,7 @@ const allNavigation = [
 		caption: t('faktura', 'Payments'),
 		items: [
 			{ view: 'bank', name: t('faktura', 'Bank'), icon: mdiBankOutline },
+			{ view: 'cash-book', name: t('faktura', 'Cash book'), icon: mdiCashRegister },
 			{ view: 'sepa', name: t('faktura', 'Direct debits'), icon: mdiBankTransferIn },
 		],
 	},
@@ -279,20 +306,22 @@ const allNavigation = [
 		items: [
 			{ view: 'customers', name: t('faktura', 'Customers'), icon: mdiAccountMultipleOutline },
 			{ view: 'articles', name: t('faktura', 'Articles'), icon: mdiPackageVariantClosed },
+			{ view: 'vehicles', name: t('faktura', 'Vehicles'), icon: mdiCarOutline },
 		],
 	},
 ]
 
 /**
  * Small businesses usually file no advance VAT return, so its entry is hidden
- * unless the company settings ask for it (e.g. reverse charge as recipient)
+ * unless the company settings ask for it (e.g. reverse charge as recipient).
+ * The cash book is shown to companies that use it.
  */
 const navigation = computed(() => {
 	const company = currentCompany.value
 	const hideVatReturn = !!company?.smallBusiness && !company?.showVatReturn
 	return allNavigation.map((group) => ({
 		...group,
-		items: group.items.filter((item) => !(hideVatReturn && item.view === 'vat-return')),
+		items: group.items.filter((item) => !(hideVatReturn && item.view === 'vat-return') && !(item.view === 'cash-book' && !company?.cashBook)),
 	}))
 })
 
@@ -330,21 +359,35 @@ function fromHash() {
 	documentId.value = name !== 'settings' && id ? (id === 'new' ? 'new' : Number(id)) : null
 }
 
+/** Month of the cash book to return to after looking at an entry's invoice or expense */
+const cashMonth = ref(null)
+
 /**
  * Navigates within the app, after the current view had the chance to save
  *
  * @param {string} name view name
  * @param {number|string|null} id document id
+ * @param {string|null} fromCashBook month of the cash book the user comes from, to return there
  */
-async function go(name, id = null) {
+async function go(name, id = null, fromCashBook = null) {
 	if (!(await canLeave())) {
 		return
 	}
+	cashMonth.value = fromCashBook
 	window.location.hash = '/' + name + (id ? '/' + id : '')
 	view.value = name
 	subView.value = name === 'settings' ? (id ?? 'company') : ''
 	documentId.value = name === 'settings' ? null : id
 	loadCounters()
+}
+
+/**
+ * Leaves a document: to the cash book if it was opened there, else to its list
+ *
+ * @param {string} list view name
+ */
+function back(list) {
+	return cashMonth.value ? go('cash-book', null, cashMonth.value) : go(list)
 }
 
 /**
@@ -403,6 +446,16 @@ const articleService = computed(() => {
 		create: (data) => api.articles.create(id, data),
 		update: (rowId, data) => api.articles.update(id, rowId, data),
 		remove: (rowId) => api.articles.remove(id, rowId),
+	}
+})
+
+const vehicleService = computed(() => {
+	const id = state.companyId
+	return {
+		list: (q, archived) => api.vehicles.list(id, q, archived),
+		create: (data) => api.vehicles.create(id, data),
+		update: (rowId, data) => api.vehicles.update(id, rowId, data),
+		remove: (rowId) => api.vehicles.remove(id, rowId),
 	}
 })
 
@@ -475,6 +528,11 @@ const customerActions = [{
 		}
 	},
 }]
+
+const vehicleColumns = [
+	{ key: 'plate', label: t('faktura', 'Licence plate') },
+	{ key: 'name', label: t('faktura', 'Name') },
+]
 
 const articleColumns = computed(() => [
 	{ key: 'articleNumber', label: t('faktura', 'No.') },

@@ -22,7 +22,7 @@
 			</NcButton>
 		</div>
 		<NcNoteCard type="warning">
-			{{ t('faktura', 'This summary helps to fill in the tax form but is not a tax return. Income is taken from recorded payments, expenses from booked receipts by payment date. Please check the figures and the form fields, ideally with a tax advisor.') }}
+			{{ t('faktura', 'This summary helps to fill in the tax form but is not a tax return. Income is taken from recorded payments and the cash book, expenses from booked receipts by payment date. Please check the figures and the form fields, ideally with a tax advisor.') }}
 		</NcNoteCard>
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading" :size="32" />
@@ -54,13 +54,21 @@
 							</td>
 						</tr>
 						<tr>
-							<td>{{ t('faktura', 'Payments received (net)') }}</td>
+							<td>{{ report.income.taxFreeField ? t('faktura', 'Income subject to VAT (net)') : t('faktura', 'Income (net)') }}</td>
 							<td>{{ report.income.field }}</td>
 							<td class="num">
 								{{ report.income.count }}
 							</td>
 							<td class="num">
-								{{ money(report.income.net) }}
+								{{ money(report.income.taxFreeField ? report.income.net - report.income.taxFree : report.income.net) }}
+							</td>
+						</tr>
+						<tr v-if="report.income.taxFreeField && report.income.taxFree !== 0">
+							<td>{{ t('faktura', 'Income without VAT') }}</td>
+							<td>{{ report.income.taxFreeField }}</td>
+							<td />
+							<td class="num">
+								{{ money(report.income.taxFree) }}
 							</td>
 						</tr>
 						<tr v-if="report.vatMethod === 'gross'">
@@ -112,6 +120,40 @@
 					</tfoot>
 				</table>
 			</div>
+			<template v-if="report.vehicles?.length">
+				<h3>{{ t('faktura', 'Costs per vehicle') }}</h3>
+				<div class="cash-basis__scroll">
+					<table v-stack-table class="cash-basis__table">
+						<thead>
+							<tr>
+								<th>{{ t('faktura', 'Licence plate') }}</th>
+								<th>{{ t('faktura', 'Name') }}</th>
+								<th class="num">
+									{{ t('faktura', 'Entries') }}
+								</th>
+								<th class="num">
+									{{ t('faktura', 'Amount') }}
+								</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr v-for="v in report.vehicles" :key="v.plate">
+								<td>{{ v.plate || t('faktura', 'without a vehicle') }}</td>
+								<td>{{ v.name }}</td>
+								<td class="num">
+									{{ v.count }}
+								</td>
+								<td class="num">
+									{{ money(v.amount) }}
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p class="muted">
+					{{ t('faktura', 'Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.') }}
+				</p>
+			</template>
 			<p v-for="nd in report.nonDeductible ?? []" :key="nd.category" class="muted">
 				{{ nd.percent === 0 ? t('faktura', '{category}: {amount} do not count as expense ({law}). They may belong into another part of the tax return.', { category: nd.label, law: nd.law, amount: money(nd.amount) }) : t('faktura', '{category}: only {percent} % of {full} count as expense ({law}); {amount} are not deductible. The input tax stays deductible.', { category: nd.label, percent: nd.percent, full: money(nd.full), law: nd.law, amount: money(nd.amount) }) }}
 			</p>
@@ -207,6 +249,7 @@ onMounted(load)
 .cash-basis__table td {
 	padding: 8px;
 	border-bottom: 1px solid var(--color-border);
+	white-space: normal;
 }
 
 .cash-basis__section td {
@@ -226,6 +269,7 @@ onMounted(load)
 
 .num {
 	text-align: end !important;
+	white-space: nowrap !important;
 	font-variant-numeric: tabular-nums;
 }
 </style>

@@ -17,6 +17,7 @@ use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
 use OCA\Faktura\Validation\Validator;
@@ -26,6 +27,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
+use OCP\Files\NotPermittedException;
 use OCP\IDBConnection;
 
 /**
@@ -51,6 +53,8 @@ class ExpenseService {
 		private IDBConnection $db,
 		private CountryRegistry $countries,
 		private AssetMapper $assets,
+		private CashLedger $cash,
+		private VehicleService $vehicles,
 	) {
 	}
 
@@ -60,7 +64,7 @@ class ExpenseService {
 		return $this->expenses->search($companyId, $status, $year);
 	}
 
-	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string} */
+	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, cashEntry: ?array{number: string, date: string, closed: bool}} */
 	public function get(string $userId, int $companyId, int $id): array {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Expense $expense */
@@ -73,7 +77,13 @@ class ExpenseService {
 				$fileName = null;
 			}
 		}
-		return ['expense' => $expense, 'lines' => $this->lines->findByExpense($companyId, $id), 'fileName' => $fileName];
+		$entry = $this->cash->entryOfExpense($companyId, $id);
+		return [
+			'expense' => $expense, 'lines' => $this->lines->findByExpense($companyId, $id), 'fileName' => $fileName,
+			'cashEntry' => $entry === null ? null : [
+				'number' => $entry->getNumber(), 'date' => $entry->getEntryDate(), 'closed' => $this->cash->isClosed($companyId, $entry->getEntryDate()),
+			],
+		];
 	}
 
 	/** @param array<string, mixed> $input */
@@ -170,7 +180,7 @@ class ExpenseService {
 	 * Books a draft: checks the data, assigns the receipt number, copies the
 	 * receipt file into the archive and freezes the content.
 	 */
-	public function book(string $userId, int $companyId, int $id): Expense {
+	public function book(string $userId, int $companyId, int $id, ?string $requestId = null): Expense {
 		$this->access->requireEditor($userId, $companyId);
 		$expense = $this->draft($companyId, $id);
 		$lines = $this->lines->findByExpense($companyId, $id);
@@ -190,13 +200,17 @@ class ExpenseService {
 		if ($missing !== []) {
 			throw new FinalizationException('missing_data', 'Missing data: ' . implode(', ', $missing), $missing);
 		}
-		$today = new DateTimeImmutable('@' . $this->time->getTime());
+		$today = new DateTimeImmutable(LocalDate::today($this->time));
 		$this->numbers->prepare($companyId, 'expense', $today);
+
+		if ($expense->getPaymentMethod() === 'cash') {
+			$this->cash->prepare($companyId, substr((string)$expense->getPaidOn(), 0, 10), -$expense->getGrossTotal());
+		}
 
 		// The receipt file is copied before the transaction (file system is not transactional)
 		$archived = $this->archiveReceipt($userId, $companyId, $expense, $today);
 
-		return $this->atomic(function () use ($userId, $companyId, $id, $lines, $today, $archived): Expense {
+		return $this->atomic(function () use ($userId, $companyId, $id, $lines, $today, $archived, $requestId): Expense {
 			$expense = $this->draft($companyId, $id);
 			$expense->setNumber($this->numbers->next($companyId, 'expense', $today));
 			$expense->setStatus('booked');
@@ -212,15 +226,17 @@ class ExpenseService {
 				'content_hash' => $expense->getContentHash(), 'file_id' => $expense->getFileId(),
 				'file_sha256' => $archived !== null ? hash('sha256', $archived->getContent()) : null,
 			]);
+			$this->cash->recordExpense($expense, $lines, $userId, requestId: $requestId);
 			return $expense;
 		}, $this->db);
 	}
 
 	/**
 	 * Cancels a booked expense with a booked reversal (negative amounts),
-	 * dated on the given day (default today).
+	 * dated on the given day (default today). The reason is required when the
+	 * expense is in the cash book.
 	 */
-	public function reverse(string $userId, int $companyId, int $id, ?string $date = null): Expense {
+	public function reverse(string $userId, int $companyId, int $id, ?string $date = null, ?string $reason = null): Expense {
 		$this->access->requireEditor($userId, $companyId);
 		/** @var Expense $original */
 		$original = $this->expenses->findInCompany($companyId, $id);
@@ -235,11 +251,20 @@ class ExpenseService {
 			// Its depreciation would stay, and the purchase would be taken back on top
 			throw new FinalizationException('expense_asset', 'This expense belongs to a fixed asset. Delete the asset in the register first, then reverse the expense.');
 		}
-		$today = date('Y-m-d', $this->time->getTime());
-		$date = $date !== null && self::isDate($date) ? $date : $today;
+		$cashEntry = $this->cash->entryOfExpense($companyId, $id);
+		$today = LocalDate::today($this->time);
+		if ($date !== null && !self::isDate($date)) {
+			throw new ValidationException(['date' => 'Invalid date']);
+		}
+		$paidOn = substr((string)$original->getPaidOn(), 0, 10);
+		// In the cash book the mistake is taken back on its own day, if that is still open
+		$date ??= $cashEntry !== null && !$this->cash->isClosed($companyId, $paidOn) ? $paidOn : $today;
 		$this->numbers->prepare($companyId, 'expense', new DateTimeImmutable($today));
+		if ($cashEntry !== null) {
+			$this->cash->prepareReversal($cashEntry, $date, $reason);
+		}
 
-		return $this->atomic(function () use ($userId, $companyId, $id, $original, $date, $today): Expense {
+		return $this->atomic(function () use ($userId, $companyId, $id, $original, $date, $today, $reason): Expense {
 			$reversal = new Expense();
 			foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'receiptDate', 'paymentMethod', 'currency', 'fileId'] as $field) {
 				$reversal->{'set' . ucfirst($field)}($original->{'get' . ucfirst($field)}());
@@ -251,7 +276,7 @@ class ExpenseService {
 			$reversal->setGrossTotal(-$original->getGrossTotal());
 			$reversal->setDeductibleTax(-$original->getDeductibleTax());
 			$reversal->setReversesId($id);
-			$reversal->setNote('Storno ' . $original->getNumber());
+			$reversal->setNote('Storno ' . $original->getNumber() . ($reason !== null ? ': ' . $reason : ''));
 			$reversal->setNumber($this->numbers->next($companyId, 'expense', new DateTimeImmutable($today)));
 			$reversal->setStatus('booked');
 			$reversal->setBookedAt($this->time->getTime());
@@ -270,6 +295,7 @@ class ExpenseService {
 				$copy->setTax(-$line->getTax());
 				$copy->setDeductible($line->getDeductible());
 				$copy->setPrivatePercentE6($line->getPrivatePercentE6());
+				$copy->setVehicle($line->getVehicle());
 				$lines[] = $copy;
 			}
 			$this->storeLines($companyId, (int)$reversal->getId(), $lines);
@@ -278,6 +304,7 @@ class ExpenseService {
 			$this->audit->record($companyId, $userId, 'expense', (int)$reversal->getId(), 'reverse', [
 				'reverses' => $id, 'number' => $reversal->getNumber(), 'gross' => $reversal->getGrossTotal(), 'paid_on' => $date,
 			]);
+			$this->cash->recordExpense($reversal, $lines, $userId, true, $reason);
 			return $reversal;
 		}, $this->db);
 	}
@@ -408,7 +435,7 @@ class ExpenseService {
 				} else {
 					$v->addError('filePath', 'Not a file');
 				}
-			} catch (NotFoundException) {
+			} catch (NotFoundException|NotPermittedException) {
 				$v->addError('filePath', 'File not found');
 			}
 		} elseif (array_key_exists('fileId', $input) && $input['fileId'] === null) {
@@ -440,6 +467,10 @@ class ExpenseService {
 			if ($private < 0 || $private > 100_000_000) {
 				$lv->addError('privatePercent', 'Out of range');
 			}
+			$vehicle = $lv->string('vehicle', false, VehicleService::MAX_PLATE);
+			if ($vehicle !== null && ($vehicle = $this->vehicles->plate($e->getCompanyId(), $vehicle)) === null) {
+				$lv->addError('vehicle', 'This vehicle is not in the list. Please add it first.');
+			}
 			$line = new ExpenseLine();
 			$line->setPosition($i + 1);
 			$line->setCategory($category);
@@ -447,6 +478,7 @@ class ExpenseService {
 			$line->setDeductible($lv->bool('deductible', true));
 			$line->setPrivatePercentE6($private);
 			$line->setVatRateE6($rate);
+			$line->setVehicle($vehicle);
 			foreach ($lv->errors() as $field => $message) {
 				$v->addError('lines.' . $i . '.' . $field, $message);
 			}
@@ -507,11 +539,13 @@ class ExpenseService {
 			'deductible_tax' => $e->getDeductibleTax(), 'reverses_id' => $e->getReversesId(),
 			'lines' => array_map(static fn (ExpenseLine $l): array => [
 				$l->getCategory(), $l->getDescription(), $l->getNet(), $l->getVatRateE6(), $l->getTax(), (bool)$l->getDeductible(), $l->getPrivatePercentE6(),
+				// Only where there is one: hashes from before the vehicles stay valid
+				...($l->getVehicle() !== null ? [$l->getVehicle()] : []),
 			], $lines),
 		];
 	}
 
 	private static function isDate(string $value): bool {
-		return (DateTimeImmutable::createFromFormat('!Y-m-d', $value)?->format('Y-m-d') ?? '') === $value;
+		return (DateTimeImmutable::createFromFormat('!Y-m-d', $value) ?: null)?->format('Y-m-d') === $value;
 	}
 }

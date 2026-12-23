@@ -17,7 +17,7 @@
 				:showTrailingButton="search !== ''"
 				@trailingButtonClick="search = ''" />
 			<NcSelect
-				v-if="years.length > 2"
+				v-if="severalYears"
 				v-model="year"
 				class="document-list__year"
 				:inputLabel="t('faktura', 'Year')"
@@ -34,8 +34,8 @@
 		</div>
 		<NcNoteCard
 			v-if="smallBusiness && kind === 'invoices'"
-			:type="{ ok: 'info', warning: 'warning', exceeded: 'error' }[smallBusiness.level]"
-			:text="smallBusinessText" />
+			:type="SMALL_BUSINESS_CARD[smallBusiness.level]"
+			:text="smallBusinessText(smallBusiness)" />
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading && rows.length === 0" :size="32" />
 		<NcEmptyContent
@@ -56,7 +56,7 @@
 		<template v-else>
 			<div v-if="kind === 'invoices'" class="document-list__kpis">
 				<div class="kpi">
-					<span>{{ t('faktura', 'Open') }}</span>
+					<span>{{ severalYears ? t('faktura', 'Open, all years') : t('faktura', 'Open') }}</span>
 					<strong>{{ money(sums.open) }}</strong>
 				</div>
 				<div class="kpi" :class="{ 'kpi--alert': sums.overdue > 0 }">
@@ -64,7 +64,7 @@
 					<strong>{{ money(sums.overdue) }}</strong>
 				</div>
 				<div class="kpi">
-					<span>{{ t('faktura', 'Invoiced in {year} (net)', { year: year?.value ?? '' }) }}</span>
+					<span>{{ year?.value ? t('faktura', 'Invoiced in {year} (net)', { year: year.value }) : t('faktura', 'Invoiced in all years (net)') }}</span>
 					<strong>{{ money(sums.invoiced) }}</strong>
 				</div>
 			</div>
@@ -80,6 +80,9 @@
 					{{ chip.label }}<span v-if="chip.count" class="chip__count">{{ chip.count }}</span>
 				</button>
 			</div>
+			<p v-if="severalYears && ALL_YEARS.includes(filter)" class="muted">
+				{{ t('faktura', 'Invoices of all years are shown here, whatever year is chosen.') }}
+			</p>
 			<p v-if="visible.length === 0" class="document-list__none">
 				{{ t('faktura', 'No documents match the filter.') }}
 			</p>
@@ -166,6 +169,7 @@ import { api, errorText } from '../api.js'
 import { formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
+import { SMALL_BUSINESS_CARD, smallBusinessText } from '../smallBusiness.js'
 import { currentCompany, isViewer } from '../store.js'
 
 const props = defineProps({
@@ -178,45 +182,39 @@ const emit = defineEmits(['open'])
 
 const rows = ref([])
 const smallBusiness = ref(null)
-const smallBusinessText = computed(() => {
-	const s = smallBusiness.value
-	if (!s) {
-		return ''
-	}
-	const amounts = {
-		year: s.year,
-		turnover: formatDecimal(centsToDecimal(s.turnover)),
-		limit: formatDecimal(centsToDecimal(s.limit)),
-	}
-	if (s.level === 'exceeded') {
-		return t('faktura', 'Turnover {year}: {turnover} EUR. The small business limit is exceeded (this or last year). Invoices must show VAT: please check with your tax advisor and turn off "Small business".', amounts)
-	}
-	return t('faktura', 'Small business turnover {year}: {turnover} of {limit} EUR (as invoiced in Faktura).', amounts)
-})
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const search = ref('')
 const filter = ref('all')
 const year = ref(null)
-const today = localToday()
+const today = ref(localToday())
+/** What is still to be paid does not end with the year: these filters ignore it */
+const ALL_YEARS = ['open', 'overdue']
 
 /** Rows with their display status, newest first as delivered by the API */
-const decorated = computed(() => rows.value.map((row) => ({ ...row, listStatus: listStatus(row, today) })))
+const decorated = computed(() => rows.value.map((row) => ({ ...row, listStatus: listStatus(row, today.value) })))
 
 /** Years with documents; drafts without a date count to the current year */
 const years = computed(() => {
 	const all = new Set(decorated.value.map(rowYear))
-	all.add(today.slice(0, 4))
+	all.add(today.value.slice(0, 4))
 	return [{ value: '', label: t('faktura', 'All years') }, ...[...all].sort().reverse().map((y) => ({ value: y, label: y }))]
 })
 
+const severalYears = computed(() => years.value.length > 2)
+
 /** @param {object} row list row */
 function rowYear(row) {
-	return (row.issueDate ?? today).slice(0, 4)
+	return (row.issueDate ?? today.value).slice(0, 4)
 }
 
 const inYear = computed(() => decorated.value.filter((row) => !year.value?.value || rowYear(row) === year.value.value))
+
+/** @param {string} key chip value */
+function rowsFor(key) {
+	return (ALL_YEARS.includes(key) ? decorated.value : inYear.value).filter((row) => matches(row, key))
+}
 
 const chipDefs = computed(() => props.kind === 'quotes'
 	? [['all', t('faktura', 'All')], ['draft', statusLabel('draft')], ['sent', statusLabel('sent')], ['accepted', statusLabel('accepted')], ['rejected', statusLabel('rejected')]]
@@ -239,21 +237,21 @@ function matches(row, key) {
 const chips = computed(() => chipDefs.value.map(([value, label]) => ({
 	value,
 	label,
-	count: value === 'all' || value === 'paid' || value === 'accepted' || value === 'rejected' ? 0 : inYear.value.filter((r) => matches(r, value)).length,
+	count: value === 'all' || value === 'paid' || value === 'accepted' || value === 'rejected' ? 0 : rowsFor(value).length,
 })))
 
 const visible = computed(() => {
 	const q = search.value.trim().toLowerCase()
-	return inYear.value.filter((row) => matches(row, filter.value) && (!q || [
+	return rowsFor(filter.value).filter((row) => !q || [
 		row.number,
 		row.customerName,
 		formatDecimal(centsToDecimal(row.grossTotal)),
 		centsToDecimal(row.grossTotal),
-	].some((v) => String(v ?? '').toLowerCase().includes(q))))
+	].some((v) => String(v ?? '').toLowerCase().includes(q)))
 })
 
 const sums = computed(() => {
-	const invoices = inYear.value.filter((r) => r.type === 'invoice' && r.status === 'final')
+	const invoices = decorated.value.filter((r) => r.type === 'invoice' && r.status === 'final')
 	return {
 		open: invoices.reduce((s, r) => s + openCents(r), 0),
 		overdue: invoices.filter((r) => r.listStatus.key === 'overdue').reduce((s, r) => s + openCents(r), 0),
@@ -269,19 +267,41 @@ function money(cents, currency) {
 	return formatDecimal(centsToDecimal(cents)) + ' ' + (currency ?? currentCompany.value?.currency ?? 'EUR')
 }
 
+let requestId = 0
 /**
  *
  */
 async function load() {
+	const id = ++requestId
 	loading.value = true
 	error.value = ''
+	today.value = localToday()
+	loadSmallBusiness()
 	try {
 		const types = props.kind === 'quotes' ? 'quote' : 'invoice,credit_note'
-		rows.value = await api.documents.list(props.companyId, types)
+		const result = await api.documents.list(props.companyId, types)
+		if (id === requestId) {
+			rows.value = result
+		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
+	}
+}
+
+/** Hint about the small business limit; the list works without it */
+async function loadSmallBusiness() {
+	if (props.kind === 'invoices') {
+		try {
+			smallBusiness.value = (await api.companies.smallBusiness(props.companyId)).status
+		} catch {
+			// only a hint
+		}
 	}
 }
 
@@ -307,7 +327,7 @@ async function markPaid(row) {
 	try {
 		await api.payments.create(props.companyId, row.id, {
 			amount: centsToDecimal(openCents(row)),
-			paidOn: today,
+			paidOn: localToday(),
 			method: 'transfer',
 			reference: '',
 			bankAccountId: null,
@@ -335,20 +355,15 @@ async function removeDraft(row) {
 }
 
 watch(() => [props.companyId, props.kind], () => {
+	rows.value = []
 	filter.value = 'all'
 	search.value = ''
 	load()
 })
-onMounted(async () => {
-	year.value = { value: today.slice(0, 4), label: today.slice(0, 4) }
+onMounted(() => {
+	const current = today.value.slice(0, 4)
+	year.value = { value: current, label: current }
 	load()
-	if (props.kind === 'invoices') {
-		try {
-			smallBusiness.value = (await api.companies.smallBusiness(props.companyId)).status
-		} catch {
-			// only a hint; the list works without it
-		}
-	}
 })
 </script>
 
