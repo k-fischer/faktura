@@ -118,6 +118,22 @@ final class BackupTables {
 		'pdf_file_id', 'xml_file_id', 'file_id', 'source_file_id', 'contract_file_id',
 	];
 
+	/**
+	 * Columns naming the user a row acts for: whose files are read, whose
+	 * bank access is used, who runs a job. A backup is only a file anyone can
+	 * write, so a restore puts the restoring user there. The other columns
+	 * with a user (finalized_by, created_by of anything booked, …) are only
+	 * shown or part of a content hash. Of expenses only drafts count: one of
+	 * a deleted fixed cost is booked in the name of its creator.
+	 */
+	public const ACTING_USER = [
+		'faktura_recurring' => 'run_as',
+		'faktura_fixed_costs' => 'run_as',
+		'faktura_inbox_sources' => 'user_id',
+		'faktura_bank_connections' => 'user_id',
+		'faktura_expenses' => 'created_by',
+	];
+
 	/** Audit log entity_type => table, to point restored entries to the new rows. */
 	public const AUDIT_ENTITIES = [
 		'company' => 'faktura_companies',
@@ -143,6 +159,12 @@ final class BackupTables {
 		'cash_closing' => 'faktura_cash_closings',
 		'bank_connection' => 'faktura_bank_connections',
 	];
+
+	/** Whether a reference column is NOT NULL (the entity's property says the same as the schema). */
+	public static function isRequired(string $table, string $column): bool {
+		$class = self::TABLES[$table];
+		return (new \ReflectionProperty($class, (new $class())->columnToProperty($column)))->getType()?->allowsNull() === false;
+	}
 
 	/** Short name used for the files in the archive: faktura_documents -> documents */
 	public static function shortName(string $table): string {

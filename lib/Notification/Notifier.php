@@ -52,6 +52,15 @@ class Notifier implements INotifier {
 				]));
 				$notification->setLink($page);
 				break;
+			case 'archive_user_deleted':
+				$notification->setParsedSubject($l->t('The file archive of "%1$s" has no holder: the account "%2$s" was deleted', [
+					(string)($params['company'] ?? ''), (string)($params['user'] ?? ''),
+				]));
+				$notification->setParsedMessage(($params['owner'] ?? false)
+					? $l->t('Invoices, receipts and backups cannot be stored until an owner takes over the archive under Company settings > Members. Files archived so far were deleted with the account unless they were transferred before.')
+					: $l->t('The company has no owner any more. An administrator can appoint one: occ faktura:archive-user %s <user>. Files archived so far were deleted with the account unless they were transferred before.', [(string)(int)($params['id'] ?? 0)]));
+				$notification->setLink($page . (($params['owner'] ?? false) ? '#/settings' : ''));
+				break;
 			case 'inbox_imported':
 				$count = (int)($params['count'] ?? 0);
 				$notification->setParsedSubject($l->n('%n new receipt from "%s" is waiting as a draft', '%n new receipts from "%s" are waiting as drafts', $count, [(string)($params['source'] ?? '')]));

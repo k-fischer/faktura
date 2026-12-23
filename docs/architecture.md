@@ -287,7 +287,8 @@ scoped libraries and validating it with Mustang.
   `CompanyAccess` checks every call: `requireMember` for reads,
   `requireEditor` for changes, `requireOwner` for settings.
 - Archived PDFs and XML are written to the files of one user per company,
-  `companies.archive_user_id` (the creator, changeable by owners). This keeps
+  `companies.archive_user_id` (the creator; another owner can take it over,
+  but nobody can assign it to someone else). This keeps
   the archive in one place no matter who finalizes; owners can share the folder
   with members or the tax advisor in Nextcloud. The archive user must stay an
   owner and cannot leave until the archive is handed over.
@@ -303,7 +304,14 @@ scoped libraries and validating it with Mustang.
   (`occ files:transfer-ownership`). Nextcloud puts them into a folder
   "Transferred from …": move the invoice folder out of it to its usual place,
   otherwise `occ faktura:audit:verify` does not find the older anchor files.
+  If it was not done, the remaining owners are notified and one of them takes
+  over the archive under Members; without owners the administrators are
+  notified, and `occ faktura:archive-user <company-id> <user>` appoints one.
+- After a handover old files stay with the previous holder. They are found by
+  their file id in the files of whoever has them. A finalized invoice whose file
+  exists but cannot be opened is not rendered again; there is an error instead.
 - New members get a Nextcloud notification (`Notification\Notifier`).
+
 ## Payments (Phase 3 building blocks)
 
 Pure services without database access; persistence and UI follow later.

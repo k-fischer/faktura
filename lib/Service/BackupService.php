@@ -65,6 +65,7 @@ class BackupService {
 		private LoggerInterface $logger,
 		private BackupRestorer $restorer,
 		private IRootFolder $rootFolder,
+		private MemberService $members,
 	) {
 	}
 
@@ -405,17 +406,15 @@ class BackupService {
 	private function notifyFailure(int $companyId): void {
 		try {
 			$company = $this->companies->find($companyId);
-			$user = (string)$company->getArchiveUserId();
-			if ($user === '') {
-				return;
+			foreach ($this->members->responsibleUsers($company) as $user) {
+				$n = $this->notifications->createNotification();
+				$n->setApp(Application::APP_ID)
+					->setUser($user)
+					->setDateTime(new \DateTime('@' . $this->time->getTime()))
+					->setObject('backup', (string)$companyId)
+					->setSubject('backup_failed', ['company' => $company->getName()]);
+				$this->notifications->notify($n);
 			}
-			$n = $this->notifications->createNotification();
-			$n->setApp(Application::APP_ID)
-				->setUser($user)
-				->setDateTime(new \DateTime('@' . $this->time->getTime()))
-				->setObject('backup', (string)$companyId)
-				->setSubject('backup_failed', ['company' => $company->getName()]);
-			$this->notifications->notify($n);
 		} catch (\Throwable $e) {
 			$this->logger->warning('Faktura backup: notification failed', ['exception' => $e]);
 		}

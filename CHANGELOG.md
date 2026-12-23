@@ -6,12 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**Please note when updating**
+- **Restoring a backup:** members, recurring invoices, fixed costs, bank connections, receipt inboxes and automatic reminders have to be set up or switched on again. `occ faktura:backup:restore` still takes over the members.
+
+### Added
+- Members: name a new archive holder with `occ faktura:archive-user`
+
 ### Fixed
 - VAT return (AT): show 0 in a field when credit notes exceed the turnover (#251)
 - Backup: note about changed past periods also after restoring a backup from 0.12 or earlier (#251)
 - Company settings (DE): correct note about drafts when the small business limit was exceeded (#251)
 - Expenses: say when an expense is only paid in part (#251)
 - Expenses: last column of the list no longer cut off (#251)
+- Backup: backups with leftovers of deleted records can be restored
+- Backup: one consistent state, and a restore goes on with the next free number
+- Members: owners are notified when the account holding the file archive is deleted
+
+### Security
+- Backup: a restore makes only the restoring person a member, and everything runs in their name
+- Backup: automatic reminders are off in a restored company
+- Members: owners can take over the file archive only for themselves
 
 ## [0.13.0] - 2026-12-26
 
