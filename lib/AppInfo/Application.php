@@ -50,9 +50,10 @@ class Application extends App implements IBootstrap {
 		$context->registerNotifierService(Notifier::class);
 		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
 		$context->registerEventListener(TaskSuccessfulEvent::class, ReceiptAiListener::class);
-		// dompdf needs a writable local directory for font metrics
+		// dompdf needs a writable local directory for font metrics. Not
+		// "faktura-dompdf": older versions also kept the fonts of custom templates there
 		$context->registerService(InvoicePdfRenderer::class, static fn (ContainerInterface $c) => new InvoicePdfRenderer(
-			$c->get(ITempManager::class)->getTempBaseDir() . '/faktura-dompdf',
+			$c->get(ITempManager::class)->getTempBaseDir() . '/faktura-fonts',
 			$c->get(CountryRegistry::class),
 		));
 	}

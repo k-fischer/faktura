@@ -2059,6 +2059,8 @@ OC.L10N.register(
  "Invoices of all years are shown here, whatever year is chosen.": "Hier werden Rechnungen aller Jahre angezeigt, unabhängig vom gewählten Jahr.",
  "The bank has more transactions than can be fetched at once. Reduce \"First fetch: days back\" in the bank sync settings.": "Die Bank hat mehr Umsätze, als auf einmal abgerufen werden können. Bitte in den Einstellungen des Bankabgleichs den Wert für „Erster Abruf: Tage zurück“ verringern.",
  "The bank has returned a direct debit of this file, so it was collected and cannot be cancelled.": "Die Bank hat eine Lastschrift dieser Datei zurückgegeben. Die Datei wurde also eingezogen und kann nicht mehr storniert werden.",
+ "The PDF is too large to be read completely. Please compare the values with the file.": "Das PDF ist zu groß, um es vollständig zu lesen. Bitte die Werte mit der Datei vergleichen.",
+ "The template could not be rendered. It may need too much computing time or memory.": "Die Vorlage konnte nicht verarbeitet werden. Möglicherweise braucht sie zu viel Rechenzeit oder Speicher.",
  "The receipt names several totals; please check which amount applies.": "Auf dem Beleg stehen mehrere Gesamtbeträge, bitte prüfen, welcher gilt.",
  "Vehicles": "Fahrzeuge",
  "New vehicle": "Neues Fahrzeug",

@@ -7,13 +7,14 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\BackgroundJob;
 
-use OCA\Faktura\Service\RecurringService;
+use OCA\Faktura\Db\CompanyMapper;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJob;
+use OCP\BackgroundJob\IJobList;
 use OCP\BackgroundJob\TimedJob;
 
 /**
- * Creates due recurring invoices.
+ * Creates due recurring invoices, each company in a job of its own (CompanyJob).
  *
  * Nextcloud concept: background jobs registered in appinfo/info.xml are run
  * by the instance's cron (system cron, webcron or AJAX, see Administration
@@ -22,7 +23,8 @@ use OCP\BackgroundJob\TimedJob;
 class RecurringInvoiceJob extends TimedJob {
 	public function __construct(
 		ITimeFactory $time,
-		private RecurringService $recurring,
+		private CompanyMapper $companies,
+		private IJobList $jobs,
 	) {
 		parent::__construct($time);
 		$this->setInterval(3600);
@@ -30,6 +32,8 @@ class RecurringInvoiceJob extends TimedJob {
 	}
 
 	protected function run($argument): void {
-		$this->recurring->runDue();
+		foreach ($this->companies->findAllIds() as $companyId) {
+			$this->jobs->add(CompanyJob::class, ['task' => CompanyJob::RECURRING, 'companyId' => (int)$companyId]);
+		}
 	}
 }

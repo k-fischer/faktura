@@ -143,31 +143,38 @@ class MailboxImporter {
 		$mailKey = $mail->messageId !== '' ? $mail->messageId : $uidValidity . ':' . $uid;
 		$info = ['sender' => $mail->from, 'subject' => $mail->subject];
 		$unread = sha1('unread|' . $mailKey);
+		$known = $this->items->status($source, $unread);
+		if ($known === InboxItem::FAILED) {
+			return null;
+		}
+		// Reading the mail may end the process: noted before, so recover() finds it
+		$reading = $this->items->claim($source, $unread, null, $mail->subject !== '' ? $mail->subject : '-', InboxItem::RUNNING, $info);
+		if ($reading === null) {
+			$result->blocked = true;
+			return null;
+		}
 		try {
 			$attachments = MimeParser::attachments($client->fetchMessage($uid));
-			$this->items->forgetRetry($source, $unread);
+			$this->items->forget($reading);
 		} catch (\Throwable $e) {
 			$refused = $e instanceof ImapException;
 			if ($refused && $e->getCode() !== ImapException::PROTOCOL) {
+				$this->items->forget($reading);
 				throw $e;
 			}
 			if ($refused && $client->fetchHeaders([$uid]) === []) {
 				// Moved or deleted by someone since the search
-				$this->items->forgetRetry($source, $unread);
+				$this->items->forget($reading);
 				return null;
 			}
 			$this->logger->warning('Receipt inbox: cannot read a mail', ['exception' => $e, 'source' => $source->getId()]);
-			$known = $this->items->status($source, $unread);
-			if ($known === InboxItem::FAILED) {
-				return null;
-			}
 			// The server may just be busy: the next check tries once more. After
 			// that the mail has failed, it must not keep the others waiting.
-			$again = $refused && $known === null;
-			$this->items->claim($source, $unread, null, $mail->subject !== '' ? $mail->subject : '-', $again ? InboxItem::RETRY : InboxItem::FAILED, $info, $e->getMessage());
-			if ($again) {
+			if ($refused && $known === null) {
+				$this->items->retry($reading, $e->getMessage());
 				$result->blocked = true;
 			} else {
+				$this->items->failed($reading, $e->getMessage());
 				$result->failed++;
 			}
 			return null;

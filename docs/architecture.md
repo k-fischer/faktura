@@ -187,7 +187,11 @@ scoped libraries and validating it with Mustang.
 - A schedule (`faktura_recurring`) points to a template: a document with
   status `template`, edited in the normal editor but never finalized and not
   shown in the document lists.
-- `RecurringInvoiceJob` (hourly `TimedJob`) calls `RecurringService::runDue()`.
+- `RecurringInvoiceJob` (hourly `TimedJob`) queues a `CompanyJob` for each
+  company, which calls `RecurringService::runDue()`. `DunningJob` and
+  `ExpenseInboxJob` do the same for reminders and receipts. A PDF that uses up
+  the memory or the time ends the PHP process; this way only its own company
+  is affected.
   Creating the draft and advancing `next_date` happen in one transaction, so a
   period is never billed twice; missed periods are caught up (at most 12 per run).
 - Month based schedules keep the start day where possible (31 Jan → 28 Feb →

@@ -9,6 +9,7 @@ namespace OCA\Faktura\Tests\Unit\Inbox;
 
 use OCA\Faktura\Inbox\Mime\MailHeaders;
 use OCA\Faktura\Inbox\Mime\MimeParser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class MimeParserTest extends TestCase {
@@ -115,5 +116,41 @@ final class MimeParserTest extends TestCase {
 		$xml = "Content-Type: multipart/mixed; boundary=x\n\n--x\nContent-Type: text/xml; name=a.xml\n\n<?xml version=\"1.0\"?><rsm:CrossIndustryInvoice xmlns:rsm=\"x\"/>\n--x\nContent-Type: text/xml; name=b.xml\n\n<?xml version=\"1.0\"?><foo/>\n--x--\n";
 		$attachments = MimeParser::attachments($xml);
 		self::assertSame(['xml', null], [$attachments[0]->kind(), $attachments[1]->kind()]);
+	}
+
+	/** Anyone can send such a mail; it must not use up the memory of the background job. */
+	public function testMillionsOfPartsOrHeaderLinesStaySmall(): void {
+		$pdf = "Content-Type: application/pdf\r\n\r\n" . self::PDF . "\r\n--b\r\n";
+		$mail = "X: y\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n" . $pdf . str_repeat("--b\r\n\r\n", 500000);
+		memory_reset_peak_usage();
+		$before = memory_get_usage();
+		self::assertCount(1, MimeParser::attachments($mail));
+		$headers = MimeParser::headers(str_repeat("X: y\r\n", 500000));
+		self::assertGreaterThan(1000, count($headers['x']));
+		self::assertLessThan(50000, count($headers['x']));
+		self::assertLessThan(60 * 1024 * 1024, memory_get_peak_usage() - $before);
+	}
+
+	/** @return array<string, array{string, string}> */
+	public static function nesting(): array {
+		return [
+			'multipart' => ["Content-Type: multipart/mixed; boundary=b%1\$d\r\n\r\n--b%1\$d\r\n", "\r\n--b%1\$d--\r\n"],
+			'forwarded mails' => ["Content-Type: message/rfc822\r\n\r\n", ''],
+		];
+	}
+
+	/** Every level is a copy of its content; they must not all be kept. */
+	#[DataProvider('nesting')]
+	public function testNestedPartsAreNotKeptSeveralTimes(string $before, string $after): void {
+		$mail = "Content-Type: application/pdf\r\n\r\n" . self::PDF . str_repeat('x', 4 << 20);
+		for ($level = 10; $level > 0; $level--) {
+			$mail = sprintf($before, $level) . $mail . sprintf($after, $level);
+		}
+		$start = memory_get_usage();
+		memory_reset_peak_usage();
+		$attachments = MimeParser::attachments($mail);
+		self::assertCount(1, $attachments);
+		self::assertGreaterThan(4 << 20, strlen($attachments[0]->content));
+		self::assertLessThan(5 * (4 << 20), memory_get_peak_usage() - $start);
 	}
 }

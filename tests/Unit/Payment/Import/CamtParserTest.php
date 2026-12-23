@@ -71,6 +71,14 @@ final class CamtParserTest extends TestCase {
 		(new CamtParser())->parse('<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">&e;</Document>');
 	}
 
+	/** In UTF-16 the word DOCTYPE does not appear as such in the bytes. */
+	public function testRejectsDoctypeInUtf16(): void {
+		$xml = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY e "x">]><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"/>';
+		$this->expectException(ImportException::class);
+		$this->expectExceptionMessage('DOCTYPE');
+		(new CamtParser())->parse((string)mb_convert_encoding($xml, 'UTF-16LE', 'UTF-8'));
+	}
+
 	public function testRejectsOtherXml(): void {
 		$this->expectException(ImportException::class);
 		$this->expectExceptionMessage('Not a CAMT');

@@ -36,6 +36,7 @@ use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DunningAutoService;
 use OCA\Faktura\Service\DunningService;
 use OCA\Faktura\Service\LocalDate;
+use OCA\Faktura\Service\LockService;
 use OCA\Faktura\Service\OpenItems;
 use OCA\Faktura\Service\PaymentService;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -101,7 +102,7 @@ final class DunningAutoServiceTest extends TestCase {
 		$this->auto = new DunningAutoService(
 			$this->dunning, Server::get(CompanyMapper::class), Server::get(CompanyUserMapper::class), Server::get(CompanyAccess::class),
 			Server::get(BankConnectionMapper::class), $mail, $notifications, Server::get(IAppConfig::class), Server::get(IConfig::class),
-			Server::get(ITimeFactory::class), new NullLogger(),
+			Server::get(ITimeFactory::class), new NullLogger(), Server::get(LockService::class),
 		);
 
 		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
@@ -253,6 +254,38 @@ final class DunningAutoServiceTest extends TestCase {
 
 		// Not forced: only once a day
 		self::assertSame([], $this->auto->runAll($this->companyId));
+	}
+
+	/** Each invoice is reminded once anyway, but the later run would report the others as failed. */
+	public function testASecondRunAtTheSameTimeDoesNothing(): void {
+		$this->mode('send');
+		$this->invoice(40);
+		$other = new LockService(Server::get(IDBConnection::class), Server::get(ITimeFactory::class));
+		self::assertTrue($other->acquire('dunning/' . $this->companyId));
+		self::assertSame([], $this->auto->runAll($this->companyId));
+		self::assertNull($this->auto->lastRun(self::USER, $this->companyId));
+		$other->release('dunning/' . $this->companyId);
+		self::assertCount(1, $this->auto->runAll($this->companyId)[0]['sent']);
+		self::assertTrue($other->acquire('dunning/' . $this->companyId), 'released');
+		$other->release('dunning/' . $this->companyId);
+	}
+
+	/** Nextcloud keeps settings in memory: a run that waited in a long cron process has old ones. */
+	public function testARunSeesThatAnotherProcessHasJustEnded(): void {
+		$this->mode('send');
+		$this->invoice(40);
+		$state = $this->auto->runAll($this->companyId)[0];
+		$config = Server::get(IAppConfig::class);
+		$key = 'dunning_auto_state_' . $this->companyId;
+		$saved = $config->getValueString('faktura', $key);
+		$config->setValueString('faktura', $key, '{"day":"2020-01-01"}');
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('appconfig')->set('configvalue', $qb->createNamedParameter($saved))
+			->where($qb->expr()->eq('appid', $qb->createNamedParameter('faktura')))
+			->andWhere($qb->expr()->eq('configkey', $qb->createNamedParameter($key)))->executeStatement();
+
+		self::assertSame([], $this->auto->runAll($this->companyId));
+		self::assertSame($state['sent'], $this->auto->lastRun(self::USER, $this->companyId)['sent'] ?? null);
 	}
 
 	public function testHighestAutomaticLevel(): void {

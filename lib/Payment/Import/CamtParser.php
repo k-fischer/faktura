@@ -52,6 +52,10 @@ final class CamtParser {
 		} finally {
 			libxml_use_internal_errors($previous);
 		}
+		// The search above misses other encodings such as UTF-16
+		if ($doc->doctype !== null) {
+			throw new ImportException('CAMT files must not contain a DOCTYPE declaration.');
+		}
 		if (!$ok || $doc->documentElement === null) {
 			throw new ImportException('The file is not valid XML.');
 		}

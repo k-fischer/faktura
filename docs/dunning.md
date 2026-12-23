@@ -26,7 +26,9 @@ reminder and the first reminder; the final reminder stays manual), and the
 the settings, otherwise the server's default time zone).
 
 The run is the background job `DunningJob` (checked hourly, acts once a
-day per company). `occ faktura:dunning:run [company-id]` runs it at once.
+day per company; each company in a job of its own, `CompanyJob`).
+`occ faktura:dunning:run [company-id]` runs it at once, all companies in one
+process. A company that is being worked on already is left out.
 Reminders are issued in the name of the owner who switched the automatic
 dunning on or last saved its settings; if that person leaves the company,
 the run stops and the owners get a notification.

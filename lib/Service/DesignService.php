@@ -75,7 +75,8 @@ class DesignService {
 	/** @param array<string, mixed> $input */
 	public function update(string $userId, int $companyId, array $input): array {
 		$this->access->requireOwner($userId, $companyId);
-		$settings = $this->validateWithTemplate($companyId, $input);
+		$settings = self::validate($input);
+		$this->checkTemplate($this->companies->find($companyId), $settings);
 		$this->atomic(function () use ($userId, $companyId, $settings): void {
 			$company = $this->companies->find($companyId);
 			$old = self::settings($company);
@@ -171,8 +172,13 @@ class DesignService {
 	/** PDF of a sample invoice with the given (unsaved) settings. */
 	public function preview(string $userId, int $companyId, array $input): string {
 		$this->access->requireMember($userId, $companyId);
-		$settings = $this->validateWithTemplate($companyId, $input);
+		$settings = self::validate($input);
 		$company = $this->companies->find($companyId);
+		// A template is a program that can run for a long time; others than the owners only get the saved one
+		if ($settings['customTemplate'] !== null && $settings['customTemplate'] !== self::settings($company)['customTemplate']) {
+			$this->access->requireOwner($userId, $companyId);
+		}
+		$this->checkTemplate($company, $settings);
 		return $this->renderer->render($this->sampleInvoice($company), $this->renderOptions($companyId, $settings));
 	}
 
@@ -220,21 +226,18 @@ class DesignService {
 	}
 
 	/**
-	 * Validates the settings and, for a custom template, renders the sample
-	 * invoice with it so syntax and sandbox errors show up when saving.
+	 * Renders the sample invoice with a custom template, so syntax and
+	 * sandbox errors show up when saving.
 	 *
-	 * @param array<string, mixed> $input
-	 * @return array<string, ?string>
+	 * @param array<string, mixed> $settings validated
 	 */
-	private function validateWithTemplate(int $companyId, array $input): array {
-		$settings = self::validate($input);
+	private function checkTemplate(Company $company, array $settings): void {
 		if ($settings['customTemplate'] !== null && trim($settings['customTemplate']) !== '') {
-			$error = $this->renderer->checkCustomTemplate($settings['customTemplate'], $this->sampleInvoice($this->companies->find($companyId)));
+			$error = $this->renderer->checkCustomTemplate($settings['customTemplate'], $this->sampleInvoice($company));
 			if ($error !== null) {
 				throw new ValidationException(['customTemplate' => $error]);
 			}
 		}
-		return $settings;
 	}
 
 	private function sampleInvoice(Company $company): InvoiceData {

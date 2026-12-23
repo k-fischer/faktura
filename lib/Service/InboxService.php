@@ -181,9 +181,9 @@ class InboxService {
 	}
 
 	/** Background job: checks every enabled source whose interval has passed. */
-	public function runDue(): void {
+	public function runDue(?int $companyId = null): void {
 		$now = $this->time->getTime();
-		foreach ($this->sources->findEnabled() as $source) {
+		foreach ($this->sources->findEnabled($companyId) as $source) {
 			$due = (int)$source->getLastRunAt() + $source->getIntervalMinutes() * 60;
 			// A little slack, so a 5-minute job does not skip every other 5-minute source
 			if ($source->getLastRunAt() === null || $due <= $now + 30) {

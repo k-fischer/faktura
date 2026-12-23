@@ -6,12 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**Please note when updating**
+- **Own PDF templates with their own fonts:** if several companies use the same Nextcloud, please look through the PDFs of the last weeks. The font of another company may have been used; the e-invoice data is right.
+
 ### Fixed
 - VAT return (AT): show 0 in a field when credit notes exceed the turnover (#251)
 - Backup: note about changed past periods also after restoring a backup from 0.12 or earlier (#251)
 - Company settings (DE): correct note about drafts when the small business limit was exceeded (#251)
 - Expenses: say when an expense is only paid in part (#251)
 - Expenses: last column of the list no longer cut off (#251)
+- Payment reminders: sent reminders no longer listed as failed when two runs overlap
+
+### Security
+- PDF templates: fonts of a template are used for its own company only
+- PDF templates: only owners can preview changed templates, and a PDF may take two minutes at most
+- Receipts, e-invoices and mails that need too much memory no longer hold up other companies
+- E-invoices and CAMT files with a DOCTYPE are refused in every encoding
 
 ## [0.13.0] - 2026-12-26
 
