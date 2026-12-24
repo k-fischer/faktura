@@ -473,7 +473,8 @@ final class BankImportServiceTest extends TestCase {
 		$entry = $this->bank->assignExpense(self::USER, $this->companyId, $id);
 		self::assertSame('booked', $entry->getStatus());
 		$draft = $expenses->get(self::USER, $this->companyId, $entry->getExpenseId());
-		self::assertSame(['draft', 'Büro AG', '2026-12-08', 'transfer', 12000, 2000], [
+		// No input VAT is guessed for an unknown supplier: the receipt must show it
+		self::assertSame(['draft', 'Büro AG', '2026-12-08', 'transfer', 12000, 0], [
 			$draft['expense']->getStatus(), $draft['expense']->getSupplierName(), substr((string)$draft['expense']->getPaidOn(), 0, 10),
 			$draft['expense']->getPaymentMethod(), $draft['expense']->getGrossTotal(), $draft['expense']->getDeductibleTax(),
 		]);

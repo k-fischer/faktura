@@ -6,7 +6,7 @@
 <!-- A debit is an expense: one that is recorded already, or a new one -->
 <template>
 	<AppDialog
-		:name="t('faktura', 'Assign to an expense')"
+		:name="t('faktura', 'Record as expense')"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<div class="debit">
@@ -35,7 +35,7 @@
 					</ul>
 				</template>
 				<p class="debit__muted">
-					{{ t('faktura', 'A new expense takes supplier, amount and payment day from the bank, category and VAT rate from the last receipt of the supplier. Then add the receipt and check the VAT.') }}
+					{{ t('faktura', 'A new expense takes supplier, amount and payment day from the bank, category and VAT rate from the last receipt of the supplier, otherwise 0 % VAT. Then add the receipt and check the VAT.') }}
 				</p>
 			</template>
 		</div>

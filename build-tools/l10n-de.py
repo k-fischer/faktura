@@ -1738,10 +1738,10 @@ T = {
  "Create customer \"{name}\"": "Kunde „{name}“ anlegen",
  "Orders": "Aufträge",
  "With cash discount: the rest of up to {amount} counts as paid (agreed until {date})": "Mit Skonto: Der Rest bis {amount} gilt als bezahlt (vereinbart bis {date})",
- "Assign to an expense": "Einer Ausgabe zuordnen",
+ "Record as expense": "Als Ausgabe erfassen",
  "Expenses with this amount are already recorded. Is it one of them? Then it is not entered twice.": "Ausgaben mit diesem Betrag sind schon erfasst. Ist es eine davon? Dann wird sie nicht doppelt eingetragen.",
  "Assign": "Zuordnen",
- "A new expense takes supplier, amount and payment day from the bank, category and VAT rate from the last receipt of the supplier. Then add the receipt and check the VAT.": "Eine neue Ausgabe übernimmt Lieferant, Betrag und Zahlungstag von der Bank, Kategorie und Steuersatz vom letzten Beleg des Lieferanten. Danach bitte den Beleg ergänzen und die Umsatzsteuer prüfen.",
+ "A new expense takes supplier, amount and payment day from the bank, category and VAT rate from the last receipt of the supplier, otherwise 0 % VAT. Then add the receipt and check the VAT.": "Eine neue Ausgabe übernimmt Lieferant, Betrag und Zahlungstag von der Bank, Kategorie und Steuersatz vom letzten Beleg des Lieferanten, sonst 0 % USt. Danach bitte den Beleg ergänzen und die Umsatzsteuer prüfen.",
  "paid on {date}": "bezahlt am {date}",
  "Create new expense": "Neue Ausgabe anlegen",
  "{amount} cash discount": "{amount} Skonto",
@@ -1841,6 +1841,7 @@ T = {
  "This transaction has already been booked or ignored.": "Diese Buchung wurde schon verbucht oder ignoriert.",
  "With this invoice the turnover exceeds the small business limit. The invoice must show VAT: turn off the small business setting and charge VAT.": "Mit dieser Rechnung überschreitet der Umsatz die Kleinunternehmergrenze. Die Rechnung muss Umsatzsteuer ausweisen: Bitte die Kleinunternehmer-Einstellung ausschalten und Umsatzsteuer verrechnen.",
  "_%n entry dated in this period was booked after the last accounting export of {date}. It is not in that file. Please talk to your tax advisor about how to report it._::_%n entries dated in this period were booked after the last accounting export of {date}. They are not in that file. Please talk to your tax advisor about how to report them._": ["%n Eintrag mit Datum in diesem Zeitraum wurde nach dem letzten Buchhaltungsexport vom {date} gebucht. Er ist nicht in dieser Datei. Bitte kläre mit deiner Steuerberatung, wie er zu melden ist.", "%n Einträge mit Datum in diesem Zeitraum wurden nach dem letzten Buchhaltungsexport vom {date} gebucht. Sie sind nicht in dieser Datei. Bitte kläre mit deiner Steuerberatung, wie sie zu melden sind."],
+ "not yet known": "noch offen",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

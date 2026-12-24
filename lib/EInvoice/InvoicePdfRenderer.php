@@ -431,10 +431,12 @@ class InvoicePdfRenderer {
 			$iban = (string)($d->seller['iban'] ?? '');
 			// Without an IBAN there is no account "below" to refer to
 			$payment = sprintf($t[$iban !== '' ? 'payment' : 'payment_no_account'], $f->date($d->dueDate), $d->number);
+			$cashDiscount = null;
 			if ($d->cashDiscount !== null) {
 				$c = $d->cashDiscount;
 				$percent = ($d->language === 'en' ? $c['percent'] : str_replace('.', ',', $c['percent'])) . ' %';
-				$payment .= ' ' . sprintf($t['cash_discount'], $f->date($c['until']), $percent, $f->money($c['amount']), $f->money($d->grossTotal->minus($c['amount'])));
+				$cashDiscount = sprintf($t['cash_discount'], $f->date($c['until']), $percent, $f->money($c['amount']), $f->money($d->grossTotal->minus($c['amount'])));
+				$payment .= ' ' . $cashDiscount;
 			}
 			if ($iban !== '' && !$d->grossTotal->isZero()) {
 				$paymentDetails = [
@@ -444,6 +446,7 @@ class InvoicePdfRenderer {
 					'iban' => self::formatIban($iban),
 					'bic' => (string)($d->seller['bic'] ?? ''),
 					'reference' => $d->number,
+					'cashDiscount' => $cashDiscount,
 					'epc' => EpcQrCode::payload((string)($d->seller['name'] ?? ''), $iban, $d->seller['bic'] ?? null, $d->grossTotal, $d->number),
 				];
 			}

@@ -158,7 +158,7 @@
 							</template>
 							<template v-else-if="status === 'open' && !entry.returnOf">
 								<NcButton v-if="!viewer && entry.amount < 0" variant="secondary" @click="spending = entry">
-									{{ t('faktura', 'Assign to an expense') }}
+									{{ t('faktura', 'Record as expense') }}
 								</NcButton>
 								<span v-else class="bank__muted">{{ t('faktura', 'No matching document') }}</span>
 							</template>
@@ -203,7 +203,7 @@
 										{{ t('faktura', 'Adjust suggestion') }}
 									</NcActionButton>
 									<NcActionButton v-if="entry.amount < 0" @click="spending = entry">
-										{{ t('faktura', 'Assign to an expense') }}
+										{{ t('faktura', 'Record as expense') }}
 									</NcActionButton>
 									<NcActionButton @click="ignore(entry)">
 										{{ t('faktura', 'Ignore (not an invoice payment)') }}

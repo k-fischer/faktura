@@ -287,7 +287,7 @@
 									:id="'from-' + doc.id"
 									v-model="form.serviceDateFrom"
 									:ariaLabel="t('faktura', 'Delivery date / from')"
-									:hint="t('faktura', 'as date')"
+									:hint="doc.prepayment ? t('faktura', 'not yet known') : t('faktura', 'as date')"
 									:disabled="!editable"
 									:error="!!errors.serviceDateFrom" />
 								<span aria-hidden="true">–</span>

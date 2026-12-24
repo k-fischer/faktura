@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use InvalidArgumentException;
-use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\BankAccount;
 use OCA\Faktura\Db\BankAccountMapper;
 use OCA\Faktura\Db\BankEntry;
@@ -91,7 +90,6 @@ class BankImportService {
 		private AuditLogService $audit,
 		private OpenItems $openItems,
 		private ExpenseLineMapper $expenseLines,
-		private CountryRegistry $countries,
 	) {
 	}
 
@@ -594,20 +592,13 @@ class BankImportService {
 			throw new FinalizationException('currency', 'The transaction is in another currency. Please enter the expense by hand.');
 		}
 		$name = mb_substr(trim((string)$entry->getCounterpartyName()), 0, 255);
-		$rate = '0';
-		foreach ($company->getSmallBusiness() ? [] : $this->countries->get($company->getCountryCode())->getVatRates(new \DateTimeImmutable($date)) as $known) {
-			if ($known->key === 'standard') {
-				$rate = $known->rate;
-			}
-		}
 		$amount = Money::ofMinor(-$entry->getAmount(), $entry->getCurrency())->toDecimalString();
-		// "0": the rate is only the usual one, that of the last receipt of the supplier is better
+		// No VAT without a receipt that shows it: contributions, insurance and rent often have none.
+		// Only the last checked receipt of the supplier says better.
 		$input = ['supplierName' => $name, 'warnings' => ['guessed'], 'lines' => [['category' => 'other', 'amount' => $amount, 'vatRate' => '0']]];
 		$checked = $name === '' ? null : $this->expenseMapper->findLatestChecked($entry->getCompanyId(), null, $name);
 		if ($checked !== null) {
 			$input = SupplierMemory::apply($input, $checked, $this->expenseLines->findByExpense($entry->getCompanyId(), (int)$checked->getId()));
-		} else {
-			$input['lines'][0]['vatRate'] = $rate;
 		}
 		unset($input['warnings']);
 		if (($input['paymentMethod'] ?? 'cash') === 'cash') {

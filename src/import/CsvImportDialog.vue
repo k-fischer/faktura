@@ -248,6 +248,12 @@ const buttons = computed(() => [
 	gap: 8px 16px;
 }
 
+/* The select brings a minimum width of its own that is wider than a column */
+.csvimport__grid :deep(.v-select.select) {
+	min-width: 0;
+	width: 100%;
+}
+
 .csvimport__muted,
 .csvimport__exists {
 	color: var(--color-text-maxcontrast);

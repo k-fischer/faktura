@@ -42,6 +42,7 @@
 {% endif %}
 
 {% if paymentDetails %}
+{% if paymentDetails.cashDiscount %}<div class="notes"><p>{{ paymentDetails.cashDiscount }}</p></div>{% endif %}
 <table class="pay"><tr>
 	<td class="text">
 		<h2>{{ t.payment_heading }}</h2>
