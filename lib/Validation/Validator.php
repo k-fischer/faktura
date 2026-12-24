@@ -88,9 +88,9 @@ final class Validator {
 			return $value;
 		}
 		return $this->fail($field, match (true) {
-			$prefix === 'DE' => 'A German VAT ID has 9 digits after DE, e.g. DE123456789',
-			$prefix === 'AT' => 'An Austrian VAT ID has 8 digits after ATU, e.g. ATU12345678',
-			preg_match('/^\d/', $value) === 1 => 'The VAT ID starts with the country code, e.g. DE123456789 or ATU12345678',
+			$prefix === 'DE' => 'A German VAT ID has 9 digits after DE, e.g. DE123456788',
+			$prefix === 'AT' => 'An Austrian VAT ID has 8 digits after ATU, e.g. ATU12345675',
+			preg_match('/^\d/', $value) === 1 => 'The VAT ID starts with the country code, e.g. DE123456788 or ATU12345675',
 			default => 'Invalid VAT ID',
 		});
 	}

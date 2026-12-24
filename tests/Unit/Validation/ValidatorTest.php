@@ -52,12 +52,12 @@ final class ValidatorTest extends TestCase {
 	}
 
 	public static function vatIdErrors(): iterable {
-		yield ['DE12345678', 'A German VAT ID has 9 digits after DE, e.g. DE123456789'];
-		yield ['DE1234567890', 'A German VAT ID has 9 digits after DE, e.g. DE123456789'];
-		yield ['ATU1234567', 'An Austrian VAT ID has 8 digits after ATU, e.g. ATU12345678'];
-		yield ['AT12345678', 'An Austrian VAT ID has 8 digits after ATU, e.g. ATU12345678'];
-		yield ['123456789', 'The VAT ID starts with the country code, e.g. DE123456789 or ATU12345678'];
-		yield ['12/345/67890', 'The VAT ID starts with the country code, e.g. DE123456789 or ATU12345678'];
+		yield ['DE12345678', 'A German VAT ID has 9 digits after DE, e.g. DE123456788'];
+		yield ['DE1234567890', 'A German VAT ID has 9 digits after DE, e.g. DE123456788'];
+		yield ['ATU1234567', 'An Austrian VAT ID has 8 digits after ATU, e.g. ATU12345675'];
+		yield ['AT12345678', 'An Austrian VAT ID has 8 digits after ATU, e.g. ATU12345675'];
+		yield ['123456789', 'The VAT ID starts with the country code, e.g. DE123456788 or ATU12345675'];
+		yield ['12/345/67890', 'The VAT ID starts with the country code, e.g. DE123456788 or ATU12345675'];
 		yield ['CHE1', 'Invalid VAT ID'];
 	}
 
