@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Quotes no longer show a service date if none was entered.
 - Company settings: after saving with missing fields, the view moves to the first of them.
 - The counters in the navigation are shown right away, not only after a click on the entry.
+- Customers, articles and vehicles: the edit dialog no longer moves the cursor to the first field when you are already typing in another one.
 - Expenses: wrong fields are named in plain words, and the right line is marked if there is one without an amount above it.
 - Payments: the suggested amount uses the decimal separator of the language.
 - Long customer names no longer push the amounts out of view; the tax column of the advance VAT return is visible again.

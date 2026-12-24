@@ -310,7 +310,7 @@ test('from the order confirmation over a down payment to the final invoice with 
 	await expect(page.getByRole('region', { name: 'Gesamt' })).toContainText(new RegExp(eur('840,00')))
 	await page.getByText('Weitere Angaben').click()
 	await page.getByRole('textbox', { name: 'Skonto in %' }).fill('3')
-	await page.getByRole('textbox', { name: 'bei Zahlung binnen (Tagen)' }).fill('7')
+	await page.getByRole('spinbutton', { name: 'bei Zahlung binnen (Tagen)' }).fill('7')
 	await expect(page.getByRole('region', { name: 'Gesamt' })).toContainText(new RegExp(eur('814,80')))
 	await finalize()
 	await page.getByRole('textbox', { name: 'Betrag' }).fill('814,80')
