@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 **Please note when updating**
 - **Reversed expenses:** a reversal dated before the receipt date of its expense now counts on the receipt date. The VAT return and the accounting export of both months can show other figures than before. If you have such a reversal, compare them with what you filed.
-- **Automations and AI assistants (MCP):** `list_documents` returns `{total, documents}` instead of a plain list. Unknown or misspelled fields are refused, `create_customer` needs a `countryCode`, and amounts with more than two decimal places, such as "1.200", are refused.
+- **Automations and AI assistants (MCP):** `list_documents` returns `{total, documents}` instead of a plain list. Unknown or misspelled fields are refused, `create_customer` needs a `countryCode`, and amounts of expenses, fixed costs and bank assignments with more than two decimal places, such as "1.200", are refused.
 - **Automatic reminders:** open rests below 5.00 are no longer reminded if the customer has paid more than that. The limit can be changed under "More settings" in the reminder settings.
 - **Recurring invoices and fixed costs:** periods missed during a pause are left out and no longer billed afterwards.
 
