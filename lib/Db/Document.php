@@ -100,6 +100,9 @@ use OCP\AppFramework\Db\Entity;
  * @method void setUpdatedAt(int $updatedAt)
  */
 class Document extends Entity implements \JsonSerializable {
+	/** No invoices: they get their number when they are sent, and count for no tax */
+	public const PAPERS = ['quote', 'order_confirmation', 'delivery_note'];
+
 	protected int $companyId = 0;
 	protected string $type = '';
 	protected string $status = '';
@@ -188,6 +191,10 @@ class Document extends Entity implements \JsonSerializable {
 		$this->addType('createdBy', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');
+	}
+
+	public function isPaper(): bool {
+		return in_array($this->type, self::PAPERS, true);
 	}
 
 	public function jsonSerialize(): array {

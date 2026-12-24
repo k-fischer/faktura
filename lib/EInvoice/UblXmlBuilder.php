@@ -71,7 +71,7 @@ final class UblXmlBuilder {
 		if (!$creditNote && $d->dueDate !== null) {
 			$this->cbc($root, 'DueDate', $d->dueDate->format('Y-m-d'));
 		}
-		$this->cbc($root, $creditNote ? 'CreditNoteTypeCode' : 'InvoiceTypeCode', $d->typeCode());
+		$this->cbc($root, $creditNote ? 'CreditNoteTypeCode' : 'InvoiceTypeCode', $d->typeCode($xrechnung));
 
 		// Peppol allows a single document note (PEPPOL-EN16931-R002)
 		$notes = [];

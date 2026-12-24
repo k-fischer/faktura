@@ -40,7 +40,7 @@ final class RzlWriter {
 		// Revenue lines of one document form one (split) booking
 		$groups = [];
 		foreach ($bookings as $b) {
-			$key = in_array($b->kind, ['invoice', 'credit_note', 'discount'], true) ? $b->kind . ':' . $b->number . ($b->kind === 'discount' ? ':' . $b->date . ':' . (int)$b->debit : '') : spl_object_id($b);
+			$key = in_array($b->kind, ['invoice', 'credit_note', 'discount'], true) ? $b->kind . ':' . $b->number . ':' . $b->date . ($b->kind === 'discount' ? ':' . (int)$b->debit : '') : spl_object_id($b);
 			$groups[$key][] = $b;
 		}
 		foreach ($groups as $group) {

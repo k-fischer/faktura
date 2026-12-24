@@ -84,7 +84,7 @@ final class BackupTables {
 	 */
 	public const REFERENCES = [
 		'faktura_documents' => ['customer_id' => 'faktura_customers', 'referenced_document_id' => 'faktura_documents', 'source_document_id' => 'faktura_documents'],
-		'faktura_document_lines' => ['document_id' => 'faktura_documents', 'article_id' => 'faktura_articles'],
+		'faktura_document_lines' => ['document_id' => 'faktura_documents', 'article_id' => 'faktura_articles', 'deducts_document_id' => 'faktura_documents'],
 		'faktura_document_taxes' => ['document_id' => 'faktura_documents'],
 		'faktura_recurring' => ['template_id' => 'faktura_documents', 'last_document_id' => 'faktura_documents'],
 		'faktura_payments' => ['document_id' => 'faktura_documents', 'bank_account_id' => 'faktura_bank_accounts', 'reverses_id' => 'faktura_payments', 'discount_of' => 'faktura_payments'],

@@ -41,6 +41,8 @@ class NumberRangeService {
 		'invoice' => 'RE-{YYYY}-{NNNN}',
 		'credit_note' => 'RK-{YYYY}-{NNNN}',
 		'quote' => 'AN-{YYYY}-{NNNN}',
+		'order_confirmation' => 'AU-{YYYY}-{NNNN}',
+		'delivery_note' => 'LS-{YYYY}-{NNNN}',
 		'expense' => 'AB-{YYYY}-{NNNN}',
 		'cash' => 'KB-{YYYY}-{NNNN}',
 		// Not legally required to be gapless, but sequential numbers are expected
@@ -48,10 +50,10 @@ class NumberRangeService {
 	];
 
 	/** Ranges a company can set up itself. The cash book keeps its own, it must not be renumbered. */
-	public const CONFIGURABLE = ['invoice', 'credit_note', 'quote', 'expense', self::TYPE_CUSTOMER];
+	public const CONFIGURABLE = ['invoice', 'credit_note', 'quote', 'order_confirmation', 'delivery_note', 'expense', self::TYPE_CUSTOMER];
 
 	/** Without a legal need for gapless numbers, so numbers may be skipped at any time */
-	private const MAY_SKIP = ['quote', self::TYPE_CUSTOMER];
+	private const MAY_SKIP = ['quote', 'order_confirmation', 'delivery_note', self::TYPE_CUSTOMER];
 
 	private const MAX_NEXT = 99_999_999;
 

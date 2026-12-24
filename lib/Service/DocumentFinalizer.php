@@ -63,6 +63,7 @@ class DocumentFinalizer {
 		private DirectDebitTerms $directDebitTerms,
 		private PaymentService $payments,
 		private AuditLogEntryMapper $auditEntries,
+		private DownPayments $downPayments,
 	) {
 	}
 
@@ -104,6 +105,7 @@ class DocumentFinalizer {
 				throw new FinalizationException('total', 'The total must not be negative. Use a credit note (with positive amounts) to correct an invoice.');
 			}
 			$this->assertConsistent($company, $document);
+			$this->downPayments->assertDeductible($document, $lines);
 			$this->storeTaxes($companyId, $documentId, $vat, $this->exemptionReasons($document));
 
 			$now = $this->time->getTime();
@@ -420,7 +422,8 @@ class DocumentFinalizer {
 				'quantity_e6' => $l->getQuantityE6(), 'unit_code' => $l->getUnitCode(),
 				'unit_price_e6' => $l->getUnitPriceE6(), 'discount_percent_e6' => $l->getDiscountPercentE6(),
 				'vat_category' => $l->getVatCategory(), 'vat_rate_e6' => $l->getVatRateE6(), 'net_amount' => $l->getNetAmount(),
-			] + (($l->getOrderPosition() ?? '') !== '' ? ['order_position' => $l->getOrderPosition()] : []), $lines),
+			] + (($l->getOrderPosition() ?? '') !== '' ? ['order_position' => $l->getOrderPosition()] : [])
+				+ ($l->getDeductsDocumentId() !== null ? ['deducts_document_id' => $l->getDeductsDocumentId()] : []), $lines),
 			'taxes' => array_map(static fn (DocumentTax $t): array => [
 				'vat_category' => $t->getVatCategory(), 'vat_rate_e6' => $t->getVatRateE6(),
 				'base_amount' => $t->getBaseAmount(), 'tax_amount' => $t->getTaxAmount(),

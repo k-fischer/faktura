@@ -57,8 +57,9 @@ class VatReturnService {
 		$fieldOf = static fn (array $r): ?string => $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
 		$rows = [];
 		foreach ($this->taxes->findIssuedForVatReturn($companyId, $from, $to) as $r) {
-			// Some fields follow the invoice date, also when the VAT is due on payment
-			if (!$cash || in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
+			// Some fields follow the invoice date, also when the VAT is due on payment.
+			// The VAT of a down payment is always due when it is paid (AT § 19 Abs. 2, DE § 13 Abs. 1 Nr. 1a UStG).
+			if ((!$cash && !$r['prepayment']) || in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
 				$sign = $r['type'] === 'credit_note' ? -1 : 1;
 				$rows[] = ['base' => $sign * $r['base'], 'tax' => $sign * $r['tax']] + $r;
 			}
@@ -73,9 +74,9 @@ class VatReturnService {
 				}
 			}
 		}
-		foreach ($cash ? $this->paidTaxes->between($companyId, $from, $to) : [] as $r) {
+		foreach ($this->paidTaxes->between($companyId, $from, $to) as $r) {
 			// Paid beyond the invoice (dunning fee, overpayment): no turnover
-			if ($r['category'] !== PaidTaxes::EXCESS && !in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
+			if (($cash || $r['prepayment']) && $r['category'] !== PaidTaxes::EXCESS && !in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
 				$rows[] = $r;
 			}
 		}

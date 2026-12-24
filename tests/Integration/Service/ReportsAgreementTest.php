@@ -9,11 +9,15 @@ namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Backup\BackupTables;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\Document;
+use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AccountingExportService;
 use OCA\Faktura\Service\AssetService;
 use OCA\Faktura\Service\CashBasisService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
+use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\PaymentService;
@@ -144,7 +148,7 @@ final class ReportsAgreementTest extends TestCase {
 		try {
 			$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '100', 'paidOn' => $this->today, 'withDiscount' => true]);
 			self::fail('more than the agreed discount');
-		} catch (\OCA\Faktura\Exception\ValidationException $e) {
+		} catch (ValidationException $e) {
 			self::assertArrayHasKey('withDiscount', $e->errors);
 		}
 		$payment = $payments->add(self::USER, $this->companyId, $invoice, ['amount' => '115.43', 'paidOn' => $this->today, 'withDiscount' => true]);
@@ -163,6 +167,83 @@ final class ReportsAgreementTest extends TestCase {
 		$payments->delete(self::USER, $this->companyId, (int)$payment->getId());
 		self::assertSame([], $payments->list(self::USER, $this->companyId, $invoice));
 		self::assertSame(1900, $this->vatReturn()['fields']['81']['tax']);
+	}
+
+	/**
+	 * Quote over 1,000 + 200 net, 30 % down payment, final invoice: the VAT of
+	 * the down payment is due when it is paid, and together the two invoices
+	 * report the order once.
+	 */
+	public function testDownPaymentAndFinalInvoice(): void {
+		$documents = Server::get(DocumentService::class);
+		$payments = Server::get(PaymentService::class);
+		$this->change(static fn ($c) => $c->setVatCashBasis(false));
+		$customer = $this->customer('DE');
+		$quote = $documents->create(self::USER, $this->companyId, ['type' => 'quote', 'customerId' => $customer, 'lines' => [
+			['name' => 'Arbeit', 'quantity' => '10', 'unitCode' => 'HUR', 'unitPrice' => '100', 'vatRateKey' => 'standard'],
+			['name' => 'Buch', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '200', 'vatRateKey' => 'reduced_7'],
+		]]);
+		$order = $documents->derive(self::USER, $this->companyId, (int)$quote->getId(), 'order_confirmation');
+		self::assertSame('accepted', $documents->get(self::USER, $this->companyId, (int)$quote->getId())['document']->getStatus());
+		$down = $documents->downPayment(self::USER, $this->companyId, (int)$order->getId(), ['percent' => '30']);
+		$order = $documents->get(self::USER, $this->companyId, (int)$order->getId())['document'];
+		self::assertSame('sent', $order->getStatus());
+		self::assertStringStartsWith('AU-', (string)$order->getNumber());
+		self::assertSame([36000, 5700 + 420], [$down->getNetTotal(), $down->getTaxTotal()]);
+		$down = $documents->finalize(self::USER, $this->companyId, (int)$down->getId());
+
+		// Issued only: no VAT yet, nothing to deduct
+		self::assertArrayNotHasKey('81', $this->vatReturn()['fields']);
+		self::assertSame([], $this->export());
+		$early = $documents->derive(self::USER, $this->companyId, (int)$order->getId(), 'invoice');
+		self::assertSame(120000, $early->getNetTotal());
+		$documents->delete(self::USER, $this->companyId, (int)$early->getId());
+
+		$payments->add(self::USER, $this->companyId, (int)$down->getId(), ['amount' => '421.20', 'paidOn' => $this->today]);
+		$f = $this->vatReturn()['fields'];
+		self::assertSame([[30000, 5700], [6000, 420]], [[$f['81']['base'], $f['81']['tax']], [$f['86']['base'], $f['86']['tax']]]);
+		self::assertCount(3, $this->export(), 'payment and its revenue in two rates');
+
+		// The final invoice may start from the quote as well: same order
+		$final = $documents->derive(self::USER, $this->companyId, (int)$quote->getId(), 'invoice');
+		self::assertSame(['Schlussrechnung', 84000, 13300 + 980], [$final->getTitle(), $final->getNetTotal(), $final->getTaxTotal()]);
+		$again = $documents->derive(self::USER, $this->companyId, (int)$order->getId(), 'invoice');
+		self::assertSame(120000, $again->getNetTotal(), 'deducted only once');
+		$input = DocumentService::copyInput($final, $documents->get(self::USER, $this->companyId, (int)$final->getId())['lines']);
+		$documents->update(self::USER, $this->companyId, (int)$again->getId(), $input);
+		$partial = $input;
+		array_pop($partial['lines']);
+		$documents->update(self::USER, $this->companyId, (int)$final->getId(), $partial);
+		$refused = function (Document $document, string $message) use ($documents): void {
+			try {
+				$documents->finalize(self::USER, $this->companyId, (int)$document->getId());
+				self::fail($message);
+			} catch (FinalizationException $e) {
+				self::assertStringContainsString($message, $e->getMessage());
+			}
+		};
+		$refused($final, 'must be deducted in full');
+		$documents->update(self::USER, $this->companyId, (int)$final->getId(), $input);
+		$final = $documents->finalize(self::USER, $this->companyId, (int)$final->getId());
+		$refused($again, 'already deducted');
+
+		$f = $this->vatReturn()['fields'];
+		self::assertSame([[100000, 19000], [20000, 1400]], [[$f['81']['base'], $f['81']['tax']], [$f['86']['base'], $f['86']['tax']]]);
+		$payments->add(self::USER, $this->companyId, (int)$final->getId(), ['amount' => '982.80', 'paidOn' => $this->today]);
+		$s = $this->summary();
+		self::assertSame([140400, 20400], [$s['income']['gross'], $s['income']['tax']]);
+	}
+
+	public function testDeliveryNoteHasNoAmounts(): void {
+		$documents = Server::get(DocumentService::class);
+		$invoice = $this->document($this->customer('DE'), [['100', 'standard']]);
+		$note = $documents->derive(self::USER, $this->companyId, $invoice, 'delivery_note');
+		$note = $documents->setQuoteStatus(self::USER, $this->companyId, (int)$note->getId(), 'sent');
+		self::assertStringStartsWith('LS-', (string)$note->getNumber());
+		self::assertStringStartsWith('%PDF', Server::get(DocumentPreviewService::class)->pdf(self::USER, $this->companyId, (int)$note->getId())['pdf']);
+		self::assertSame(1900, $this->vatReturn()['fields']['81']['tax'] ?? 1900);
+		$this->expectException(FinalizationException::class);
+		$documents->finalize(self::USER, $this->companyId, (int)$note->getId());
 	}
 
 	public function testOverpaymentIsIncomeWithoutVat(): void {

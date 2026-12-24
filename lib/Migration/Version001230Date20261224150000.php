@@ -32,6 +32,11 @@ class Version001230Date20261224150000 extends SimpleMigrationStep {
 			$documents->addColumn('source_document_id', Types::BIGINT, ['notnull' => false, 'unsigned' => true]);
 			$documents->addIndex(['company_id', 'source_document_id'], 'faktura_doc_source');
 		}
+		$lines = $schema->getTable('faktura_document_lines');
+		if (!$lines->hasColumn('deducts_document_id')) {
+			$lines->addColumn('deducts_document_id', Types::BIGINT, ['notnull' => false, 'unsigned' => true]);
+			$lines->addIndex(['company_id', 'deducts_document_id'], 'faktura_dline_deducts');
+		}
 		$companies = $schema->getTable('faktura_companies');
 		if (!$companies->hasColumn('discount_percent_e6')) {
 			$companies->addColumn('discount_percent_e6', Types::BIGINT, ['notnull' => false]);

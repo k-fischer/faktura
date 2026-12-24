@@ -97,7 +97,7 @@ class EbInterfaceWriter {
 		$root = $this->dom->createElementNS(self::XML_NAMESPACE, 'Invoice');
 		$this->dom->appendChild($root);
 		$root->setAttribute('GeneratingSystem', self::GENERATING_SYSTEM);
-		$root->setAttribute('DocumentType', $isCreditNote ? 'CreditMemo' : 'Invoice');
+		$root->setAttribute('DocumentType', $isCreditNote ? 'CreditMemo' : ($document->getPrepayment() ? 'InvoiceForAdvancePayment' : 'Invoice'));
 		$root->setAttribute('InvoiceCurrency', $currency);
 		$title = $this->documentTitle($document, $language);
 		if ($title !== null) {

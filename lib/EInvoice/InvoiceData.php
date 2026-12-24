@@ -17,7 +17,7 @@ use OCA\Faktura\Money\Money;
  */
 final class InvoiceData {
 	/**
-	 * @param 'invoice'|'credit_note' $type
+	 * @param 'invoice'|'credit_note'|'quote'|'order_confirmation'|'delivery_note' $type
 	 * @param array<string, mixed> $seller company snapshot
 	 * @param array<string, mixed> $buyer customer snapshot
 	 * @param list<InvoiceLine> $lines
@@ -54,9 +54,9 @@ final class InvoiceData {
 	) {
 	}
 
-	/** UNTDID 1001: 380 commercial invoice, 386 prepayment invoice, 381 credit note (positive amounts). */
-	public function typeCode(): string {
-		return $this->type === 'credit_note' ? '381' : ($this->prepayment ? '386' : '380');
+	/** UNTDID 1001: 380 commercial invoice, 386 prepayment invoice, 381 credit note (positive amounts). XRechnung does not allow 386 (BR-DE-17). */
+	public function typeCode(bool $xrechnung = false): string {
+		return $this->type === 'credit_note' ? '381' : ($this->prepayment && !$xrechnung ? '386' : '380');
 	}
 
 	/**

@@ -41,7 +41,7 @@ final class CiiXmlBuilder {
 		$this->checkRequirements($d, $xrechnung);
 
 		$doc = ZugferdDocumentBuilder::createNew($xrechnung ? ZugferdProfiles::PROFILE_XRECHNUNG_3 : ZugferdProfiles::PROFILE_EN16931);
-		$doc->setDocumentInformation($d->number, $d->typeCode(), $d->issueDate, $d->currency, null, $d->language);
+		$doc->setDocumentInformation($d->number, $d->typeCode($xrechnung), $d->issueDate, $d->currency, null, $d->language);
 
 		// Free text notes (BT-22)
 		foreach ([$d->introText, $d->outroText] as $text) {

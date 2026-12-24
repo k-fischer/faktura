@@ -79,7 +79,15 @@ class BookingCollector {
 		$warnings = [];
 		$companyId = (int)$company->getId();
 
-		foreach ($this->taxes->findIssuedForExport($companyId, $from, $to) as $row) {
+		// A down payment becomes revenue when it is paid, as its VAT is due then
+		$paidDown = [];
+		foreach ($this->paidTaxes->between($companyId, $from, $to) as $t) {
+			if ($t['prepayment'] && $t['category'] !== PaidTaxes::EXCESS) {
+				$paidDown[] = ['type' => 'invoice', 'due_date' => null] + $t;
+			}
+		}
+		$issued = array_filter($this->taxes->findIssuedForExport($companyId, $from, $to), static fn (array $row): bool => !$row['prepayment']);
+		foreach ([...$issued, ...$paidDown] as $row) {
 			// Documents are only exempt when they were issued as a small business, whatever the company is now
 			$case = $row['category'] === 'E' ? 'small_business' : self::revenueCase($row['category'], (string)($row['customer']['country_code'] ?? ''), $company);
 			$rate = ScaledDecimal::toString($row['rate_e6']);
