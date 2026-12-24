@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Quotes have a date "Valid until", in the PDF, the list and the e-mail. Sent quotes past that date are shown as expired.
 - "Copy to a new draft" for invoices and quotes, in the lists and in the document. Dates are not copied.
 - New customers can be created directly in an invoice or quote.
+- Order confirmations and delivery notes, in the new view "Orders" and from a quote. An invoice can be made from both. Delivery notes show no prices.
+- Down payment invoices from a quote or an order confirmation. The final invoice deducts paid down payments per VAT rate, and Faktura says which ones are not deducted and why. The VAT of a down payment is due when it is paid, also with accrual taxation.
+- Cash discount (Skonto): percentage and days per invoice, with a default in the company settings. It is printed on the PDF and part of the e-invoices. A payment with the discount deducted closes the invoice, by hand or in the bank matching; turnover, VAT and the booking export are reduced by it.
+- Bank: a debit can be recorded as an expense, either a new draft with the data of the bank or one that is already there. Without an earlier receipt of the supplier the draft has 0 % VAT, so no input tax is claimed by accident.
+- Import of customers and articles from a CSV file, with column mapping and a check before anything is saved. What is already there is not created twice.
+- Expenses: search, and filters for drafts, booked ones and those without a receipt.
+- Overview: expenses of the month, profit of the year so far, and expenses next to the turnover in the chart.
+- MCP tools: drafts of order confirmations and delivery notes, cash discount on invoices.
 
 ### Changed
 - Austrian companies: input tax on vehicle costs is no longer preselected as deductible, with a hint on the exceptions (§ 12 Abs. 2 Z 2 lit. b UStG). This applies to expenses, fixed costs and purchases in the cash book, and in the API and MCP tools when `deductible` is not given. Please check vehicle costs that are already recorded.
