@@ -27,6 +27,7 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\MappingRequiredException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Money\Money;
+use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Payment\Import\BankStatement;
 use OCA\Faktura\Payment\Import\BankTransaction;
 use OCA\Faktura\Payment\Import\CamtArchive;
@@ -424,6 +425,7 @@ class BankImportService {
 				'customerName' => $snapshot['name'] ?? '', 'issueDate' => substr((string)$d->getIssueDate(), 0, 10),
 				'dueDate' => $d->getDueDate() !== null ? substr($d->getDueDate(), 0, 10) : null,
 				'grossTotal' => $d->getGrossTotal(), 'openAmount' => PaymentService::openAmount($d), 'currency' => $d->getCurrency(),
+				'discountAmount' => CashDiscount::amount($d), 'discountUntil' => CashDiscount::until($d),
 			];
 		}, $this->documents->findUnpaid($companyId));
 	}
@@ -431,7 +433,7 @@ class BankImportService {
 	/**
 	 * Books an open entry on one or more documents, as chosen by the user.
 	 *
-	 * @param list<array{documentId?: mixed, amount?: mixed}> $allocations amount as decimal string
+	 * @param list<array{documentId?: mixed, amount?: mixed, withDiscount?: mixed}> $allocations amount as decimal string; withDiscount: the rest is the agreed cash discount
 	 */
 	public function confirm(string $userId, int $companyId, int $entryId, array $allocations): BankEntry {
 		$this->access->requireEditor($userId, $companyId);
@@ -478,7 +480,8 @@ class BankImportService {
 				$cents = intdiv((int)$amountE6, 10000);
 				$sum += $cents;
 				$item = OpenItems::of($document);
-				$items[] = new Allocation($item, Money::ofMinor($cents, $entry->getCurrency()));
+				$discount = ($input['withDiscount'] ?? false) === true ? PaymentService::discountFor($document, $cents, "allocations.$i.withDiscount") : 0;
+				$items[] = new Allocation($item, Money::ofMinor($cents, $entry->getCurrency()), $discount > 0 ? Money::ofMinor($discount, $entry->getCurrency()) : null);
 			}
 			if ($sum > $available) {
 				throw new ValidationException(['allocations' => 'The amounts exceed the transaction']);
@@ -1010,7 +1013,7 @@ class BankImportService {
 		foreach ($allocations as $allocation) {
 			$this->paymentService->record(
 				(int)$entry->getCompanyId(), $allocation->item->documentId, $allocation->amount->getMinor(),
-				$paidOn, $method, $reference, $entry->getFingerprint(), $userId, $entry->getBankAccountId(),
+				$paidOn, $method, $reference, $entry->getFingerprint(), $userId, $entry->getBankAccountId(), discount: $allocation->discount?->getMinor() ?? 0,
 			);
 			$customerId ??= $this->documents->findInCompany($entry->getCompanyId(), $allocation->item->documentId)->getCustomerId();
 		}
@@ -1031,11 +1034,14 @@ class BankImportService {
 			return $items;
 		}
 		$left = $item->openAmount->minus($allocation->amount);
+		if ($allocation->discount !== null) {
+			$left = $left->minus($allocation->discount);
+		}
 		if ($left->getMinor() <= 0) {
 			unset($items[$item->documentId]);
 			return $items;
 		}
-		$items[$item->documentId] = new OpenItem($item->documentId, $item->documentNumber, $left, $item->type, $item->customerNames, $item->customerIbans, $item->dueDate);
+		$items[$item->documentId] = new OpenItem($item->documentId, $item->documentNumber, $left, $item->type, $item->customerNames, $item->customerIbans, $item->dueDate, $item->discount, $item->discountUntil);
 		return $items;
 	}
 
@@ -1050,6 +1056,7 @@ class BankImportService {
 				'customerName' => $a->item->customerNames[0] ?? '',
 				'amount' => $a->amount->getMinor(),
 				'openAmount' => $a->item->openAmount->getMinor(),
+				'discount' => $a->discount?->getMinor() ?? 0,
 			], $p->allocations),
 		];
 	}

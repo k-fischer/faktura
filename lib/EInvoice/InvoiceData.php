@@ -22,6 +22,7 @@ final class InvoiceData {
 	 * @param array<string, mixed> $buyer customer snapshot
 	 * @param list<InvoiceLine> $lines
 	 * @param list<array{category: string, rate: string, base: Money, tax: Money, exemption?: ?string}> $taxes
+	 * @param ?array{percent: string, days: int, until: DateTimeImmutable, amount: Money} $cashDiscount
 	 */
 	public function __construct(
 		public readonly string $type,
@@ -48,12 +49,14 @@ final class InvoiceData {
 		public readonly ?string $referencedNumber = null,
 		public readonly ?DateTimeImmutable $referencedIssueDate = null,
 		public readonly ?DateTimeImmutable $validUntil = null,
+		public readonly ?array $cashDiscount = null,
+		public readonly bool $prepayment = false,
 	) {
 	}
 
-	/** UNTDID 1001: 380 commercial invoice, 381 credit note (positive amounts). */
+	/** UNTDID 1001: 380 commercial invoice, 386 prepayment invoice, 381 credit note (positive amounts). */
 	public function typeCode(): string {
-		return $this->type === 'credit_note' ? '381' : '380';
+		return $this->type === 'credit_note' ? '381' : ($this->prepayment ? '386' : '380');
 	}
 
 	/**

@@ -431,6 +431,11 @@ class InvoicePdfRenderer {
 			$iban = (string)($d->seller['iban'] ?? '');
 			// Without an IBAN there is no account "below" to refer to
 			$payment = sprintf($t[$iban !== '' ? 'payment' : 'payment_no_account'], $f->date($d->dueDate), $d->number);
+			if ($d->cashDiscount !== null) {
+				$c = $d->cashDiscount;
+				$percent = ($d->language === 'en' ? $c['percent'] : str_replace('.', ',', $c['percent'])) . ' %';
+				$payment .= ' ' . sprintf($t['cash_discount'], $f->date($c['until']), $percent, $f->money($c['amount']), $f->money($d->grossTotal->minus($c['amount'])));
+			}
 			if ($iban !== '' && !$d->grossTotal->isZero()) {
 				$paymentDetails = [
 					'amount' => $f->money($d->grossTotal),

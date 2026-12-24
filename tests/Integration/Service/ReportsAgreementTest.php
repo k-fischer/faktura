@@ -137,6 +137,34 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame([11900, 1900], [$s['income']['gross'], $s['income']['tax']]);
 	}
 
+	/** 119 with 3 % discount: 115.43 arrive, net and VAT shrink with both VAT methods, and the account of the customer is even */
+	public function testCashDiscountLowersTurnoverAndVat(): void {
+		$invoice = $this->document($this->customer('DE'), [['100', 'standard']], ['type' => 'invoice', 'discountPercent' => '3', 'discountDays' => '7']);
+		$payments = Server::get(PaymentService::class);
+		try {
+			$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '100', 'paidOn' => $this->today, 'withDiscount' => true]);
+			self::fail('more than the agreed discount');
+		} catch (\OCA\Faktura\Exception\ValidationException $e) {
+			self::assertArrayHasKey('withDiscount', $e->errors);
+		}
+		$payment = $payments->add(self::USER, $this->companyId, $invoice, ['amount' => '115.43', 'paidOn' => $this->today, 'withDiscount' => true]);
+		$document = Server::get(DocumentService::class)->get(self::USER, $this->companyId, $invoice)['document'];
+		self::assertSame(['paid', 11900], [$document->getPaymentStatus(), $document->getPaidTotal()]);
+		foreach ([true, false] as $cashBasis) {
+			$this->change(static fn ($c) => $c->setVatCashBasis($cashBasis));
+			$f = $this->vatReturn()['fields'];
+			self::assertSame([9700, 1843], [$f['81']['base'], $f['81']['tax']], $cashBasis ? 'cash basis' : 'accrual');
+		}
+		$s = $this->summary();
+		self::assertSame([11543, 1843, 1], [$s['income']['gross'], $s['income']['tax'], $s['income']['count']]);
+		self::assertSame([['119,00', 'S', '10000', '8400', ''], ['115,43', 'S', '1200', '10000', ''], ['3,57', 'H', '10000', '8400', '']], $this->export());
+
+		// Without the payment there is no discount either
+		$payments->delete(self::USER, $this->companyId, (int)$payment->getId());
+		self::assertSame([], $payments->list(self::USER, $this->companyId, $invoice));
+		self::assertSame(1900, $this->vatReturn()['fields']['81']['tax']);
+	}
+
 	public function testOverpaymentIsIncomeWithoutVat(): void {
 		$invoice = $this->document($this->customer('DE'), [['1000', 'standard']]);
 		$this->pay($invoice, '700');

@@ -133,6 +133,35 @@ final class BankImportServiceTest extends TestCase {
 		self::assertSame($b->getNumber(), array_values(array_filter($booked, static fn ($e) => $e['amount'] === 3000))[0]['payments'][0]['documentNumber']);
 	}
 
+	public function testPaymentLessCashDiscountSettlesTheInvoice(): void {
+		$documents = Server::get(DocumentService::class);
+		$template = $this->invoice();
+		$make = function () use ($documents, $template): Document {
+			$draft = $documents->copy(self::USER, $this->companyId, (int)$template->getId());
+			$input = ['type' => 'invoice', 'discountPercent' => '2', 'discountDays' => '14'] + DocumentService::copyInput($draft, $documents->get(self::USER, $this->companyId, (int)$draft->getId())['lines']);
+			$documents->update(self::USER, $this->companyId, (int)$draft->getId(), $input);
+			return $documents->finalize(self::USER, $this->companyId, (int)$draft->getId());
+		};
+		$invoice = $make();
+		$reduced = $invoice->getGrossTotal() - \OCA\Faktura\Payment\CashDiscount::amount($invoice);
+		$amount = number_format($reduced / 100, 2, '.', '');
+		$service = Server::get(BankImportService::class);
+		$result = $service->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry($amount, 'Rechnung ' . $invoice->getNumber(), 'SKONTO-1')));
+		self::assertSame(1, $result['import']->getBookedCount());
+		self::assertSame('paid', $this->reload($invoice)->getPaymentStatus());
+
+		// Undoing the transaction takes the discount back as well
+		$entry = $service->entries(self::USER, $this->companyId, 'booked')[0];
+		$service->reopen(self::USER, $this->companyId, $entry['id']);
+		self::assertSame(['open', 0], [$this->reload($invoice)->getPaymentStatus(), $this->reload($invoice)->getPaidTotal()]);
+		$open = $service->entries(self::USER, $this->companyId, 'open')[0];
+		self::assertContains('amount_discount', $open['proposals'][0]['reasons']);
+		self::assertSame($invoice->getGrossTotal() - $reduced, $open['proposals'][0]['allocations'][0]['discount']);
+		// By hand without the discount: the rest stays open
+		$service->confirm(self::USER, $this->companyId, $open['id'], [['documentId' => $invoice->getId(), 'amount' => $amount]]);
+		self::assertSame('partial', $this->reload($invoice)->getPaymentStatus());
+	}
+
 	public function testZipArchiveWithSeveralStatements(): void {
 		$a = $this->invoice('100');
 		$day1 = self::camt(self::entry('120.00', 'Rechnung ' . $a->getNumber(), 'R1'));

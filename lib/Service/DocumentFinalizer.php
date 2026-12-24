@@ -117,6 +117,11 @@ class DocumentFinalizer {
 			if ($directDebit === null && $document->getPaymentMeans() === 'direct_debit') {
 				throw new FinalizationException('direct_debit', 'The invoice is to be paid by direct debit, but the customer has no usable SEPA mandate (or the creditor identifier or IBAN of the company is missing).');
 			}
+			if ($directDebit !== null) {
+				// We collect the full amount, so there is nothing to deduct
+				$document->setDiscountPercentE6(null);
+				$document->setDiscountDays(null);
+			}
 			$document->setCustomerSnapshot(CanonicalJson::encode(self::customerSnapshot($customer, $directDebit)));
 			$document->setNumber($this->numberRanges->next($companyId, $document->getType(), $issueDate));
 			$document->setStatus('final');
@@ -404,6 +409,9 @@ class DocumentFinalizer {
 			'small_business' => (bool)$d->getSmallBusiness(), 'title' => $d->getTitle(),
 			'intro_text' => $d->getIntroText(), 'outro_text' => $d->getOutroText(),
 			'buyer_reference' => $d->getBuyerReference(), 'referenced_document_id' => $d->getReferencedDocumentId(),
+			// Only when set, so that hashes of older documents stay reproducible
+			...($d->getDiscountPercentE6() !== null ? ['discount_percent_e6' => $d->getDiscountPercentE6(), 'discount_days' => $d->getDiscountDays()] : []),
+			...($d->getPrepayment() ? ['prepayment' => true] : []),
 			'company' => json_decode((string)$d->getCompanySnapshot(), true),
 			'customer' => json_decode((string)$d->getCustomerSnapshot(), true),
 			'net_total' => $d->getNetTotal(), 'tax_total' => $d->getTaxTotal(), 'gross_total' => $d->getGrossTotal(),

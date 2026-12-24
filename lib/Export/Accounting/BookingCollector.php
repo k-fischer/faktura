@@ -21,6 +21,7 @@ use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Money\ScaledDecimal;
@@ -101,6 +102,27 @@ class BookingCollector {
 				text: (string)($row['customer']['name'] ?? ''), vatId: $vatId, reference: null, dueDate: $row['due_date'],
 				receipt: 'document:' . $row['document_id'],
 			);
+		}
+
+		// Cash discounts go back on the revenue account of the invoice, with their VAT
+		foreach ($this->taxes->findDiscounts($companyId, $from, $to) as $discount) {
+			foreach (PaidTaxes::discountTaxes($discount['taxes'], $discount['amount']) as $t) {
+				$case = $t['category'] === 'E' ? 'small_business' : self::revenueCase($t['category'], (string)($discount['customer']['country_code'] ?? ''), $company);
+				$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', ScaledDecimal::toString($t['rate_e6'])) : 'revenue_' . $case;
+				$gross = $t['base'] + $t['tax'];
+				if ($gross === 0 || !isset($accounts[$key])) {
+					continue; // a missing account is reported with the invoice
+				}
+				$bookings[] = new Booking(
+					kind: 'discount', date: $discount['date'], number: $discount['number'],
+					account: $debtor($discount['customer']), contraAccount: $accounts[$key],
+					debit: $gross < 0, amount: abs($gross), net: abs($t['base']), tax: abs($t['tax']),
+					rateE6: $t['rate_e6'], taxType: $t['tax'] !== 0 ? Booking::OUTPUT_TAX : Booking::NO_TAX, vatCase: $case,
+					text: 'Skonto ' . ($discount['customer']['name'] ?? ''),
+					vatId: in_array($case, ['ic_supply', 'rc_eu', 'rc_domestic'], true) ? self::vatId($discount['customer']['vat_id'] ?? null) : null,
+					reference: $discount['number'],
+				);
+			}
 		}
 
 		$expenses = $this->expenses->findForInputTax($companyId, $from, $to);
@@ -251,7 +273,7 @@ class BookingCollector {
 			}
 		}
 		foreach ($this->payments->findForExport($companyId, $from, $to) as $p) {
-			if ($p['amount'] === 0) {
+			if ($p['amount'] === 0 || $p['method'] === Payment::DISCOUNT) {
 				continue;
 			}
 			$bookings[] = new Booking(
@@ -312,6 +334,6 @@ class BookingCollector {
 	}
 
 	private static function order(string $kind): int {
-		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'payment' => 4, 'expense_payment' => 5, 'cash' => 6][$kind] ?? 9;
+		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'payment' => 4, 'discount' => 5, 'expense_payment' => 6, 'cash' => 7][$kind] ?? 9;
 	}
 }

@@ -332,6 +332,8 @@ class DocumentService {
 			'serviceDateTo' => $from->getServiceDateTo(),
 			'buyerReference' => $from->getBuyerReference(),
 			'paymentMeans' => $from->getPaymentMeans(),
+			'discountPercent' => $from->getDiscountPercentE6() === null ? null : ScaledDecimal::toString($from->getDiscountPercentE6()),
+			'discountDays' => $from->getDiscountDays(),
 			'title' => $from->getTitle(),
 			'introText' => $from->getIntroText(),
 			'outroText' => $from->getOutroText(),
@@ -396,6 +398,16 @@ class DocumentService {
 		$d->setIntroText($v->string('introText', false, 10000));
 		$d->setOutroText($v->string('outroText', false, 10000));
 		$d->setBuyerReference($v->string('buyerReference', false, 64));
+		$percent = $d->getType() === 'invoice' ? $v->decimalE6('discountPercent') : null;
+		$days = $d->getType() === 'invoice' ? $v->int('discountDays', 0, 365) : null;
+		if ($percent !== null && $percent >= 100_000_000) {
+			$v->addError('discountPercent', 'Out of range');
+		}
+		if (($percent ?? 0) > 0 && $days === null) {
+			$v->addError('discountDays', 'Required');
+		}
+		$d->setDiscountPercentE6(($percent ?? 0) > 0 ? $percent : null);
+		$d->setDiscountDays(($percent ?? 0) > 0 ? $days : null);
 		$d->setPaymentMeans($d->getType() === 'invoice' ? $v->oneOf('paymentMeans', self::PAYMENT_MEANS) : null);
 		$d->setReferencedDocumentId($d->getType() === 'credit_note' ? $v->int('referencedDocumentId', 1) : null);
 		$corrected = $this->correctedInvoice($d);

@@ -65,7 +65,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 	 * Invoices whose payments, credit notes or refunds fall into [from, to),
 	 * each with all its credit notes and all payments before $to.
 	 *
-	 * @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string}>}> see Service\PaidTaxes::rows()
+	 * @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string, discount: bool}>}> see Service\PaidTaxes::rows()
 	 */
 	public function findSettlements(int $companyId, string $from, string $to): array {
 		$roots = [];
@@ -123,19 +123,48 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 			}
 			foreach (array_chunk(array_keys($rootOf), 500) as $documentIds) {
 				$qb = $this->db->getQueryBuilder();
-				$qb->select('id', 'document_id', 'amount', 'paid_on')->from('faktura_payments')
+				$qb->select('id', 'document_id', 'amount', 'paid_on', 'method')->from('faktura_payments')
 					->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 					->andWhere($qb->expr()->in('document_id', $qb->createNamedParameter($documentIds, IQueryBuilder::PARAM_INT_ARRAY)))
 					->andWhere($qb->expr()->lt('paid_on', $qb->createNamedParameter($to)))
 					->orderBy('paid_on', 'ASC')->addOrderBy('id', 'ASC');
 				$result = $qb->executeQuery();
 				while ($row = $result->fetch()) {
-					$groups[$rootOf[(int)$row['document_id']]]['payments'][] = ['id' => (int)$row['id'], 'document_id' => (int)$row['document_id'], 'amount' => (int)$row['amount'], 'date' => substr((string)$row['paid_on'], 0, 10)];
+					$groups[$rootOf[(int)$row['document_id']]]['payments'][] = ['id' => (int)$row['id'], 'document_id' => (int)$row['document_id'], 'amount' => (int)$row['amount'], 'date' => substr((string)$row['paid_on'], 0, 10), 'discount' => $row['method'] === Payment::DISCOUNT];
 				}
 				$result->closeCursor();
 			}
 		}
 		return array_values($groups);
+	}
+
+	/**
+	 * Cash discounts granted (or taken back: negative) in [from, to) with the
+	 * tax lines of their invoice.
+	 *
+	 * @return list<array{document_id: int, number: string, date: string, amount: int, customer: array<string, mixed>, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>}>
+	 */
+	public function findDiscounts(int $companyId, string $from, string $to): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('p.id', 'p.document_id', 'p.amount', 'p.paid_on', 'd.number', 'd.customer_snapshot', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
+			->from('faktura_payments', 'p')
+			->innerJoin('p', 'faktura_documents', 'd', $qb->expr()->andX($qb->expr()->eq('d.id', 'p.document_id'), $qb->expr()->eq('d.company_id', 'p.company_id')))
+			->innerJoin('d', $this->getTableName(), 't', $qb->expr()->andX($qb->expr()->eq('t.document_id', 'd.id'), $qb->expr()->eq('t.company_id', 'd.company_id')))
+			->where($qb->expr()->eq('p.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('p.method', $qb->createNamedParameter(Payment::DISCOUNT)))
+			->andWhere($qb->expr()->gte('p.paid_on', $qb->createNamedParameter($from)))
+			->andWhere($qb->expr()->lt('p.paid_on', $qb->createNamedParameter($to)))
+			->orderBy('p.paid_on', 'ASC')->addOrderBy('p.id', 'ASC')->addOrderBy('t.id', 'ASC');
+		$result = $qb->executeQuery();
+		$rows = [];
+		while ($row = $result->fetch()) {
+			$snapshot = json_decode((string)$row['customer_snapshot'], true);
+			$rows[(int)$row['id']] ??= ['document_id' => (int)$row['document_id'], 'number' => (string)$row['number'], 'date' => substr((string)$row['paid_on'], 0, 10),
+				'amount' => (int)$row['amount'], 'customer' => is_array($snapshot) ? $snapshot : [], 'taxes' => []];
+			$rows[(int)$row['id']]['taxes'][] = ['category' => (string)$row['vat_category'], 'rate_e6' => (int)$row['vat_rate_e6'], 'base' => (int)$row['base_amount'], 'tax' => (int)$row['tax_amount']];
+		}
+		$result->closeCursor();
+		return array_values($rows);
 	}
 
 	/**

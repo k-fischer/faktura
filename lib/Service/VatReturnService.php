@@ -63,6 +63,16 @@ class VatReturnService {
 				$rows[] = ['base' => $sign * $r['base'], 'tax' => $sign * $r['tax']] + $r;
 			}
 		}
+		foreach ($this->taxes->findDiscounts($companyId, $from, $to) as $discount) {
+			// Lowers what the invoice reported, on the day the customer took it (AT § 16, DE § 17 UStG)
+			foreach (PaidTaxes::discountTaxes($discount['taxes'], $discount['amount']) as $t) {
+				$r = ['type' => 'discount', 'number' => $discount['number'], 'date' => $discount['date'], 'buyer_country' => (string)($discount['customer']['country_code'] ?? ''),
+					'base' => -$t['base'], 'tax' => -$t['tax']] + $t;
+				if (!$cash || in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
+					$rows[] = $r;
+				}
+			}
+		}
 		foreach ($cash ? $this->paidTaxes->between($companyId, $from, $to) : [] as $r) {
 			// Paid beyond the invoice (dunning fee, overpayment): no turnover
 			if ($r['category'] !== PaidTaxes::EXCESS && !in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
