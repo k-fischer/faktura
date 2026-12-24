@@ -32,6 +32,9 @@ class Version001230Date20261224150000 extends SimpleMigrationStep {
 			$documents->addColumn('source_document_id', Types::BIGINT, ['notnull' => false, 'unsigned' => true]);
 			$documents->addIndex(['company_id', 'source_document_id'], 'faktura_doc_source');
 		}
+		// "order_confirmation" is longer than the 16 characters of the first types
+		$documents->getColumn('type')->setLength(32);
+		$schema->getTable('faktura_number_ranges')->getColumn('document_type')->setLength(32);
 		$lines = $schema->getTable('faktura_document_lines');
 		if (!$lines->hasColumn('deducts_document_id')) {
 			$lines->addColumn('deducts_document_id', Types::BIGINT, ['notnull' => false, 'unsigned' => true]);

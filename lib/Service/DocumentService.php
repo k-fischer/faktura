@@ -133,6 +133,9 @@ class DocumentService {
 		$document->setCreatedAt($now);
 		$document->setUpdatedAt($now);
 		$input = DocumentTexts::withDefaults($company, $type, $input);
+		if ($company->getDiscountPercentE6() !== null) {
+			$input += ['discountPercent' => ScaledDecimal::toString($company->getDiscountPercentE6()), 'discountDays' => $company->getDiscountDays()];
+		}
 
 		return $this->atomic(function () use ($document, $company, $input, $userId, $companyId): Document {
 			$document = $this->documents->insert($document);
@@ -313,6 +316,8 @@ class DocumentService {
 			$input['lines'] = array_values(array_filter($input['lines'], static fn (array $l): bool => $l['deductsDocumentId'] === null));
 		}
 		if ($from->isPaper()) {
+			// They have no cash discount of their own: the invoice starts with that of the company
+			unset($input['discountPercent'], $input['discountDays']);
 			$input = DocumentTexts::fromQuote($this->companies->find($companyId), $input);
 		}
 		if ($targetType === 'invoice') {

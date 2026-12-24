@@ -134,6 +134,25 @@ class DownPayments {
 		return array_values($invoices);
 	}
 
+	/**
+	 * Down payment invoices of the order that neither this draft nor another
+	 * invoice takes off, with the reason, for a hint in the editor.
+	 *
+	 * @return list<array{id: int, number: ?string, reason: ?string}>
+	 */
+	public function notDeducted(Document $draft): array {
+		if ($draft->getType() !== 'invoice' || $draft->getPrepayment() || $draft->getStatus() !== 'draft' || $draft->getSourceDocumentId() === null) {
+			return [];
+		}
+		$result = [];
+		foreach ($this->ofOrder($draft) as $invoice) {
+			if ($this->deductedIn($invoice, true) === []) {
+				$result[] = ['id' => (int)$invoice->getId(), 'number' => $invoice->getNumber(), 'reason' => $this->problem($invoice)];
+			}
+		}
+		return $result;
+	}
+
 	/** @return ?string why a down payment invoice cannot be deducted */
 	private function problem(Document $invoice): ?string {
 		if ($invoice->getType() !== 'invoice' || !$invoice->getPrepayment() || $invoice->getStatus() !== 'final') {

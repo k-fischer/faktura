@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use InvalidArgumentException;
+use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\BankAccount;
 use OCA\Faktura\Db\BankAccountMapper;
 use OCA\Faktura\Db\BankEntry;
@@ -17,6 +18,8 @@ use OCA\Faktura\Db\BankImportMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\Expense;
+use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
@@ -26,6 +29,7 @@ use OCA\Faktura\Db\SepaRunItemMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\MappingRequiredException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Expense\SupplierMemory;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Payment\Import\BankStatement;
@@ -86,6 +90,8 @@ class BankImportService {
 		private ExpenseMapper $expenseMapper,
 		private AuditLogService $audit,
 		private OpenItems $openItems,
+		private ExpenseLineMapper $expenseLines,
+		private CountryRegistry $countries,
 	) {
 	}
 
@@ -505,6 +511,114 @@ class BankImportService {
 			$entry->setResolvedAt($this->time->getTime());
 			return $this->entries->update($entry);
 		}, $this->db);
+	}
+
+	/** Days between a debit and the payment day or date of the expense it paid */
+	private const EXPENSE_DAYS = 60;
+
+	/**
+	 * Expenses already recorded that an open debit may have paid: same
+	 * amount, around the same time, without a bank transaction yet.
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	public function expensesFor(string $userId, int $companyId, int $entryId): array {
+		$this->access->requireMember($userId, $companyId);
+		/** @var BankEntry $entry */
+		$entry = $this->entries->findInCompany($companyId, $entryId);
+		return array_map(static fn (Expense $e): array => [
+			'id' => (int)$e->getId(), 'number' => $e->getNumber(), 'status' => $e->getStatus(), 'supplierName' => $e->getSupplierName(),
+			'receiptNumber' => $e->getReceiptNumber(), 'receiptDate' => self::day($e->getReceiptDate()), 'paidOn' => self::day($e->getPaidOn()),
+			'grossTotal' => $e->getGrossTotal(), 'currency' => $e->getCurrency(),
+		], $this->unlinkedExpenses($entry));
+	}
+
+	/** @return list<Expense> */
+	private function unlinkedExpenses(BankEntry $entry): array {
+		if ($entry->getAmount() >= 0) {
+			return [];
+		}
+		$day = new \DateTimeImmutable((string)self::day($entry->getBookingDate()));
+		$found = $this->expenseMapper->findByGross($entry->getCompanyId(), -$entry->getAmount(),
+			$day->modify('-' . self::EXPENSE_DAYS . ' days')->format('Y-m-d'), $day->modify('+' . self::EXPENSE_DAYS . ' days')->format('Y-m-d'));
+		$linked = array_flip($this->entries->linkedExpenseIds($entry->getCompanyId(), array_map(static fn (Expense $e): int => (int)$e->getId(), $found)));
+		return array_values(array_filter($found, fn (Expense $e): bool => !isset($linked[(int)$e->getId()]) && $e->getCurrency() === $entry->getCurrency()
+			&& $this->expenseMapper->countReversals($entry->getCompanyId(), (int)$e->getId()) === 0));
+	}
+
+	/**
+	 * Assigns an open debit to an expense: to a recorded one, or to a new
+	 * draft with what the bank and the last receipt of the supplier tell.
+	 *
+	 * @param ?int $expenseId one of expensesFor(); null = new draft
+	 */
+	public function assignExpense(string $userId, int $companyId, int $entryId, ?int $expenseId = null): BankEntry {
+		$this->access->requireEditor($userId, $companyId);
+		return $this->atomic(function () use ($userId, $companyId, $entryId, $expenseId): BankEntry {
+			$this->audit->lock($companyId);
+			/** @var BankEntry $entry */
+			$entry = $this->entries->findInCompany($companyId, $entryId);
+			if ($entry->getStatus() !== BankEntry::STATUS_OPEN) {
+				throw new FinalizationException('bank_entry_status', 'This transaction has already been booked or ignored.');
+			}
+			if ($entry->getAmount() >= 0) {
+				throw new FinalizationException('no_debit', 'Only outgoing money can be an expense.');
+			}
+			$date = (string)self::day($entry->getBookingDate());
+			if ($expenseId === null) {
+				$expense = $this->expenses->createDraft($companyId, $userId, $this->expenseInput($entry, $date));
+			} else {
+				$expense = array_values(array_filter($this->unlinkedExpenses($entry), static fn (Expense $e): bool => (int)$e->getId() === $expenseId))[0]
+					?? throw new ValidationException(['expenseId' => 'This expense does not fit the transaction']);
+				if ($expense->getStatus() === 'draft') {
+					$expense->setPaidOn($date);
+					$expense->setPaymentMethod($expense->getPaymentMethod() ?? 'transfer');
+					$expense->setUpdatedAt($this->time->getTime());
+					$expense = $this->expenseMapper->update($expense);
+				}
+			}
+			$entry->setExpenseId((int)$expense->getId());
+			$entry->setStatus(BankEntry::STATUS_BOOKED);
+			$entry->setResolvedBy($userId);
+			$entry->setResolvedAt($this->time->getTime());
+			$entry = $this->entries->update($entry);
+			$this->audit->record($companyId, $userId, 'expense', (int)$expense->getId(), 'bank_link', ['bank_entry_id' => $entryId, 'paid_on' => $date]);
+			return $entry;
+		}, $this->db);
+	}
+
+	/** @return array<string, mixed> as for ExpenseService::createDraft() */
+	private function expenseInput(BankEntry $entry, string $date): array {
+		$company = $this->companies->find($entry->getCompanyId());
+		if (($company->getCurrency() ?: 'EUR') !== $entry->getCurrency()) {
+			throw new FinalizationException('currency', 'The transaction is in another currency. Please enter the expense by hand.');
+		}
+		$name = mb_substr(trim((string)$entry->getCounterpartyName()), 0, 255);
+		$rate = '0';
+		foreach ($company->getSmallBusiness() ? [] : $this->countries->get($company->getCountryCode())->getVatRates(new \DateTimeImmutable($date)) as $known) {
+			if ($known->key === 'standard') {
+				$rate = $known->rate;
+			}
+		}
+		$amount = Money::ofMinor(-$entry->getAmount(), $entry->getCurrency())->toDecimalString();
+		// "0": the rate is only the usual one, that of the last receipt of the supplier is better
+		$input = ['supplierName' => $name, 'warnings' => ['guessed'], 'lines' => [['category' => 'other', 'amount' => $amount, 'vatRate' => '0']]];
+		$checked = $name === '' ? null : $this->expenseMapper->findLatestChecked($entry->getCompanyId(), null, $name);
+		if ($checked !== null) {
+			$input = SupplierMemory::apply($input, $checked, $this->expenseLines->findByExpense($entry->getCompanyId(), (int)$checked->getId()));
+		} else {
+			$input['lines'][0]['vatRate'] = $rate;
+		}
+		unset($input['warnings']);
+		if (($input['paymentMethod'] ?? 'cash') === 'cash') {
+			$input['paymentMethod'] = 'transfer';
+		}
+		$note = trim((string)$entry->getRemittance());
+		return $input + ['paidOn' => $date, 'note' => $note !== '' ? mb_substr($note, 0, 4000) : null, 'amountsAreGross' => true];
+	}
+
+	private static function day(?string $date): ?string {
+		return $date === null ? null : substr($date, 0, 10);
 	}
 
 	/** Books an open entry as the return of the direct debit it names ("returnOf" in entries()). */

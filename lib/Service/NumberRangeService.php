@@ -95,8 +95,11 @@ class NumberRangeService {
 			? $this->mapper->findRange($companyId, $documentType, (int)$date->format('Y'))
 			: $template;
 
-		$counter = $this->increment($range->getId());
-		return $pattern->format($counter, $date);
+		do {
+			$number = $pattern->format($this->increment($range->getId()), $date);
+			// A customer number may have come with an import or been typed by hand
+		} while ($documentType === self::TYPE_CUSTOMER && $this->isAssigned($companyId, $documentType, $number));
+		return $number;
 	}
 
 	/** How many numbers of a type have been assigned so far, over all years. */

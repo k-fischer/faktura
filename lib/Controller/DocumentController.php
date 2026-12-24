@@ -23,6 +23,7 @@ use OCA\Faktura\Service\DocumentFinalizer;
 use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\DownPayments;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -48,6 +49,7 @@ class DocumentController extends Controller {
 		private DocumentExportService $export,
 		private DocumentPreviewService $preview,
 		private DocumentMailService $mail,
+		private DownPayments $downPayments,
 		private EbInterfaceExporter $ebInterface,
 		private UblExporter $ubl,
 		private CustomerMapper $customers,
@@ -282,7 +284,8 @@ class DocumentController extends Controller {
 
 	/** @return array<string, mixed> */
 	private function full(int $companyId, int $id): array {
-		return self::presentFull($this->documents->get($this->userId(), $companyId, $id));
+		$data = $this->documents->get($this->userId(), $companyId, $id);
+		return self::presentFull($data) + ['openDownPayments' => $this->downPayments->notDeducted($data['document'])];
 	}
 
 	/**
