@@ -25,8 +25,8 @@
 						:inputLabel="t('faktura', 'Document')"
 						:options="candidates"
 						:getOptionLabel="(d) => d.number + ' · ' + d.customerName + ' · ' + formatMoney(d.openAmount, d.currency)"
-						@update:modelValue="(d) => { if (d && !row.amount) row.amount = centsToDecimal(Math.min(d.openAmount || remaining, remaining)) }" />
-					<NcTextField v-model="row.amount" :label="t('faktura', 'Amount')" inputmode="decimal" />
+						@update:modelValue="(d) => onDocument(row, d)" />
+					<AmountField v-model="row.amount" :currency="entry.currency" :label="t('faktura', 'Amount')" />
 					<NcButton
 						v-if="rows.length > 1"
 						variant="tertiary"
@@ -34,8 +34,11 @@
 						@click="rows.splice(i, 1)">
 						×
 					</NcButton>
+					<NcCheckboxRadioSwitch v-if="row.document?.discountAmount > 0" v-model="row.withDiscount" class="assign__discount">
+						{{ t('faktura', 'With cash discount: the rest of up to {amount} counts as paid (agreed until {date})', { amount: formatMoney(row.document.discountAmount, entry.currency), date: formatDate(row.document.discountUntil) }) }}
+					</NcCheckboxRadioSwitch>
 				</div>
-				<NcButton variant="secondary" @click="rows.push({ document: null, amount: '' })">
+				<NcButton variant="secondary" @click="rows.push({ document: null, amount: '', withDiscount: false })">
 					{{ t('faktura', 'Add another document') }}
 				</NcButton>
 				<p class="assign__muted">
@@ -50,14 +53,17 @@
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
+import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
-import { centsToDecimal, parseE6 } from '../money.js'
+import { inputDecimal } from '../format.js'
+import { amountCents, centsToDecimal, parseAmount } from '../money.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -71,21 +77,27 @@ const documents = ref([])
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
-const rows = ref([{ document: null, amount: '' }])
+const rows = ref([{ document: null, amount: '', withDiscount: false }])
 
 const candidates = computed(() => documents.value.filter((d) => d.type === (props.entry.amount > 0 ? 'invoice' : 'credit_note') && d.currency === props.entry.currency))
 
 /** Cents still unassigned, from the amounts typed so far. */
 const remaining = computed(() => {
-	let left = BigInt(Math.abs(props.entry.amount))
-	for (const row of rows.value) {
-		const e6 = parseE6(row.amount)
-		if (e6 !== null) {
-			left -= e6 / 10000n
-		}
-	}
-	return Number(left)
+	return rows.value.reduce((left, row) => left - (amountCents(row.amount) ?? 0), Math.abs(props.entry.amount))
 })
+
+/**
+ * Proposes the amount, and the cash discount if exactly that is missing
+ *
+ * @param {object} row row of the form
+ * @param {object|null} document chosen document
+ */
+function onDocument(row, document) {
+	if (document && !row.amount) {
+		row.amount = inputDecimal(centsToDecimal(Math.min(document.openAmount || remaining.value, remaining.value)))
+	}
+	row.withDiscount = !!document && document.discountAmount > 0 && amountCents(row.amount) === document.openAmount - document.discountAmount
+}
 
 onMounted(async () => {
 	try {
@@ -93,7 +105,8 @@ onMounted(async () => {
 		if (props.initial.length) {
 			rows.value = props.initial.map((a) => ({
 				document: documents.value.find((d) => d.id === a.documentId) ?? null,
-				amount: centsToDecimal(a.amount),
+				amount: inputDecimal(centsToDecimal(a.amount)),
+				withDiscount: a.discount > 0,
 			}))
 		}
 	} catch (e) {
@@ -108,7 +121,7 @@ const buttons = computed(() => [
 	{
 		label: t('faktura', 'Book payment'),
 		variant: 'primary',
-		disabled: busy.value || loading.value || remaining.value < 0 || rows.value.some((r) => !r.document || parseE6(r.amount) === null),
+		disabled: busy.value || loading.value || remaining.value < 0 || rows.value.some((r) => !r.document || amountCents(r.amount) === null),
 		callback: () => {
 			book()
 			return false
@@ -120,7 +133,7 @@ async function book() {
 	busy.value = true
 	error.value = ''
 	try {
-		const allocations = rows.value.map((r) => ({ documentId: r.document.id, amount: String(r.amount).replace(',', '.') }))
+		const allocations = rows.value.map((r) => ({ documentId: r.document.id, amount: parseAmount(r.amount), withDiscount: r.withDiscount && r.document.discountAmount > 0 }))
 		await api.bank.confirm(props.companyId, props.entry.id, allocations)
 		emit('booked')
 	} catch (e) {
@@ -144,6 +157,10 @@ async function book() {
 	grid-template-columns: 1fr 140px auto;
 	gap: 8px;
 	align-items: end;
+}
+
+.assign__discount {
+	grid-column: 1 / -1;
 }
 
 .assign__muted {

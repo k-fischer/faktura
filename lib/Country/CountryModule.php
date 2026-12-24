@@ -70,6 +70,14 @@ interface CountryModule {
 	public function getLimitedExpenseShares(): array;
 
 	/**
+	 * Expense categories whose input tax is usually not deductible, so that
+	 * it is only deducted when the user says so (AT: cars).
+	 *
+	 * @return array<string, string> category key => legal basis
+	 */
+	public function getNoInputTaxCategories(): array;
+
+	/**
 	 * Cash-basis income: form field of the operating income and how VAT is
 	 * treated ("net": VAT is neither income nor expense, AT net method;
 	 * "gross": received VAT is income and paid input tax is an expense, DE EÜR).
@@ -86,7 +94,7 @@ interface CountryModule {
 	 * and the special fields. Labels carry the field number. The
 	 * invoiceDateFields follow the invoice date also with cash basis.
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string}
 	 */
 	public function getVatReturnForm(): array;
 

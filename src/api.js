@@ -55,6 +55,11 @@ export function errorText(e) {
 	if (e.status === 413) {
 		return t('faktura', 'The file is too large for the server.')
 	}
+	if (hasFieldErrors(e)) {
+		// The message of the server only lists the names of the fields
+		const texts = [...new Set(Object.values(e.fields).map((text) => t('faktura', text)))]
+		return t('faktura', 'Please check the input: {list}', { list: texts.join(', ') }, undefined, { escape: false })
+	}
 	if (!e.body?.message) {
 		return t('faktura', 'The server could not process the request (error {status}). Please try again later.', { status: e.status })
 	}
@@ -129,6 +134,8 @@ export const api = {
 		 */
 		storeDesignPreview: (id, data) => request('post', `/companies/${id}/design/preview`, data),
 		designPreviewUrl: (id, data) => url(`/companies/${id}/design/preview`) + '?' + new URLSearchParams(data),
+		documentSettings: (id) => request('get', `/companies/${id}/document-settings`),
+		updateDocumentSettings: (id, data) => request('put', `/companies/${id}/document-settings`, data),
 		smallBusiness: (id) => request('get', `/companies/${id}/small-business`),
 		options: (id, language) => request('get', `/companies/${id}/options`, undefined, { language }),
 	},
@@ -137,6 +144,7 @@ export const api = {
 		create: (companyId, data) => request('post', `/companies/${companyId}/customers`, data),
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/customers/${id}`, data),
 		remove: (companyId, id) => request('delete', `/companies/${companyId}/customers/${id}`),
+		import: (companyId, rows, dryRun) => request('post', `/companies/${companyId}/customer-import`, { rows, dryRun }),
 		vies: (companyId, id) => request('post', `/companies/${companyId}/customers/${id}/vies`),
 	},
 	documents: {
@@ -149,7 +157,9 @@ export const api = {
 		finalize: (companyId, id, revision) => request('post', `/companies/${companyId}/documents/${id}/finalize`, { revision }),
 		check: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/check`),
 		setStatus: (companyId, id, status) => request('post', `/companies/${companyId}/documents/${id}/status`, { status }),
+		copy: (companyId, id) => request('post', `/companies/${companyId}/documents/${id}/copy`),
 		derive: (companyId, id, type) => request('post', `/companies/${companyId}/documents/${id}/derive`, { type }),
+		downPayment: (companyId, id, percent) => request('post', `/companies/${companyId}/documents/${id}/down-payment`, { percent }),
 		pdfUrl: (companyId, id, download = false) => url(`/companies/${companyId}/documents/${id}/pdf`) + (download ? '?download=1' : ''),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/mail`),
 		mailServer: (companyId) => request('get', `/companies/${companyId}/mail-server`),
@@ -234,6 +244,13 @@ export const api = {
 		updateSettings: (companyId, data) => request('put', `/companies/${companyId}/dunning/settings`, data),
 		history: (companyId, documentId) => request('get', `/companies/${companyId}/documents/${documentId}/dunnings`),
 		create: (companyId, documentId) => request('post', `/companies/${companyId}/documents/${documentId}/dunnings`),
+		/**
+		 * letter of the next reminder, without issuing it
+		 *
+		 * @param companyId
+		 * @param documentId
+		 */
+		previewUrl: (companyId, documentId) => url(`/companies/${companyId}/documents/${documentId}/dunnings/preview`),
 		pdfUrl: (companyId, id) => url(`/companies/${companyId}/dunnings/${id}/pdf`),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/dunnings/${id}/mail`),
 		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/dunnings/${id}/mail`, data),
@@ -273,6 +290,8 @@ export const api = {
 		openDocuments: (companyId) => request('get', `/companies/${companyId}/bank/open-documents`),
 		confirm: (companyId, id, allocations) => request('post', `/companies/${companyId}/bank/entries/${id}/confirm`, { allocations }),
 		returnDebit: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/return-debit`),
+		expenses: (companyId, id) => request('get', `/companies/${companyId}/bank/entries/${id}/expenses`),
+		assignExpense: (companyId, id, expenseId = null) => request('post', `/companies/${companyId}/bank/entries/${id}/expense`, { expenseId }),
 		ignore: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/ignore`),
 		reopen: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/reopen`),
 		csvMapping: (companyId, bankAccountId = null) => request('get', `/companies/${companyId}/bank/csv-mapping`, undefined, bankAccountId ? { bankAccountId } : undefined),
@@ -320,6 +339,7 @@ export const api = {
 		create: (companyId, data) => request('post', `/companies/${companyId}/articles`, data),
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/articles/${id}`, data),
 		remove: (companyId, id) => request('delete', `/companies/${companyId}/articles/${id}`),
+		import: (companyId, rows, dryRun) => request('post', `/companies/${companyId}/article-import`, { rows, dryRun }),
 	},
 	expenses: {
 		list: (companyId, params) => request('get', `/companies/${companyId}/expenses`, undefined, params),

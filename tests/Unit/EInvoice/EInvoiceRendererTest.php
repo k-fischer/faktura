@@ -131,6 +131,12 @@ final class EInvoiceRendererTest extends TestCase {
 		$this->assertStringNotContainsString('data:image/png', $html);
 	}
 
+	#[\PHPUnit\Framework\Attributes\DataProvider('layouts')]
+	public function testCashDiscountIsPrintedInEveryLayout(string $layout): void {
+		$html = $this->pdf->renderHtml(InvoiceFixtures::terms('skonto'), ['layout' => $layout]);
+		$this->assertStringContainsString('Bei Zahlung bis 16.12.2026 können Sie 3 % Skonto', $html);
+	}
+
 	public function testNoPaymentBoxForDirectDebitOrWithoutIban(): void {
 		$debit = InvoiceFixtures::invoice('invoice', ['buyer' => InvoiceFixtures::buyer(['sepa_direct_debit' => ['mandate_reference' => 'K-1', 'debtor_iban' => 'DE89370400440532013000', 'creditor_id' => 'DE98ZZZ09999999999']])]);
 		$this->assertStringNotContainsString('class="pay"', $this->pdf->renderHtml($debit));
@@ -228,6 +234,22 @@ final class EInvoiceRendererTest extends TestCase {
 		$this->assertNotNull($result->xrechnungXml);
 		$this->assertStringContainsString('xrechnung_3', $result->xrechnungXml);
 		$this->writeSample('credit-note.pdf', $this->renderer->render(InvoiceFixtures::invoice('credit_note'))->pdf);
+	}
+
+	public function testAuthorityOutsideGermanyGetsNoXrechnung(): void {
+		$data = InvoiceFixtures::invoice('invoice', ['buyer' => InvoiceFixtures::buyer(['kind' => 'public', 'country_code' => 'AT'])]);
+		$this->assertNull($this->renderer->render($data)->xrechnungXml);
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('layouts')]
+	public function testQuoteShowsTheServiceDateOnlyIfEntered(string $layout): void {
+		$quote = InvoiceFixtures::invoice('quote', ['serviceDateFrom' => null, 'serviceDateTo' => null, 'dueDate' => null]);
+		$this->assertStringNotContainsString('Leistungsdatum', $this->pdf->renderHtml($quote, ['layout' => $layout]));
+		$dated = InvoiceFixtures::invoice('quote', ['serviceDateTo' => null, 'dueDate' => null]);
+		$this->assertStringContainsString('Leistungsdatum', $this->pdf->renderHtml($dated, ['layout' => $layout]));
+		// An invoice always says when; without a date it is the invoice date
+		$invoice = InvoiceFixtures::invoice('invoice', ['serviceDateFrom' => null, 'serviceDateTo' => null]);
+		$this->assertStringContainsString('Leistungsdatum', $this->pdf->renderHtml($invoice, ['layout' => $layout]));
 	}
 
 	private function writeSample(string $name, string $content): void {

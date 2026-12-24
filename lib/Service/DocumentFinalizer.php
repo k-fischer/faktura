@@ -63,6 +63,7 @@ class DocumentFinalizer {
 		private DirectDebitTerms $directDebitTerms,
 		private PaymentService $payments,
 		private AuditLogEntryMapper $auditEntries,
+		private DownPayments $downPayments,
 	) {
 	}
 
@@ -104,18 +105,24 @@ class DocumentFinalizer {
 				throw new FinalizationException('total', 'The total must not be negative. Use a credit note (with positive amounts) to correct an invoice.');
 			}
 			$this->assertConsistent($company, $document);
+			$this->downPayments->assertDeductible($document, $lines);
 			$this->storeTaxes($companyId, $documentId, $vat, $this->exemptionReasons($document));
 
 			$now = $this->time->getTime();
 			$document->setIssueDate($issueDate->format('Y-m-d'));
 			if ($document->getType() === 'invoice' && $document->getDueDate() === null) {
-				$days = $customer->getPaymentTermsDays() ?? self::DEFAULT_PAYMENT_DAYS;
+				$days = self::paymentDays($company, $customer);
 				$document->setDueDate($issueDate->modify('+' . $days . ' days')->format('Y-m-d'));
 			}
 			$document->setCompanySnapshot(CanonicalJson::encode(self::companySnapshot($company)));
 			$directDebit = $this->directDebitTerms->forDocument($company, $customer, $document);
 			if ($directDebit === null && $document->getPaymentMeans() === 'direct_debit') {
 				throw new FinalizationException('direct_debit', 'The invoice is to be paid by direct debit, but the customer has no usable SEPA mandate (or the creditor identifier or IBAN of the company is missing).');
+			}
+			if ($directDebit !== null) {
+				// We collect the full amount, so there is nothing to deduct
+				$document->setDiscountPercentE6(null);
+				$document->setDiscountDays(null);
 			}
 			$document->setCustomerSnapshot(CanonicalJson::encode(self::customerSnapshot($customer, $directDebit)));
 			$document->setNumber($this->numberRanges->next($companyId, $document->getType(), $issueDate));
@@ -140,6 +147,11 @@ class DocumentFinalizer {
 			// A correction settles (part of) the corrected invoice
 			return $document->getType() === 'credit_note' ? $this->payments->recalculate($companyId, $documentId) : $document;
 		}, $this->db);
+	}
+
+	/** Payment terms of the customer, else of the company, else 14 days */
+	public static function paymentDays(Company $company, ?Customer $customer): int {
+		return $customer?->getPaymentTermsDays() ?? $company->getPaymentTermsDays() ?? self::DEFAULT_PAYMENT_DAYS;
 	}
 
 	/**
@@ -399,6 +411,9 @@ class DocumentFinalizer {
 			'small_business' => (bool)$d->getSmallBusiness(), 'title' => $d->getTitle(),
 			'intro_text' => $d->getIntroText(), 'outro_text' => $d->getOutroText(),
 			'buyer_reference' => $d->getBuyerReference(), 'referenced_document_id' => $d->getReferencedDocumentId(),
+			// Only when set, so that hashes of older documents stay reproducible
+			...($d->getDiscountPercentE6() !== null ? ['discount_percent_e6' => $d->getDiscountPercentE6(), 'discount_days' => $d->getDiscountDays()] : []),
+			...($d->getPrepayment() ? ['prepayment' => true] : []),
 			'company' => json_decode((string)$d->getCompanySnapshot(), true),
 			'customer' => json_decode((string)$d->getCustomerSnapshot(), true),
 			'net_total' => $d->getNetTotal(), 'tax_total' => $d->getTaxTotal(), 'gross_total' => $d->getGrossTotal(),
@@ -407,7 +422,8 @@ class DocumentFinalizer {
 				'quantity_e6' => $l->getQuantityE6(), 'unit_code' => $l->getUnitCode(),
 				'unit_price_e6' => $l->getUnitPriceE6(), 'discount_percent_e6' => $l->getDiscountPercentE6(),
 				'vat_category' => $l->getVatCategory(), 'vat_rate_e6' => $l->getVatRateE6(), 'net_amount' => $l->getNetAmount(),
-			] + (($l->getOrderPosition() ?? '') !== '' ? ['order_position' => $l->getOrderPosition()] : []), $lines),
+			] + (($l->getOrderPosition() ?? '') !== '' ? ['order_position' => $l->getOrderPosition()] : [])
+				+ ($l->getDeductsDocumentId() !== null ? ['deducts_document_id' => $l->getDeductsDocumentId()] : []), $lines),
 			'taxes' => array_map(static fn (DocumentTax $t): array => [
 				'vat_category' => $t->getVatCategory(), 'vat_rate_e6' => $t->getVatRateE6(),
 				'base_amount' => $t->getBaseAmount(), 'tax_amount' => $t->getTaxAmount(),

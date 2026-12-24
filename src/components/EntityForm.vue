@@ -6,7 +6,8 @@
 <!--
   Renders a form from a field list, so the master data forms share layout,
   error display and input handling.
-  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'bankAccounts'|'section', options, required, wide, span (1-6 in steps of 0.5, sectioned layout), helper, description (always shown below a switch) }
+  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'bankAccounts'|'section', options, required, wide, span (1-6 in steps of 0.5, sectioned layout), helper, description (always shown below a switch),
+    hint (text fields: function of the value, returns a warning that does not block saving, or '') }
 -->
 <template>
 	<div class="entity-form" :class="{ 'entity-form--sectioned': sectioned }">
@@ -75,6 +76,7 @@
 						<BankAccountsField
 							v-else-if="field.type === 'bankAccounts'"
 							class="entity-form__field entity-form__field--wide"
+							:data-key="field.key"
 							:modelValue="modelValue[field.key] ?? []"
 							:errors="errors"
 							:holder="modelValue.name ?? ''"
@@ -92,7 +94,7 @@
 						<NcTextField
 							v-else
 							class="entity-form__field"
-							:class="spanClass(field)"
+							:class="[spanClass(field), { 'entity-form__field--hint': !errors[field.key] && hintText(field) }]"
 							:data-key="field.key"
 							:type="field.type ?? 'text'"
 							:label="label(field)"
@@ -212,8 +214,16 @@ function onScroll() {
 	active.value = current
 }
 
-// After a failed save, show the first section with an error
+// After a failed save, show the first section or field with an error
 watch(() => props.errors, async () => {
+	if (!props.sectioned && Object.keys(props.errors).length > 0) {
+		await nextTick()
+		const first = props.fields.find((f) => groupHasError({ fields: [f] }))
+		const el = scroller.value?.querySelector(`[data-key="${first?.key}"]`)
+		el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+		;(el?.matches('input, textarea') ? el : el?.querySelector('input, textarea'))?.focus({ preventScroll: true })
+		return
+	}
 	const i = groups.value.findIndex(groupHasError)
 	if (props.sectioned && i >= 0) {
 		await nextTick()
@@ -253,13 +263,25 @@ function errorText(field) {
 	if (props.errors[field.key]) {
 		return t('faktura', props.errors[field.key])
 	}
-	return focused.value === field.key ? (field.helper ?? '') : ''
+	return hintText(field) || (focused.value === field.key ? (field.helper ?? '') : '')
+}
+
+/**
+ *
+ * @param {object} field field definition
+ */
+function hintText(field) {
+	return field.hint?.(props.modelValue[field.key]) ?? ''
 }
 </script>
 
 <style scoped>
 .entity-form__switch {
 	margin: 0 !important;
+}
+
+.entity-form__field--hint :deep(.input-field__helper-text-message) {
+	color: var(--color-text-warning, var(--color-main-text));
 }
 
 .entity-form__description {

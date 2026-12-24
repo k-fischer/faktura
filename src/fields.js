@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getCanonicalLocale, t } from '@nextcloud/l10n'
+import { parseDecimal } from './money.js'
+import { vatIdHint } from './vatId.js'
 
 /** Countries offered in forms; the server accepts any ISO code. */
 export function countryOptions() {
@@ -47,7 +49,7 @@ export function companyFields() {
 		{ key: 'phone', label: t('faktura', 'Phone'), type: 'tel' },
 		{ key: 'website', label: t('faktura', 'Website'), type: 'url' },
 		{ key: 'section-tax', type: 'section', label: t('faktura', 'Tax') },
-		{ key: 'vatId', label: t('faktura', 'VAT ID') },
+		{ key: 'vatId', label: t('faktura', 'VAT ID'), hint: vatIdHint },
 		{ key: 'taxNumber', label: t('faktura', 'Tax number') },
 		{ key: 'peppolId', label: t('faktura', 'Peppol ID'), helper: t('faktura', 'Peppol participant ID as scheme:ID, e.g. 9915:ATU12345678. Empty: derived from the VAT ID where possible') },
 		{ key: 'registerNumber', label: t('faktura', 'Company register number') },
@@ -107,12 +109,12 @@ export function customerFields() {
 		{ key: 'phone', label: t('faktura', 'Phone'), type: 'tel' },
 		{ key: 'notes', label: t('faktura', 'Notes'), type: 'textarea' },
 		{ key: 'section-tax', type: 'section', label: t('faktura', 'Tax and e-invoice') },
-		{ key: 'vatId', label: t('faktura', 'VAT ID') },
+		{ key: 'vatId', label: t('faktura', 'VAT ID'), hint: vatIdHint },
 		{ key: 'buyerReference', label: t('faktura', 'Buyer reference / Leitweg-ID'), helper: t('faktura', 'Leitweg-ID for German authorities, order reference (Auftragsreferenz) for Austrian ones') },
 		{ key: 'peppolId', label: t('faktura', 'Peppol ID'), helper: t('faktura', 'Peppol participant ID as scheme:ID, e.g. 9915:ATU12345678. Empty: derived from the VAT ID where possible') },
 		{ key: 'supplierNumber', label: t('faktura', 'Our supplier number'), helper: t('faktura', 'Supplier number the customer assigned to you, required for e-invoices to the Austrian federal administration') },
 		{ key: 'section-payment', type: 'section', label: t('faktura', 'Payment') },
-		{ key: 'paymentTermsDays', label: t('faktura', 'Payment terms (days)'), type: 'number', helper: t('faktura', 'Empty: 14 days') },
+		{ key: 'paymentTermsDays', label: t('faktura', 'Payment terms (days)'), type: 'number', helper: t('faktura', 'Empty: as set under Company settings, Numbers and texts') },
 		{ key: 'debtorAccount', label: t('faktura', 'Debtor account'), helper: t('faktura', 'Only for personal debtor accounts in the accounting export; empty: assigned on the next export') },
 		{ key: 'section-bank', type: 'section', label: t('faktura', 'Bank accounts') },
 		{ key: 'bankAccounts', label: t('faktura', 'Bank accounts'), type: 'bankAccounts' },
@@ -182,7 +184,7 @@ export function customerPreview(c) {
 export function articlePreview(a, options, currency) {
 	const rate = options.vatRates.find((r) => r.key === a.vatRateKey)
 	const unit = options.units[a.unitCode] ?? ''
-	const net = Number(String(a.unitPrice ?? '').replace(',', '.'))
+	const net = Number(parseDecimal(a.unitPrice) ?? NaN)
 	const parts = [a.articleNumber]
 	if (String(a.unitPrice ?? '').trim() !== '' && Number.isFinite(net)) {
 		const money = (v) => new Intl.NumberFormat(getCanonicalLocale(), { style: 'currency', currency }).format(v)

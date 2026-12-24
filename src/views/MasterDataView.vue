@@ -19,6 +19,9 @@
 			<NcCheckboxRadioSwitch v-model="showArchived" type="switch">
 				{{ t('faktura', 'Show archived') }}
 			</NcCheckboxRadioSwitch>
+			<NcButton v-if="!isViewer && importKind" @click="importing = true">
+				{{ t('faktura', 'Import') }}
+			</NcButton>
 			<NcButton v-if="!isViewer" variant="primary" @click="edit(null)">
 				{{ newLabel }}
 			</NcButton>
@@ -79,6 +82,13 @@
 			:buttons="dialogButtons"
 			@submit="save"
 			@update:open="(open) => { if (!open) editing = null }" />
+		<CsvImportDialog
+			v-if="importing"
+			:kind="importKind"
+			:options="importOptions"
+			:send="service.import"
+			@close="importing = false"
+			@imported="importing = false; load()" />
 	</div>
 </template>
 
@@ -95,7 +105,10 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import EntityDialog from '../components/EntityDialog.vue'
+import CsvImportDialog from '../import/CsvImportDialog.vue'
 import { errorText } from '../api.js'
+import { inputDecimal } from '../format.js'
+import { sendDecimal } from '../money.js'
 import { isViewer } from '../store.js'
 
 const props = defineProps({
@@ -106,10 +119,14 @@ const props = defineProps({
 	columns: { type: Array, required: true },
 	fields: { type: Array, required: true },
 	defaults: { type: Object, default: () => ({}) },
-	/** { list(q, archived), create(data), update(id, data), remove(id) } */
+	/** { list(q, archived), create(data), update(id, data), remove(id), import(rows, dryRun)? } */
 	service: { type: Object, required: true },
 	/** Extra actions per row: { label, visible(row)?, run(row) }; the list reloads afterwards */
 	rowActions: { type: Array, default: () => [] },
+	/** "customers" or "articles": offers the import of CSV files */
+	importKind: { type: String, default: '' },
+	/** defaults and choices of the company for the import */
+	importOptions: { type: Object, default: () => ({}) },
 	/** (entry) => { title, subtitle } for the dialog header */
 	preview: { type: Function, default: (entry) => ({ title: entry.name ?? '', subtitle: '' }) },
 })
@@ -123,6 +140,10 @@ const editing = ref(null)
 const errors = ref({})
 const saveError = ref('')
 const saving = ref(false)
+const importing = ref(false)
+
+/** Fields with a number that is typed with the separators of the user's language */
+const decimalFields = computed(() => props.fields.filter((f) => f.inputmode === 'decimal'))
 
 const dialogButtons = computed(() => [
 	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { editing.value = null } },
@@ -181,6 +202,9 @@ function edit(row) {
 	errors.value = {}
 	saveError.value = ''
 	editing.value = row ? { ...row } : { ...props.defaults }
+	for (const { key } of decimalFields.value) {
+		editing.value[key] = inputDecimal(editing.value[key])
+	}
 }
 
 /**
@@ -191,7 +215,10 @@ async function save() {
 	errors.value = {}
 	saveError.value = ''
 	try {
-		const data = editing.value
+		const data = { ...editing.value }
+		for (const { key } of decimalFields.value) {
+			data[key] = sendDecimal(data[key])
+		}
 		if (data.id) {
 			await props.service.update(data.id, data)
 		} else {
@@ -260,7 +287,14 @@ async function remove(row) {
 
 .master-data__table td {
 	padding: 8px;
+	/* Nextcloud keeps table cells on one line; long names and addresses may wrap */
+	white-space: normal;
+	overflow-wrap: break-word;
 	border-bottom: 1px solid var(--color-border);
+}
+
+.master-data__table td:first-child {
+	white-space: nowrap;
 }
 
 .master-data__table tbody tr {
@@ -278,6 +312,7 @@ async function remove(row) {
 .num {
 	text-align: end !important;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap !important;
 }
 
 .actions {

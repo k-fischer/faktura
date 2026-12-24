@@ -92,10 +92,13 @@ final class AtCountryModule extends AbstractCountryModule {
 				'029' => 'KZ 029 Ermäßigter Steuersatz 10 %',
 				'006' => 'KZ 006 Ermäßigter Steuersatz 13 %',
 				'124' => 'KZ 124 Ermäßigter Steuersatz 4,9 %',
+				'090' => 'KZ 090 Sonstige Berichtigungen (Minderungen über den Umsatz des Steuersatzes hinaus)',
 				'060' => 'KZ 060 Gesamtbetrag der Vorsteuern',
 				'095' => 'KZ 095 Vorauszahlung (+) / Überschuss (−)',
 			],
 			'totalField' => '000',
+			// Tax bases cannot be negative (BMF: Entgeltsänderungen in der Umsatzsteuervoranmeldung)
+			'correctionField' => '090',
 			// Art. 21 Abs. 11 UStG, UStR 2000 Rz 4226: by the invoice, not by the payment
 			'invoiceDateFields' => ['017'],
 			'inputTaxField' => '060',
@@ -200,6 +203,16 @@ final class AtCountryModule extends AbstractCountryModule {
 	 */
 	public function getLimitedExpenseShares(): array {
 		return ['entertainment' => ['percent' => 50, 'law' => '§ 20 Abs. 1 Z 3 EStG']];
+	}
+
+	/**
+	 * Purchase, rent and operation of passenger cars, station wagons and
+	 * motorcycles count as not made for the business (§ 12 Abs. 2 Z 2 lit. b
+	 * UStG). Exceptions, e.g. trucks and "Fiskal-LKW" (BMF list), driving
+	 * schools, and vehicles without CO2 emissions (Z 2a), are for the user to tick.
+	 */
+	public function getNoInputTaxCategories(): array {
+		return ['vehicle' => '§ 12 Abs. 2 Z 2 lit. b UStG'];
 	}
 
 	public function getRetentionYears(): int {

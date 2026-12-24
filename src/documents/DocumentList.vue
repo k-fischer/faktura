@@ -6,7 +6,7 @@
 <template>
 	<div class="document-list">
 		<div class="document-list__header">
-			<h2>{{ kind === 'quotes' ? t('faktura', 'Quotes') : t('faktura', 'Invoices') }}</h2>
+			<h2>{{ texts.title }}</h2>
 			<NcTextField
 				v-if="rows.length > 0"
 				v-model="search"
@@ -25,12 +25,18 @@
 				label="label"
 				:clearable="false" />
 			<!-- New invoices: main action at the top of the navigation -->
-			<NcButton v-if="!isViewer && kind === 'quotes'" variant="primary" @click="create">
-				<template #icon>
-					<NcIconSvgWrapper :path="mdiPlus" />
-				</template>
-				{{ kind === 'quotes' ? t('faktura', 'New quote') : t('faktura', 'New invoice') }}
-			</NcButton>
+			<template v-if="!isViewer && kind !== 'invoices'">
+				<NcButton
+					v-for="type in DOCUMENT_TYPES[kind]"
+					:key="type"
+					variant="primary"
+					@click="create(type)">
+					<template #icon>
+						<NcIconSvgWrapper :path="mdiPlus" />
+					</template>
+					{{ newLabel(type) }}
+				</NcButton>
+			</template>
 		</div>
 		<NcNoteCard
 			v-if="smallBusiness && kind === 'invoices'"
@@ -40,15 +46,13 @@
 		<NcLoadingIcon v-else-if="loading && rows.length === 0" :size="32" />
 		<NcEmptyContent
 			v-else-if="rows.length === 0"
-			:name="kind === 'quotes' ? t('faktura', 'No quotes yet') : t('faktura', 'No invoices yet')"
-			:description="kind === 'quotes'
-				? t('faktura', 'A quote can later be turned into an invoice with one click.')
-				: t('faktura', 'Invoices are stored as PDF with an embedded e-invoice in your files.')">
+			:name="texts.empty"
+			:description="texts.hint">
 			<template #icon>
-				<NcIconSvgWrapper :path="kind === 'quotes' ? mdiFileDocumentEditOutline : mdiFileDocumentOutline" />
+				<NcIconSvgWrapper :path="kind === 'invoices' ? mdiFileDocumentOutline : mdiFileDocumentEditOutline" />
 			</template>
-			<template v-if="!isViewer" #action>
-				<NcButton variant="primary" @click="create">
+			<template v-if="!isViewer && kind !== 'orders'" #action>
+				<NcButton variant="primary" @click="create(DOCUMENT_TYPES[kind][0])">
 					{{ kind === 'quotes' ? t('faktura', 'Write the first quote') : t('faktura', 'Write the first invoice') }}
 				</NcButton>
 			</template>
@@ -93,8 +97,8 @@
 							<th>{{ t('faktura', 'No.') }}</th>
 							<th>{{ t('faktura', 'Customer') }}</th>
 							<th>{{ t('faktura', 'Date') }}</th>
-							<th v-if="kind === 'invoices'">
-								{{ t('faktura', 'Due') }}
+							<th v-if="kind !== 'orders'">
+								{{ kind === 'invoices' ? t('faktura', 'Due') : t('faktura', 'Valid until') }}
 							</th>
 							<th class="num">
 								{{ t('faktura', 'Total') }}
@@ -110,12 +114,14 @@
 						<tr v-for="row in visible" :key="row.id" @click="$emit('open', row.id)">
 							<td>
 								<a :href="'#/' + kind + '/' + row.id" @click.prevent>{{ row.number ?? t('faktura', 'Draft') }}</a>
-								<span v-if="row.type === 'credit_note'" class="muted"> · {{ typeLabel(row.type) }}</span>
+								<span v-if="row.prepayment || row.type === 'credit_note' || kind === 'orders'" class="document-list__detail">{{ row.prepayment ? t('faktura', 'Down payment invoice') : typeLabel(row.type) }}</span>
 							</td>
-							<td>{{ row.customerName ?? '' }}</td>
+							<td class="document-list__customer">
+								{{ row.customerName ?? '' }}
+							</td>
 							<td>{{ formatDate(row.issueDate) }}</td>
-							<td v-if="kind === 'invoices'">
-								{{ row.status === 'final' && row.type === 'invoice' ? formatDate(row.dueDate) : '' }}
+							<td v-if="kind !== 'orders'">
+								{{ kind === 'quotes' ? formatDate(row.validUntil) : row.status === 'final' && row.type === 'invoice' ? formatDate(row.dueDate) : '' }}
 							</td>
 							<td class="num">
 								{{ money(row.grossTotal, row.currency) }}
@@ -124,7 +130,8 @@
 								{{ row.type === 'invoice' && row.status === 'final' ? money(openCents(row), row.currency) : '' }}
 							</td>
 							<td>
-								<span class="badge" :class="'badge--' + row.listStatus.key">{{ row.listStatus.label }}</span>
+								<span class="badge" :class="'badge--' + row.listStatus.key">{{ row.listStatus.label.split(' · ')[0] }}</span>
+								<span v-if="row.listStatus.label.includes(' · ')" class="document-list__detail">{{ row.listStatus.label.split(' · ')[1] }}</span>
 							</td>
 							<td class="document-list__actions" @click.stop>
 								<NcActions :ariaLabel="t('faktura', 'Actions')">
@@ -136,6 +143,9 @@
 									</NcActionLink>
 									<NcActionButton v-if="!isViewer && openCents(row) > 0" :disabled="busy" @click="markPaid(row)">
 										{{ t('faktura', 'Mark as paid today') }}
+									</NcActionButton>
+									<NcActionButton v-if="!isViewer && row.type !== 'credit_note' && !row.prepayment" :disabled="busy" @click="copy(row)">
+										{{ t('faktura', 'Copy to a new draft') }}
 									</NcActionButton>
 									<NcActionButton v-if="!isViewer && row.status === 'draft'" :disabled="busy" @click="removeDraft(row)">
 										{{ t('faktura', 'Delete draft') }}
@@ -169,7 +179,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { api, errorText } from '../api.js'
-import { formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
+import { DOCUMENT_TYPES, formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
 import { SMALL_BUSINESS_CARD, smallBusinessText } from '../smallBusiness.js'
@@ -177,11 +187,38 @@ import { currentCompany, isViewer } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
-	/** "invoices" (invoices and credit notes) or "quotes" */
+	/** "invoices" (invoices and credit notes), "quotes" or "orders" (order confirmations and delivery notes) */
 	kind: { type: String, required: true },
 })
 
 const emit = defineEmits(['open'])
+
+const texts = computed(() => ({
+	quotes: {
+		title: t('faktura', 'Quotes'),
+		empty: t('faktura', 'No quotes yet'),
+		hint: t('faktura', 'A quote can later be turned into an invoice with one click.'),
+	},
+	orders: {
+		title: t('faktura', 'Orders and delivery notes'),
+		empty: t('faktura', 'No order confirmations or delivery notes yet'),
+		hint: t('faktura', 'They can also be created from a quote, and later turned into an invoice.'),
+	},
+	invoices: {
+		title: t('faktura', 'Invoices'),
+		empty: t('faktura', 'No invoices yet'),
+		hint: t('faktura', 'Invoices are stored as PDF with an embedded e-invoice in your files.'),
+	},
+}[props.kind]))
+
+/** @param {string} type document type */
+function newLabel(type) {
+	return {
+		quote: t('faktura', 'New quote'),
+		order_confirmation: t('faktura', 'New order confirmation'),
+		delivery_note: t('faktura', 'New delivery note'),
+	}[type]
+}
 
 const rows = ref([])
 const smallBusiness = ref(null)
@@ -221,7 +258,9 @@ function rowsFor(key) {
 
 const chipDefs = computed(() => props.kind === 'quotes'
 	? [['all', t('faktura', 'All')], ['draft', statusLabel('draft')], ['sent', statusLabel('sent')], ['accepted', statusLabel('accepted')], ['rejected', statusLabel('rejected')]]
-	: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')]])
+	: props.kind === 'orders'
+		? [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['sent', statusLabel('sent')]]
+		: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')]])
 
 /**
  * @param {object} row decorated row
@@ -233,6 +272,9 @@ function matches(row, key) {
 	}
 	if (key === 'open') {
 		return ['open', 'partial', 'overdue'].includes(row.listStatus.key)
+	}
+	if (key === 'sent') {
+		return ['sent', 'expired'].includes(row.listStatus.key)
 	}
 	return row.listStatus.key === key
 }
@@ -281,8 +323,7 @@ async function load() {
 	today.value = localToday()
 	loadSmallBusiness()
 	try {
-		const types = props.kind === 'quotes' ? 'quote' : 'invoice,credit_note'
-		const result = await api.documents.list(props.companyId, types)
+		const result = await api.documents.list(props.companyId, DOCUMENT_TYPES[props.kind].join(','))
 		if (id === requestId) {
 			rows.value = result
 		}
@@ -308,12 +349,10 @@ async function loadSmallBusiness() {
 	}
 }
 
-/**
- *
- */
-async function create() {
+/** @param {string} type document type */
+async function create(type) {
 	try {
-		const doc = await api.documents.create(props.companyId, { type: props.kind === 'quotes' ? 'quote' : 'invoice', lines: [] })
+		const doc = await api.documents.create(props.companyId, { type, lines: [] })
 		emit('open', doc.id)
 	} catch (e) {
 		error.value = errorText(e)
@@ -337,6 +376,18 @@ async function markPaid(row) {
 		})
 		showSuccess(t('faktura', '{number} is marked as paid.', { number: row.number }))
 		await load()
+	} catch (e) {
+		showError(errorText(e))
+	} finally {
+		busy.value = false
+	}
+}
+
+/** @param {object} row list row */
+async function copy(row) {
+	busy.value = true
+	try {
+		emit('open', (await api.documents.copy(props.companyId, row.id)).id)
 	} catch (e) {
 		showError(errorText(e))
 	} finally {
@@ -484,6 +535,19 @@ onMounted(() => {
 	white-space: nowrap;
 }
 
+/* A long name wraps instead of pushing the amounts out of the view */
+.document-list__table .document-list__customer {
+	min-width: 140px;
+	white-space: normal;
+	overflow-wrap: break-word;
+}
+
+.document-list__detail {
+	display: block;
+	color: var(--color-text-maxcontrast);
+	font-size: 0.9em;
+}
+
 .document-list__table td a {
 	color: inherit;
 }
@@ -534,6 +598,7 @@ onMounted(() => {
 	color: var(--color-success-text, #fff);
 }
 
+.badge--expired,
 .badge--overdue,
 .badge--rejected {
 	background-color: var(--color-error);

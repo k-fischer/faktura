@@ -77,7 +77,7 @@ class DocumentMailService {
 		$document = $this->sendable($companyId, $id);
 		$company = $this->companies->find($companyId);
 		$data = $this->invoiceData($document, $company);
-		$texts = MailTexts::suggest($data, $this->isXrechnung($document, $data));
+		$texts = MailTexts::suggest($data, $this->isXrechnung($document, $data), DocumentTexts::of($company)[$document->getType() . 'Mail'] ?? '');
 		return [
 			'to' => (string)($data->buyer['email'] ?? ''),
 			'cc' => '',
@@ -123,7 +123,7 @@ class DocumentMailService {
 		$v->throwIfInvalid();
 
 		$document = $this->sendable($companyId, $id);
-		if ($document->getType() === 'quote' && $document->getStatus() === 'draft') {
+		if ($document->isPaper() && $document->getStatus() === 'draft') {
 			// A quote gets its number when it is sent
 			$document = $this->documentService->setQuoteStatus($userId, $companyId, $id, 'sent');
 		}
@@ -258,7 +258,7 @@ class DocumentMailService {
 	private function sendable(int $companyId, int $id): Document {
 		/** @var Document $document */
 		$document = $this->documents->findInCompany($companyId, $id);
-		if ($document->getType() !== 'quote' && $document->getStatus() !== 'final') {
+		if (!$document->isPaper() && $document->getStatus() !== 'final') {
 			throw new FinalizationException('not_final', 'Only finalized invoices and credit notes can be sent.');
 		}
 		return $document;
@@ -280,7 +280,7 @@ class DocumentMailService {
 	}
 
 	private function isXrechnung(Document $document, InvoiceData $data): bool {
-		return $document->getStatus() === 'final' && ($data->buyer['kind'] ?? null) === 'public';
+		return $document->getStatus() === 'final' && $data->needsXrechnung();
 	}
 
 	/** @return list<string> */

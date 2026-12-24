@@ -9,7 +9,26 @@ export function typeLabel(type) {
 		invoice: t('faktura', 'Invoice'),
 		credit_note: t('faktura', 'Credit note'),
 		quote: t('faktura', 'Quote'),
+		order_confirmation: t('faktura', 'Order confirmation'),
+		delivery_note: t('faktura', 'Delivery note'),
 	}[type] ?? type
+}
+
+/** Document types of the lists; one list can hold several */
+export const DOCUMENT_TYPES = {
+	quotes: ['quote'],
+	orders: ['order_confirmation', 'delivery_note'],
+	invoices: ['invoice', 'credit_note'],
+}
+
+/** @param {string} type document type without a claim: it is sent, not finalized */
+export function isPaper(type) {
+	return ['quote', 'order_confirmation', 'delivery_note'].includes(type)
+}
+
+/** @param {string} type document type; the view with its list */
+export function viewOf(type) {
+	return Object.keys(DOCUMENT_TYPES).find((view) => DOCUMENT_TYPES[view].includes(type)) ?? 'invoices'
 }
 
 /** @param {string} status document status */
@@ -91,13 +110,16 @@ export function daysBetween(from, to) {
  *
  * @param {object} row document from the list API
  * @param {string} today "YYYY-MM-DD"
- * @return {{ key: string, label: string }} key is draft|open|overdue|partial|paid|sent|accepted|rejected|final
+ * @return {{ key: string, label: string }} key is draft|open|overdue|partial|paid|sent|expired|accepted|rejected|final
  */
 export function listStatus(row, today) {
 	if (row.status === 'draft') {
 		return { key: 'draft', label: statusLabel('draft') }
 	}
-	if (row.type === 'quote') {
+	if (isPaper(row.type)) {
+		if (row.status === 'sent' && row.validUntil && daysBetween(today, row.validUntil) < 0) {
+			return { key: 'expired', label: t('faktura', 'Expired') }
+		}
 		return { key: row.status, label: statusLabel(row.status) }
 	}
 	if (row.type !== 'invoice') {
@@ -127,4 +149,22 @@ export function listStatus(row, today) {
  */
 export function openCents(row) {
 	return row.type === 'invoice' && row.status === 'final' ? Math.max(0, (row.grossTotal ?? 0) - (row.paidTotal ?? 0)) : 0
+}
+
+/**
+ * Number a pattern gives, like NumberPattern on the server
+ *
+ * @param {string} pattern e.g. "RE-{YYYY}-{NNNN}"
+ * @param {string|number} next running number
+ * @param {string} today "YYYY-MM-DD"
+ * @return {string} empty if the pattern or number is not usable
+ */
+export function numberPreview(pattern, next, today) {
+	const counters = pattern.match(/\{N{1,8}\}/g) ?? []
+	const number = pattern
+		.replaceAll('{YYYY}', today.slice(0, 4))
+		.replaceAll('{YY}', today.slice(2, 4))
+		.replaceAll('{MM}', today.slice(5, 7))
+		.replace(/\{(N{1,8})\}/, (_, n) => String(next).padStart(n.length, '0'))
+	return counters.length === 1 && /^\d+$/.test(String(next)) && Number(next) > 0 && !/[{}]/.test(number) ? number : ''
 }
