@@ -41,6 +41,12 @@
 				{{ assetWarning(w) }}
 				<a href="#/assets" class="cash-basis__link">{{ t('faktura', 'Open the asset register') }}</a>
 			</NcNoteCard>
+			<TurnOfYear
+				:companyId="companyId"
+				:turn="report.turnOfYear"
+				:currency="report.currency"
+				:canEdit="canEdit"
+				@changed="load" />
 			<p v-if="report.vatMethod === 'gross'" class="muted">
 				{{ t('faktura', 'Gross method: received VAT counts as income and paid input tax as expense, VAT paid to the tax office as expense and refunds as income.') }}
 			</p>
@@ -271,6 +277,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import ChangedFigures from './ChangedFigures.vue'
 import DraftNote from './DraftNote.vue'
+import TurnOfYear from './TurnOfYear.vue'
 import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'
 
