@@ -78,14 +78,17 @@ reverses the discount as well.
   Abs. 1 Z 1 lit. a UStG 1994, UStR 2000 Rz 1819), so on the later of receipt
   date and payment. The VAT return names the invoices whose input tax is still
   missing for this reason.
+- Austria, change of the method (UStR 2000 Rz 2481): the method on the receipt
+  date decides. Input tax deducted by receipt date does not count again when
+  the invoice is paid later; invoices unpaid on a change to VAT by invoice date
+  count on the day of the change.
 
 Expenses booked before this rule existed (`input_tax_rule` null) keep the
 receipt date, because their VAT returns are filed.
 
 Not modelled: the Austrian exceptions (turnover above EUR 2,000,000 in the
 previous year, utilities under § 17 Abs. 1 second sentence, transfer of the
-credit under § 215 Abs. 4 BAO), which deduct by receipt date, and the change
-between the two methods (UStR 2000 Rz 2481).
+credit under § 215 Abs. 4 BAO), which deduct by receipt date.
 
 ### Reversal
 

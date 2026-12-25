@@ -16,6 +16,7 @@ use OCA\Faktura\Service\AccountingExportService;
 use OCA\Faktura\Service\CashBasisService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\TaxHistory;
 use OCA\Faktura\Service\VatReturnService;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
@@ -133,6 +134,24 @@ final class UnpaidExpenseTest extends TestCase {
 		$expense->setPaidAt(null);
 		Server::get(ExpenseMapper::class)->update($expense);
 		self::assertSame(['03' => 20000], $this->inputTax($company));
+	}
+
+	/** UStR 2000 Rz 2481: nothing is deducted twice or lost when the method changes */
+	public function testChangeOfTheMethodCountsInputTaxOnce(): void {
+		foreach ([[false, '2026-04-01', ['03' => 20000]], [true, '2026-04-01', ['04' => 20000]]] as [$before, $since, $counted]) {
+			$company = $this->company('AT', $before);
+			$expense = $this->book($company);
+			$mapper = Server::get(CompanyMapper::class);
+			$entity = $mapper->find($company);
+			$entity->setVatCashBasis(!$before);
+			TaxHistory::change($entity, TaxHistory::CASH_BASIS, $before, $since);
+			$mapper->update($entity);
+			$months = fn (): array => array_keys(array_filter(array_combine(range(1, 12), array_map(
+				fn (int $m): int => Server::get(VatReturnService::class)->report(self::USER, $company, 2026, sprintf('%02d', $m))['inputTax'], range(1, 12)))));
+			self::assertSame($counted, $this->inputTax($company));
+			$this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-05-04']);
+			self::assertSame($counted, $this->inputTax($company));
+		}
 	}
 
 	public function testCashDiscountLowersCostAndInputTaxOnTheDayOfThePayment(): void {

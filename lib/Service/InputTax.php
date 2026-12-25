@@ -30,17 +30,28 @@ class InputTax {
 	) {
 	}
 
-	/** Whether the company deducts input tax only when it has paid. */
-	public function needsPayment(Company $company): bool {
-		return (bool)$company->getVatCashBasis() && $this->countries->get($company->getCountryCode())->inputTaxNeedsPayment();
+	/** Whether the company deducts input tax only when it has paid, for receipts of that day. */
+	public function needsPayment(Company $company, string $day): bool {
+		return TaxHistory::cashBasisOn($company, $day) && $this->countries->get($company->getCountryCode())->inputTaxNeedsPayment();
 	}
 
-	/** "Y-m-d", null as long as the payment is missing */
+	/**
+	 * The method on the receipt date decides. Deducted by receipt date, the
+	 * payment does not count again after a change to VAT when paid; what is
+	 * unpaid on a change to VAT by invoice date counts on that day (UStR 2000
+	 * Rz 2481).
+	 *
+	 * @return ?string "Y-m-d", null as long as the payment is missing
+	 */
 	public function day(Company $company, Expense $expense): ?string {
-		if ($expense->getReversesId() !== null || $expense->getInputTaxRule() === null || !$this->needsPayment($company)) {
-			return $expense->taxDate();
+		$received = $expense->taxDate();
+		if ($expense->getReversesId() !== null || $expense->getInputTaxRule() === null || !$this->needsPayment($company, $received)) {
+			return $received;
 		}
-		return $expense->getPaidOn() === null ? null : max($expense->taxDate(), substr($expense->getPaidOn(), 0, 10));
+		$paid = $expense->getPaidOn() === null ? null : max($received, substr($expense->getPaidOn(), 0, 10));
+		// The next change after a day under Ist is one to Soll
+		$change = array_values(array_filter(TaxHistory::cashBasisChanges($company), static fn (string $c): bool => $c > $received))[0] ?? null;
+		return $paid === null || $change === null ? $paid ?? $change : min($paid, $change);
 	}
 
 	/**
@@ -51,7 +62,7 @@ class InputTax {
 	public function between(Company $company, string $from, string $to): array {
 		$companyId = (int)$company->getId();
 		$found = $this->expenses->findForInputTax($companyId, $from, $to);
-		if (!$this->needsPayment($company)) {
+		if (!$this->mayNeedPayment($company)) {
 			return $found;
 		}
 		$found = [...array_filter($found, static fn (Expense $e): bool => $e->getReversesId() !== null), ...$this->expenses->findForInputTaxByPayment($companyId, $from, $to)];
@@ -63,6 +74,12 @@ class InputTax {
 		return $found;
 	}
 
+	/** Whether there is any day on which the company deducts only what is paid. */
+	private function mayNeedPayment(Company $company): bool {
+		return ($company->getVatCashBasis() || TaxHistory::cashBasisChanges($company) !== [])
+			&& $this->countries->get($company->getCountryCode())->inputTaxNeedsPayment();
+	}
+
 	/**
 	 * Expenses with a receipt date before the day whose input tax does not
 	 * count before it, because they were not paid by then.
@@ -70,7 +87,7 @@ class InputTax {
 	 * @return list<Expense>
 	 */
 	public function waiting(Company $company, string $to): array {
-		if (!$this->needsPayment($company)) {
+		if (!$this->mayNeedPayment($company)) {
 			return [];
 		}
 		return array_values(array_filter($this->expenses->findForInputTaxByPayment((int)$company->getId(), $to, $to),
