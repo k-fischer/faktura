@@ -66,6 +66,7 @@ class AccountingExportService {
 		private ChangedFigures $changed,
 		private PaidTaxes $paidTaxes,
 		private DownPaymentPeriods $downPayments,
+		private InputTax $inputTax,
 	) {
 	}
 
@@ -106,8 +107,9 @@ class AccountingExportService {
 	 */
 	public function preview(string $userId, int $companyId, string $format, int $year, string $period): array {
 		$built = $this->build($userId, $companyId, $format, $year, $period, false);
+		$company = $this->companies->find($companyId);
 		return ['count' => count($built['bookings']), 'warnings' => $built['warnings'], 'from' => $built['from'], 'until' => $built['until'],
-			'late' => $this->late->find($companyId, $built['from'], $built['until']),
+			'late' => $this->late->find($companyId, $built['from'], $built['until'], inputTaxDay: fn (Expense $e): ?string => $this->inputTax->day($company, $e)),
 			'changed' => $this->changed->find($companyId, $built['from'], $built['until'], static fn (): bool => true)];
 	}
 

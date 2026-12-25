@@ -14,7 +14,7 @@ use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\DocumentLineMapper;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
-use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\LateRecordMapper;
 use OCA\Faktura\Db\VatPaymentMapper;
 use OCA\Faktura\Exception\FinalizationException;
@@ -39,7 +39,7 @@ class VatReturnService {
 		private CompanyMapper $companies,
 		private DocumentTaxMapper $taxes,
 		private PaidTaxes $paidTaxes,
-		private ExpenseMapper $expenses,
+		private InputTax $inputTax,
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
 		private LateRecordMapper $late,
@@ -197,7 +197,7 @@ class VatReturnService {
 		$until = date('Y-m-d', (int)strtotime($to . ' -1 day'));
 		$inputTax = 0;
 		$expenseCount = 0;
-		foreach ($this->expenses->findForInputTax($companyId, $from, $to) as $expense) {
+		foreach ($this->inputTax->between($company, $from, $to) as $expense) {
 			$inputTax += $expense->getDeductibleTax();
 			$expenseCount++;
 		}
@@ -221,6 +221,11 @@ class VatReturnService {
 			'payable' => $payable,
 			'documentLines' => count($rows),
 			'expenses' => $expenseCount,
+			// Their input tax counts once they are paid
+			'unpaidExpenses' => array_map(static fn (Expense $e): array => [
+				'id' => (int)$e->getId(), 'number' => $e->getNumber(), 'supplierName' => $e->getSupplierName(), 'tax' => $e->getDeductibleTax(),
+				'paidOn' => $e->getPaidOn() === null ? null : substr($e->getPaidOn(), 0, 10),
+			], $this->inputTax->waiting($company, $to)),
 			'drafts' => $this->drafts->between($companyId, $from, $to, true),
 			'unreported' => $unreported,
 			'earlierYears' => $earlierYears,
@@ -228,7 +233,8 @@ class VatReturnService {
 			'downPayments' => ['waiting' => $downPayments['waiting'], 'choices' => $downPayments['choices']],
 			// Without cash-basis VAT only payments of down payments, cash discounts and (DE) credited invoices change this return
 			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false,
-				byInvoice: static fn (array $r): bool => !$cash || $byInvoiceDate($r), whenRefunded: $whenRefunded),
+				byInvoice: static fn (array $r): bool => !$cash || $byInvoiceDate($r), whenRefunded: $whenRefunded,
+				inputTaxDay: fn (Expense $e): ?string => $this->inputTax->day($company, $e)),
 			'pendingRefunds' => array_map(static fn (array $p): array => ['number' => $p['number'], 'date' => $p['date'], 'amount' => $p['amount']],
 				array_values(array_filter($corrections['pending'], static fn (array $p): bool => array_filter($p['taxes'], static fn (array $t): bool => $keyOf($t) !== null) !== []))),
 			// Paid too much and not paid back within the period, negative if it was paid too much before
