@@ -85,7 +85,7 @@
 					</NcButton>
 				</div>
 			</NcNoteCard>
-			<NcNoteCard v-if="message" :type="message.type">
+			<NcNoteCard v-if="message" v-reveal="message.background ? null : message" :type="message.type">
 				<p>{{ message.text }}</p>
 				<div v-if="message.fix" class="editor__fix">
 					<NcButton v-if="message.fix.company" @click="fixCompany">
@@ -416,8 +416,8 @@
 						<p class="muted">
 							{{ modeLabel(schedule.mode) }}
 						</p>
-						<p v-if="schedule.lastError" class="schedule__error">
-							{{ schedule.lastError }}
+						<p v-for="error in schedule.errors" :key="error" class="schedule__error">
+							{{ t('faktura', error) }}
 						</p>
 						<div v-if="!isViewer" class="check__fix">
 							<NcButton size="small" @click="scheduleEdit = true">
@@ -524,6 +524,11 @@
 				{ label: t('faktura', 'Finalize and send by e-mail'), variant: 'primary', callback: () => finalize('mail') },
 			]"
 			@update:open="(open) => { if (!open) confirmFinalize = false }">
+			<NcNoteCard
+				v-for="note in dateNotes"
+				:key="note.kind"
+				type="warning"
+				:text="dateNoteText(note)" />
 			<ul class="fk-dialog__facts">
 				<li>{{ t('faktura', 'The document gets the next number.') }}</li>
 				<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
@@ -537,6 +542,8 @@
 		<ConfirmDialog
 			v-if="downPayment"
 			:name="t('faktura', 'Create down payment invoice')"
+			:input="downPayment.percent"
+			:busy="busy"
 			:buttons="[
 				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { downPayment = null } },
 				{ label: t('faktura', 'Create draft'), variant: 'primary', disabled: busy, callback: () => { createDownPayment(); return false } },
@@ -619,11 +626,12 @@ import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { api, errorText } from '../api.js'
 import { confirmAction } from '../confirm.js'
-import { isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
+import { dateNoteText, isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
 import { centsToDecimal, parseDecimal, percentOf, sendDecimal, totals, typedLineNet } from '../money.js'
-import { frequencyLabel, modeLabel } from '../recurring.js'
+import { frequencyLabel, modeLabel, warnSkipped } from '../recurring.js'
+import { vReveal } from '../reveal.js'
 import { currentCompany, isViewer, returnTo, setLeaveGuard } from '../store.js'
 
 const props = defineProps({
@@ -651,6 +659,8 @@ const errors = ref({})
 const message = ref(null)
 const busy = ref(false)
 const confirmFinalize = ref(false)
+/** what is unusual about the date, asked in the same dialog */
+const dateNotes = ref([])
 const showMore = ref(false)
 const customerBox = ref(null)
 const changingCustomer = ref(false)
@@ -858,7 +868,7 @@ function customerLines(c) {
 /** Pauses or resumes the schedule of a template */
 async function toggleSchedule() {
 	try {
-		schedule.value = await api.recurring.update(props.companyId, schedule.value.id, { ...schedule.value, active: !schedule.value.active })
+		schedule.value = warnSkipped(await api.recurring.update(props.companyId, schedule.value.id, { ...schedule.value, active: !schedule.value.active }))
 	} catch (e) {
 		showError(errorText(e))
 	}
@@ -1037,6 +1047,8 @@ let saveError = ''
  * @return {Promise<boolean>} saved
  */
 function save(quiet = false, background = false) {
+	// An autosave still waiting would take the message away again
+	clearTimeout(autosaveTimer)
 	inFlight = inFlight.then(() => persist(quiet, background))
 	return inFlight
 }
@@ -1120,10 +1132,11 @@ async function persist(quiet, background) {
 		if (errors.value.buyerReference || errors.value.discountPercent || errors.value.discountDays) {
 			showMore.value = true
 		}
-		// A background save only marks the fields; the banner is for everything the user waits for
+		// A background save only marks the fields; the banner is for everything the user waits for.
+		// Nor does it scroll to its message while the user is typing
 		message.value = background && fieldErrors
 			? null
-			: { type: 'error', text: saveError }
+			: { type: 'error', text: saveError, background }
 		return false
 	} finally {
 		saving.value = false
@@ -1321,7 +1334,7 @@ async function checkAndConfirm() {
 	busy.value = true
 	message.value = null
 	try {
-		await api.documents.check(props.companyId, props.id)
+		dateNotes.value = (await api.documents.check(props.companyId, props.id))?.dateNotes ?? []
 		confirmFinalize.value = true
 	} catch (e) {
 		message.value = finalizeError(e)
@@ -1451,6 +1464,8 @@ async function createDownPayment() {
 	try {
 		const created = await api.documents.downPayment(props.companyId, props.id, sendDecimal(downPayment.value.percent))
 		downPayment.value = null
+		// The closed dialog must not ask about its input any more
+		await nextTick()
 		emit('open', created.id, created.type)
 	} catch (e) {
 		if (downPayment.value) {
@@ -1797,7 +1812,8 @@ onBeforeUnmount(() => {
 
 .doc__head {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+	/* below each other when there is no room for both, also with the navigation open */
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 	gap: 16px 24px;
 	align-items: start;
 }
@@ -2091,10 +2107,6 @@ onBeforeUnmount(() => {
 
 	.doc__side {
 		position: static;
-	}
-
-	.doc__head {
-		grid-template-columns: minmax(0, 1fr);
 	}
 }
 

@@ -6,11 +6,17 @@
 <template>
 	<AppDialog
 		:name="fixedCost?.id ? t('faktura', 'Edit fixed cost') : t('faktura', 'New fixed cost')"
+		:input="form"
+		:busy="saving"
 		size="large"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<form class="fc-dialog" @submit.prevent="save">
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcNoteCard
+				v-if="error"
+				v-reveal="error"
+				type="error"
+				:text="error" />
 
 			<section>
 				<h3>{{ t('faktura', 'Supplier') }}</h3>
@@ -50,14 +56,10 @@
 				</div>
 				<NcNoteCard v-if="fields.variableAmount" type="error" :text="t('faktura', fields.variableAmount)" />
 				<div v-for="(line, i) in form.lines" :key="i" class="fc-line">
-					<NcSelect
+					<CategorySelect
 						:modelValue="line.category"
 						class="fc-line__category"
-						:inputLabel="t('faktura', 'Category')"
 						:options="categories"
-						:reduce="(o) => o.key"
-						:clearable="false"
-						label="text"
 						@update:modelValue="(key) => setCategory(line, key, categories)" />
 					<NcTextField
 						v-model="line.description"
@@ -178,7 +180,8 @@
 							v-model="form.noticeValue"
 							:label="t('faktura', 'Notice period')"
 							inputmode="numeric"
-							:error="!!fields.noticeValue" />
+							:error="!!fields.noticeValue"
+							:helperText="fields.noticeValue ? t('faktura', fields.noticeValue) : ''" />
 						<NcSelect
 							v-model="noticeUnit"
 							:inputLabel="t('faktura', 'Unit')"
@@ -191,7 +194,7 @@
 						:label="t('faktura', 'Extends automatically by (months)')"
 						inputmode="numeric"
 						:error="!!fields.renewalMonths"
-						:helperText="t('faktura', 'e.g. 12; empty = no automatic renewal')" />
+						:helperText="fields.renewalMonths ? t('faktura', fields.renewalMonths) : t('faktura', 'e.g. 12; empty = no automatic renewal')" />
 				</div>
 				<p v-if="cancelBy" class="fc-dialog__hint">
 					{{ t('faktura', 'Cancel by {date} at the latest. Faktura reminds you 30 and 7 days before.', { date: formatDate(cancelBy) }) }}
@@ -209,7 +212,7 @@
 <script setup>
 import { mdiClose } from '@mdi/js'
 import { t } from '@nextcloud/l10n'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
@@ -219,6 +222,7 @@ import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
+import CategorySelect from '../components/CategorySelect.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
@@ -226,7 +230,8 @@ import { formatMoney, paymentMethodOptions } from '../dunning.js'
 import { amountErrors, emptyExpenseLine, isForeignRate, noInputTaxLaw, noInputTaxText, setCategory, splitLine } from '../expenses.js'
 import { cancelByDate, fixedCostInput, noticeUnitOptions, receiptViaOptions } from '../fixedCosts.js'
 import { parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
-import { frequencyOptions } from '../recurring.js'
+import { frequencyOptions, warnSkipped } from '../recurring.js'
+import { vReveal } from '../reveal.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
 const props = defineProps({
@@ -250,6 +255,7 @@ const paymentMethods = paymentMethodOptions()
 const form = ref(fixedCostInput(props.fixedCost, props.vatRate))
 const categories = ref([])
 const busy = ref(false)
+const saving = ref(false)
 const error = ref('')
 const fields = ref({})
 
@@ -277,8 +283,7 @@ const cancelBy = computed(() => cancelByDate(form.value.contractEnd, form.value.
 
 onMounted(async () => {
 	try {
-		const list = await api.expenses.categories(props.companyId)
-		categories.value = list.map((c) => ({ ...c, text: c.formField ? `${c.label} (${c.formField.split(' ')[0]})` : c.label }))
+		categories.value = await api.expenses.categories(props.companyId)
 	} catch (e) {
 		error.value = errorText(e)
 	}
@@ -301,18 +306,27 @@ const buttons = computed(() => [
 /** Creates or updates the fixed cost. */
 async function save() {
 	const f = form.value
-	fields.value = amountErrors(f.lines, true)
 	error.value = ''
+	// The same message once more counts as a new one and is scrolled to
+	await nextTick()
+	fields.value = amountErrors(f.lines, true)
+	for (const key of ['noticeValue', 'renewalMonths']) {
+		// "3 months" would arrive at the server as no notice period at all
+		if (!/^\d*$/.test(String(f[key] ?? '').trim())) {
+			fields.value[key] = 'Please enter a whole number.'
+		}
+	}
 	if (Object.keys(fields.value).length > 0) {
 		error.value = t('faktura', 'Please check the highlighted fields.')
 		return
 	}
 	busy.value = true
+	saving.value = true
 	const data = {
 		...f,
 		variableAmount: f.variableAmount && f.lines.length === 1,
-		noticeValue: f.noticeValue === '' || f.noticeValue === null ? null : Number(f.noticeValue),
-		renewalMonths: f.renewalMonths === '' || f.renewalMonths === null ? null : Number(f.renewalMonths),
+		noticeValue: String(f.noticeValue ?? '').trim() === '' ? null : Number(f.noticeValue),
+		renewalMonths: String(f.renewalMonths ?? '').trim() === '' ? null : Number(f.renewalMonths),
 		lines: f.lines.map((l) => ({
 			...l,
 			amount: parseAmount(l.amount),
@@ -329,12 +343,13 @@ async function save() {
 		const saved = props.fixedCost?.id
 			? await api.fixedCosts.update(props.companyId, props.fixedCost.id, data)
 			: await api.fixedCosts.create(props.companyId, data)
-		emit('saved', saved)
+		emit('saved', warnSkipped(saved))
 	} catch (e) {
 		fields.value = e.fields ?? {}
 		error.value = Object.keys(fields.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
 	} finally {
 		busy.value = false
+		saving.value = false
 	}
 }
 </script>

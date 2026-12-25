@@ -121,6 +121,17 @@ final class AssetServiceTest extends TestCase {
 		}
 	}
 
+	public function testCostOfZeroOrWithThreeDecimalsGivesAMessage(): void {
+		foreach (['0', '0.00', '1.200', '-5'] as $cost) {
+			try {
+				$this->assets->create(self::USER, $this->companyId, ['name' => 'Server', 'acquiredOn' => '2026-08-20', 'cost' => $cost, 'usefulLifeYears' => 3, 'method' => 'linear']);
+				self::fail('Accepted ' . $cost);
+			} catch (ValidationException $e) {
+				self::assertSame(['cost'], array_keys($e->errors));
+			}
+		}
+	}
+
 	public function testValidationAndPrivateShare(): void {
 		try {
 			$this->assets->create(self::USER, $this->companyId, ['name' => 'Server', 'acquiredOn' => '2026-02-01', 'cost' => '5000', 'method' => 'immediate']);
@@ -160,6 +171,7 @@ final class AssetServiceTest extends TestCase {
 		$reports = Server::get(AnnualReportService::class);
 		$vm = $reports->viewModel(self::USER, $this->companyId, 2026);
 		self::assertSame('Einnahmen-Ausgaben-Rechnung 2026', $vm['title']);
+		self::assertSame('UID', $vm['company']['vatLabel']);
 		self::assertSame([
 			['field' => '9040 Erlöse (Waren- und Leistungserlöse)', 'amount' => '0,00 €', 'kind' => 'income'],
 			['field' => '9130 Abschreibungen auf das Anlagevermögen', 'amount' => '300,00 €', 'kind' => 'expense'],
@@ -185,6 +197,7 @@ final class AssetServiceTest extends TestCase {
 		$reports = Server::get(AnnualReportService::class);
 		$vm = $reports->viewModel(self::USER, $this->companyId, 2026);
 		self::assertSame('Einnahmenüberschussrechnung 2026', $vm['title']);
+		self::assertSame('USt-IdNr.', $vm['company']['vatLabel']);
 		self::assertSame('Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer', $vm['form'][0]['field']);
 		self::assertSame(['turnover' => '0,00 €', 'limit' => '100.000,00 €', 'previousTurnover' => '0,00 €', 'previousLimit' => '25.000,00 €', 'exceeded' => false], $vm['smallBusiness']);
 		self::assertNull($vm['vatInfo']);

@@ -14,7 +14,7 @@ vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() 
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		documents: { get: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), pdfUrl: () => '/pdf' },
+		documents: { get: vi.fn(), downPayment: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), pdfUrl: () => '/pdf' },
 		customers: { list: vi.fn(() => Promise.resolve([])), create: vi.fn() },
 		articles: { list: vi.fn(() => Promise.resolve([])) },
 	},
@@ -249,6 +249,39 @@ describe('DocumentEditor', () => {
 		expect(wrapper.findComponent({ name: 'NcDialog' }).exists()).toBe(false)
 	})
 
+	it('keeps the message when an autosave was still waiting', async () => {
+		await open({ customerId: 3 })
+		vi.useFakeTimers()
+		api.documents.update.mockRejectedValue(new ApiError('Validation failed', 422, 'validation', { 'lines.0.name': 'At most 255 characters' }))
+		await wrapper.find('[data-field="name"]').setValue('x'.repeat(300))
+		await click('Finalize')
+		await vi.advanceTimersByTimeAsync(5000)
+		expect(wrapper.find('.notecard--error').text()).toBe('Please check the highlighted fields.')
+		expect(wrapper.find('.linegrid__error').text()).toBe('At most 255 characters')
+	})
+
+	it('asks before a typed down payment is lost, but not once it is created', async () => {
+		await open({ type: 'quote', status: 'accepted', number: 'AN-1' })
+		const { openDownPayment, createDownPayment } = wrapper.vm.$.setupState
+		await openDownPayment()
+		await flushPromises()
+		window.dispatchEvent(new Event('input'))
+		wrapper.vm.$.setupState.downPayment.percent = '40'
+		await flushPromises()
+		spawnDialog.mockResolvedValueOnce(false)
+		expect(await canLeave()).toBe(false)
+
+		api.documents.downPayment.mockResolvedValue({ id: 6, type: 'invoice' })
+		let left
+		wrapper.vm.$.vnode.props.onOpen = () => {
+			left = canLeave()
+		}
+		await createDownPayment()
+		expect(api.documents.downPayment).toHaveBeenCalledWith(1, 5, '40')
+		expect(await left).toBe(true)
+		expect(spawnDialog).toHaveBeenCalledTimes(1)
+	})
+
 	it('asks before a draft is deleted', async () => {
 		await open()
 		spawnDialog.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
@@ -263,5 +296,19 @@ describe('DocumentEditor', () => {
 		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options } })
 		await flushPromises()
 		expect(wrapper.text()).toContain('Not found')
+	})
+
+	it('asks about an unusual date before finalizing', async () => {
+		const stubs = { ConfirmDialog: { props: ['name', 'buttons'], template: '<div class="confirm"><slot /></div>' } }
+		api.documents.get.mockResolvedValue(draft({ customerId: 3, issueDate: '2026-01-03' }))
+		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options }, global: { stubs } })
+		await flushPromises()
+		api.documents.check.mockResolvedValue({ ok: true, dateNotes: [] })
+		await click('Finalize')
+		expect(wrapper.find('.confirm').text()).not.toContain('Is that right?')
+		api.documents.check.mockResolvedValue({ ok: true, dateNotes: [{ kind: 'year', date: '2025-01-03' }, { kind: 'before', date: '2025-01-03', number: 'RE-7', issued: '2025-06-30' }] })
+		await click('Finalize')
+		expect(wrapper.find('.confirm').text()).toContain('is in another year')
+		expect(wrapper.find('.confirm').text()).toContain('is before the date of RE-7')
 	})
 })

@@ -23,11 +23,16 @@
 		</nav>
 		<template v-if="isNew || activeTab === 'company'">
 			<NcNoteCard v-if="!isNew && !canEdit" type="info" :text="t('faktura', 'Only owners can change the company settings.')" />
-			<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
+			<NcNoteCard
+				v-if="message"
+				v-reveal="message"
+				:type="message.type"
+				:text="message.text" />
 			<form @submit.prevent="save">
 				<fieldset :disabled="!canEdit || saving">
 					<EntityForm v-model="form" :fields="fields" :errors="errors" />
 				</fieldset>
+				<NcNoteCard v-if="taxChange" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
 				<div class="company-settings__actions">
 					<NcButton type="submit" variant="primary" :disabled="!canEdit || saving">
 						{{ isNew ? t('faktura', 'Create own company') : t('faktura', 'Save') }}
@@ -72,7 +77,8 @@ import DesignSettings from './DesignSettings.vue'
 import DocumentSettings from './DocumentSettings.vue'
 import MemberSettings from './MemberSettings.vue'
 import { api, errorText } from '../api.js'
-import { companyFields } from '../fields.js'
+import { companyFields, defaultCompanyCountry } from '../fields.js'
+import { vReveal } from '../reveal.js'
 import { selectCompany, upsertCompany } from '../store.js'
 
 const props = defineProps({
@@ -104,10 +110,12 @@ const message = ref(null)
 
 const isNew = computed(() => props.company === null)
 const activeTab = computed(() => (tabs.some((tab) => tab.value === props.tab) ? props.tab : 'company'))
+/** The way VAT is treated is changed; it has no start date */
+const taxChange = computed(() => !isNew.value && ['smallBusiness', 'vatCashBasis'].some((key) => !!form.value[key] !== !!props.company[key]))
 const canEdit = computed(() => isNew.value || props.company.role === 'owner')
 
 watch(() => props.company, (company) => {
-	form.value = company ? { ...company } : { countryCode: 'AT', currency: 'EUR', smallBusiness: false, cashBook: true }
+	form.value = company ? { ...company } : { countryCode: defaultCompanyCountry(), currency: 'EUR', smallBusiness: false, cashBook: true }
 	errors.value = {}
 	message.value = null
 }, { immediate: true })

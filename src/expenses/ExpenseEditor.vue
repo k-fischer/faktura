@@ -8,11 +8,11 @@
 		<EditorBar
 			:backLabel="backLabel || t('faktura', 'Expenses')"
 			:title="expense?.number ?? (isNew ? t('faktura', 'New expense') : (expense?.supplierName || t('faktura', 'Expense draft')))"
-			:status="expense ? expenseStatusLabel(expense.status) : ''"
-			:statusClass="booked ? 'final' : ''"
-			:saveState="readonly || loading ? '' : (dirty ? 'dirty' : (isNew ? '' : 'saved'))"
+			:status="status"
+			:statusClass="booked && !reversedBy ? 'final' : ''"
+			:saveState="readonly || loading || missing ? '' : (dirty ? 'dirty' : (isNew ? '' : 'saved'))"
 			@back="$emit('close')">
-			<template v-if="!readonly && !loading">
+			<template v-if="!readonly && !loading && !missing">
 				<NcButton :disabled="busy" @click="save()">
 					{{ t('faktura', 'Save draft') }}
 				</NcButton>
@@ -21,12 +21,12 @@
 				</NcButton>
 			</template>
 			<NcButton
-				v-else-if="canEdit && booked && !expense.reversesId"
+				v-else-if="canEdit && reversibleFrom"
 				:disabled="busy"
 				@click="reverse">
 				{{ t('faktura', 'Reverse') }}
 			</NcButton>
-			<NcActions v-if="(!readonly || canEdit) && !isNew && !loading" forceMenu>
+			<NcActions v-if="(!readonly || canEdit) && !isNew && !loading && !missing" forceMenu>
 				<NcActionButton v-if="canEdit && !expense?.fixedCostId && !expense?.reversesId" :disabled="busy" @click="toFixedCost">
 					{{ t('faktura', 'Set up as fixed cost') }}
 				</NcActionButton>
@@ -42,23 +42,36 @@
 				v-if="duplicate"
 				type="warning"
 				:text="t('faktura', 'Another expense with this supplier and receipt number exists. Please check before booking whether this receipt was entered twice.')" />
-			<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
+			<!-- What was read from the receipt arrives by itself, it must not scroll while something is typed -->
+			<NcNoteCard
+				v-if="message"
+				v-reveal="message.type === 'error' ? message : null"
+				:type="message.type"
+				:text="message.text" />
 			<NcNoteCard
 				v-if="expense?.fixedCostId && expense.status === 'draft' && (!expense.fileId || expense.fixedCostState !== 'missing')"
 				:type="expense.fixedCostState === 'ready' ? 'info' : 'warning'"
 				:text="!expense.fileId
 					? t('faktura', 'Fixed cost: the receipt is missing. It is attached here when it arrives through the receipt inbox or an upload, and then booked.')
 					: (expense.fixedCostState === 'review'
-						? t('faktura', 'Fixed cost: the receipt does not fit the fixed cost (amount or date). Please check and book it.')
+						? t('faktura', 'Fixed cost: something about the receipt is unclear (for example amount, date, number or VAT; the notification says what). Please check and book it.')
 						: t('faktura', 'Fixed cost: the receipt is in. The expense is booked automatically on its due date.'))" />
-			<NcNoteCard
-				v-if="booked"
-				type="info"
-				:text="expense.reversesId
-					? t('faktura', 'This is a reversal. Booked expenses cannot be changed.')
-					: t('faktura', 'Booked expenses cannot be changed. Reverse the expense and enter it again to correct it.')" />
+			<NcNoteCard v-if="booked" type="info">
+				<template v-if="expense.reversesId">
+					{{ t('faktura', 'This is a reversal. Booked expenses cannot be changed.') }}
+					<a href="#" class="expense-editor__link" @click.prevent="$emit('open', expense.reversesId)">{{ t('faktura', 'Open the reversed expense') }}</a>
+				</template>
+				<template v-else-if="reversedBy">
+					{{ t('faktura', 'This expense has been reversed.') }}
+					<a href="#" class="expense-editor__link" @click.prevent="$emit('open', reversedBy.id)">{{ t('faktura', 'Open reversal {number}', { number: reversedBy.number }) }}</a>
+				</template>
+				<template v-else>
+					{{ t('faktura', 'Booked expenses cannot be changed. Reverse the expense and enter it again to correct it.') }}
+				</template>
+			</NcNoteCard>
 
-			<div class="expense">
+			<!-- Not to be changed while it is being saved: the answer replaces the form -->
+			<div v-if="!missing" class="expense" :inert="saving || null">
 				<section class="receipt" :aria-label="t('faktura', 'Receipt file')">
 					<iframe
 						v-if="previewKind === 'pdf'"
@@ -144,15 +157,11 @@
 							:key="i"
 							class="eline"
 							:class="{ scanned: scannedLines }">
-							<NcSelect
+							<CategorySelect
 								:modelValue="line.category"
 								class="eline__category"
-								:inputLabel="t('faktura', 'Category')"
 								:options="categories"
-								:reduce="(o) => o.key"
-								:clearable="false"
 								:disabled="readonly"
-								label="text"
 								@update:modelValue="(key) => setCategory(line, key, categories)" />
 							<NcTextField
 								v-model="line.description"
@@ -161,6 +170,7 @@
 								:disabled="readonly" />
 							<VehicleSelect
 								v-if="offersVehicle(line) && !(readonly && !line.vehicle)"
+								:key="companyId"
 								v-model="line.vehicle"
 								class="eline__vehicle"
 								:companyId="companyId"
@@ -253,6 +263,8 @@
 			<ConfirmDialog
 				v-if="confirm"
 				:name="{ book: t('faktura', 'Book expense?'), reverse: t('faktura', 'Reverse expense?'), delete: t('faktura', 'Delete this draft?') }[confirm.kind]"
+				:input="[confirm.date, confirm.reason]"
+				:busy="busy"
 				:buttons="[
 					{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { confirm = null } },
 					confirm.kind === 'book'
@@ -262,16 +274,22 @@
 							: { label: t('faktura', 'Delete'), variant: 'error', callback: doRemove },
 				]"
 				@update:open="(open) => { if (!open) confirm = null }">
-				<ul v-if="confirm.kind === 'book'" class="fk-dialog__facts">
-					<li>{{ t('faktura', 'The expense gets the next receipt number.') }}</li>
-					<li>{{ t('faktura', 'The receipt file is copied to the archive.') }}</li>
-					<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
-				</ul>
+				<template v-if="confirm.kind === 'book'">
+					<NcNoteCard v-if="isFuture(form.receiptDate)" type="warning" :text="t('faktura', 'The receipt date {date} is in the future. Is that right?', { date: formatDate(form.receiptDate) })" />
+					<NcNoteCard v-if="isFuture(form.paidOn)" type="warning" :text="t('faktura', 'The payment date {date} is in the future. Is that right?', { date: formatDate(form.paidOn) })" />
+					<ul class="fk-dialog__facts">
+						<li>{{ t('faktura', 'The expense gets the next receipt number.') }}</li>
+						<li>{{ t('faktura', 'The receipt file is copied to the archive.') }}</li>
+						<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
+					</ul>
+				</template>
 				<template v-else-if="confirm.kind === 'reverse'">
 					<p>{{ t('faktura', 'A reversal is booked on this date. The original stays unchanged.') }}</p>
 					<NcTextField
 						v-model="confirm.date"
 						type="date"
+						:min="reversibleFrom"
+						:max="localToday()"
 						:label="t('faktura', 'Date of the reversal')"
 						:error="!!confirm.errors.date"
 						:helperText="confirm.errors.date ? t('faktura', confirm.errors.date) : ''" />
@@ -282,7 +300,11 @@
 						:error="!!confirm.errors.reason"
 						:helperText="confirm.errors.reason ? t('faktura', confirm.errors.reason) : ''" />
 					<NcNoteCard v-if="reversalWarning" type="warning" :text="reversalWarning" />
-					<NcNoteCard v-if="confirm.message" type="error" :text="confirm.message" />
+					<NcNoteCard
+						v-if="confirm.message"
+						v-reveal="confirm.message"
+						type="error"
+						:text="confirm.message" />
 				</template>
 			</ConfirmDialog>
 			<TripDialog
@@ -307,7 +329,7 @@ import { mdiClose, mdiPlus, mdiReceiptTextOutline } from '@mdi/js'
 import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -319,18 +341,22 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
+import CategorySelect from '../components/CategorySelect.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
 import TripDialog from './TripDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
-import { localToday } from '../documents.js'
+import { confirmAction } from '../confirm.js'
+import { formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
 import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, usualVatRate } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { formatDecimal, inputDecimal } from '../format.js'
 import { centsToDecimal, parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
+import { vReveal } from '../reveal.js'
+import { setLeaveGuard } from '../store.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
 const props = defineProps({
@@ -348,6 +374,8 @@ const emit = defineEmits(['close', 'open', 'fixedCost'])
 
 const isNew = computed(() => props.id === 'new')
 const expense = ref(null)
+/** An expense that could not be loaded: an empty form would be saved over it */
+const missing = computed(() => !isNew.value && !expense.value)
 const serverLines = ref([])
 const fileName = ref(null)
 const categories = ref([])
@@ -363,6 +391,7 @@ function limitedShare(line) {
 }
 const loading = ref(true)
 const busy = ref(false)
+const saving = ref(false)
 const errors = ref({})
 const message = ref(null)
 const form = ref(blankForm())
@@ -376,7 +405,7 @@ const readonly = computed(() => !canEdit.value || booked.value)
 const scanned = ref(new Set())
 const scannedLines = ref(false)
 const savedJson = ref('')
-const dirty = computed(() => !readonly.value && JSON.stringify(payload()) !== savedJson.value)
+const dirty = computed(() => !loading.value && !readonly.value && JSON.stringify(payload()) !== savedJson.value)
 
 /** What the receipt pane can show: the stored file, or an image just picked from Files */
 const previewKind = computed(() => {
@@ -419,7 +448,17 @@ function preview(line) {
 
 /** entry of the cash book made from this expense: { number, date, closed } */
 const cashEntry = ref(null)
-const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10) }, confirm.value?.date ?? ''))
+/** its reversal: { id, number } */
+const reversedBy = ref(null)
+/** first day a reversal may have, null if it cannot be reversed */
+const reversibleFrom = ref(null)
+const status = computed(() => {
+	if (!expense.value) {
+		return ''
+	}
+	return expense.value.reversesId ? t('faktura', 'Reversal') : (reversedBy.value ? t('faktura', 'Reversed') : expenseStatusLabel(expense.value.status))
+})
+const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10), taxDate: expense.value?.receiptDate?.slice(0, 10) }, confirm.value?.date ?? ''))
 
 /** the server found another expense with the same receipt number */
 const duplicate = ref(false)
@@ -443,6 +482,8 @@ function fill(data) {
 	fileName.value = data.fileName
 	duplicate.value = !!data.duplicate
 	cashEntry.value = data.cashEntry ?? null
+	reversedBy.value = data.reversedBy ?? null
+	reversibleFrom.value = data.reversibleFrom ?? null
 	const e = data.expense
 	form.value = {
 		supplierName: e.supplierName ?? '',
@@ -475,6 +516,15 @@ function fill(data) {
 	scannedLines.value = false
 }
 
+/**
+ * A line without any input; it is not saved
+ *
+ * @param {object} line form line
+ */
+function isBlankLine(line) {
+	return !String(line.amount ?? '').trim() && !line.description?.trim() && !line.vehicle && (line.category ?? 'other') === 'other'
+}
+
 /** @return {object} request body */
 function payload() {
 	const f = form.value
@@ -488,7 +538,7 @@ function payload() {
 		paymentMethod: f.paymentMethod || null,
 		note: f.note || null,
 		amountsAreGross: f.amountsAreGross,
-		lines: f.lines.filter((l) => String(l.amount).trim() !== '').map((l) => ({
+		lines: f.lines.filter((l) => !isBlankLine(l)).map((l) => ({
 			category: l.category,
 			description: l.description || null,
 			amount: parseAmount(l.amount) ?? String(l.amount),
@@ -512,24 +562,41 @@ function payload() {
  * @return {Promise<number|null>} id of the saved draft
  */
 async function save(quiet = false, thenBook = false) {
+	const { companyId } = props
+	const { lines } = form.value
 	message.value = null
-	errors.value = amountErrors(form.value.lines)
+	errors.value = amountErrors(lines)
+	lines.forEach((l, i) => {
+		if (!isBlankLine(l) && !String(l.amount ?? '').trim()) {
+			errors.value['lines.' + i + '.amount'] = 'Required'
+		}
+	})
 	if (Object.keys(errors.value).length > 0) {
 		message.value = { type: 'error', text: t('faktura', 'Please check the highlighted fields.') }
 		return null
 	}
 	busy.value = true
-	// Lines without an amount are not sent, so the server counts differently
-	const sent = form.value.lines.flatMap((l, i) => (String(l.amount).trim() === '' ? [] : [i]))
+	saving.value = true
+	inFlight = new Promise((resolve) => {
+		saveEnded = resolve
+	})
+	// Blank lines are not sent, so the server counts differently
+	const sent = lines.flatMap((l, i) => (isBlankLine(l) ? [] : [i]))
 	try {
-		const data = isNew.value
-			? await api.expenses.create(props.companyId, payload())
-			: await api.expenses.update(props.companyId, expense.value.id, payload())
+		// Also with the address of a new expense it may have been saved already
+		const data = expense.value?.id
+			? await api.expenses.update(props.companyId, expense.value.id, payload())
+			: await api.expenses.create(props.companyId, payload())
 		fill(data)
 		if (!quiet) {
 			showSuccess(t('faktura', 'Saved'))
 		}
-		if (isNew.value) {
+		if (companyId !== props.companyId) {
+			// Another company was chosen meanwhile, the expense is in the list of the old one
+			emit('close')
+			return null
+		}
+		if (isNew.value && !leaving) {
 			bookAfterOpen = thenBook ? data.expense.id : null
 			emit('open', data.expense.id)
 		}
@@ -540,6 +607,8 @@ async function save(quiet = false, thenBook = false) {
 		return null
 	} finally {
 		busy.value = false
+		saving.value = false
+		saveEnded?.()
 	}
 }
 
@@ -570,10 +639,15 @@ async function doBook() {
 	}
 }
 
+/** @param {string} date "YYYY-MM-DD" or empty */
+function isFuture(date) {
+	return !!date && date > localToday()
+}
+
 function reverse() {
 	// In the cash book a mistake is taken back on its own day, as long as the month is open
 	const entry = cashEntry.value
-	confirm.value = { kind: 'reverse', date: entry && !entry.closed ? entry.date : localToday(), reason: '', errors: {}, message: '' }
+	confirm.value = { kind: 'reverse', date: entry && !entry.closed ? reversibleFrom.value : localToday(), reason: '', errors: {}, message: '' }
 }
 
 async function doReverse() {
@@ -586,6 +660,8 @@ async function doReverse() {
 	try {
 		const data = await api.expenses.reverse(props.companyId, expense.value.id, open.date, open.reason)
 		confirm.value = null
+		// The closed dialog must not ask about its reason any more
+		await nextTick()
 		showSuccess(t('faktura', 'Reversal {number} booked', { number: data.expense.number }))
 		emit('open', data.expense.id)
 	} catch (e) {
@@ -605,6 +681,7 @@ async function doRemove() {
 	confirm.value = null
 	try {
 		await api.expenses.remove(props.companyId, expense.value.id)
+		discarded = true
 		emit('close')
 	} catch (e) {
 		showError(errorText(e))
@@ -709,10 +786,69 @@ watch(() => usualVatRate(props.options), (rate) => {
 	usualRate = rate
 })
 
-onMounted(async () => {
-	try {
-		const list = await api.expenses.categories(props.companyId)
+/** the save under way and the user leaving meanwhile */
+let inFlight = null
+let saveEnded = null
+let leaving = false
+
+/** nothing to keep any more: deleted, or the user chose to leave without saving */
+let discarded = false
+// Still here after all and typed on: ask again
+watch(() => JSON.stringify(payload()), () => {
+	discarded = false
+})
+
+/** Asks before leaving with input that is not saved */
+async function beforeLeave() {
+	if (saving.value) {
+		// Whether something is lost is only known afterwards; the view chosen now is shown, not the new expense
+		leaving = true
+		await inFlight
+		leaving = false
+	}
+	if (!dirty.value || discarded) {
+		return true
+	}
+	discarded = await confirmAction({
+		title: t('faktura', 'Leave this expense without saving?'),
+		lines: [t('faktura', 'This expense is not saved yet. What was entered is lost.')],
+		action: t('faktura', 'Leave without saving'),
+		destructive: true,
+	})
+	return discarded
+}
+
+/** @param {BeforeUnloadEvent} event closing the tab with unsaved input */
+function onBeforeUnload(event) {
+	if (dirty.value) {
+		event.preventDefault()
+	}
+}
+
+onBeforeUnmount(() => {
+	setLeaveGuard(null)
+	window.removeEventListener('beforeunload', onBeforeUnload)
+})
+
+/** The categories name the form fields of the country */
+async function loadCategories() {
+	const { companyId } = props
+	const list = await api.expenses.categories(companyId)
+	if (companyId === props.companyId) {
 		categories.value = list.map((c) => ({ ...c, text: c.formField ? `${c.label} (${c.formField.split(' ')[0]})` : c.label }))
+	}
+}
+
+// A new expense stays open when the company changes
+watch(() => props.companyId, () => loadCategories().catch((e) => {
+	message.value = { type: 'error', text: errorText(e) }
+}))
+
+onMounted(async () => {
+	setLeaveGuard(beforeLeave)
+	window.addEventListener('beforeunload', onBeforeUnload)
+	try {
+		await loadCategories()
 		if (!isNew.value) {
 			fill(await api.expenses.get(props.companyId, props.id))
 			if (bookAfterOpen !== null && String(bookAfterOpen) === String(props.id)) {
@@ -723,6 +859,7 @@ onMounted(async () => {
 			savedJson.value = JSON.stringify(payload())
 		}
 	} catch (e) {
+		savedJson.value = JSON.stringify(payload())
 		message.value = { type: 'error', text: errorText(e) }
 	} finally {
 		loading.value = false
@@ -740,6 +877,10 @@ async function toFixedCost() {
 </script>
 
 <style scoped>
+.expense-editor__link {
+	text-decoration: underline;
+}
+
 .expense-editor {
 	min-height: 100%;
 }

@@ -6,6 +6,7 @@
 <template>
 	<AppDialog
 		:name="t('faktura', 'Check import')"
+		:input="included"
 		size="large"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
@@ -113,7 +114,7 @@ const buttons = computed(() => [
 	{
 		label: n('faktura', 'Import %n transaction', 'Import %n transactions', toImport.value),
 		variant: 'primary',
-		disabled: props.busy,
+		disabled: props.busy || toImport.value === 0,
 		callback: () => {
 			emit('import', skippedIndexes(props.rows, included.value))
 			return false

@@ -11,6 +11,9 @@
 			<span class="payments__open">
 				{{ t('faktura', 'Open: {amount}', { amount: formatMoney(state.openAmount, document.currency) }) }}
 			</span>
+			<span v-if="excess > 0" class="payments__excess">
+				{{ t('faktura', 'Paid too much: {amount}', { amount: formatMoney(excess, document.currency) }) }}
+			</span>
 		</div>
 
 		<table v-if="state.payments.length" class="payments__table">
@@ -21,7 +24,7 @@
 						{{ paymentMethodLabel(p.method) }}
 						<span v-if="accounts.length > 1 && accountName(p.bankAccountId)" class="payments__account">· {{ accountName(p.bankAccountId) }}</span>
 					</td>
-					<td>{{ p.reference }}<span v-if="isReversed(p)" class="payments__account"> {{ t('faktura', 'Reversed') }}</span></td>
+					<td>{{ referenceText(p) }}<span v-if="isReversed(p)" class="payments__account"> {{ t('faktura', 'Reversed') }}</span></td>
 					<td class="num">
 						{{ formatMoney(p.amount, document.currency) }}
 					</td>
@@ -127,6 +130,8 @@
 		<ConfirmDialog
 			v-if="reversing"
 			:name="t('faktura', 'Reverse cash payment?')"
+			:input="reversing.reason"
+			:busy="busy"
 			:buttons="[
 				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { reversing = null } },
 				{ label: t('faktura', 'Reverse'), variant: 'primary', disabled: busy, callback: () => { reverse(); return false } },
@@ -150,7 +155,7 @@
 </template>
 
 <script setup>
-import { mdiEmailOutline, mdiTrashCanOutline } from '@mdi/js'
+import { mdiCheck, mdiEmailOutline, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
@@ -161,12 +166,12 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from './SendMailDialog.vue'
-import { api, errorText, hasFieldErrors } from '../api.js'
+import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions, paymentStatusLabel } from '../dunning.js'
 import { inputDecimal } from '../format.js'
-import { centsToDecimal, parseAmount } from '../money.js'
+import { amountCents, centsToDecimal, parseAmount } from '../money.js'
 import { isViewer } from '../store.js'
 
 const props = defineProps({
@@ -200,6 +205,8 @@ const reversing = ref(null)
 const mailing = ref(null)
 
 const credited = computed(() => state.value.paidTotal - state.value.payments.reduce((sum, p) => sum + p.amount, 0))
+/** Money received beyond the total, owed to the customer */
+const excess = computed(() => state.value.payments.reduce((sum, p) => sum + p.amount, 0) - props.document.grossTotal)
 const overdue = computed(() => !!props.document.dueDate && props.document.dueDate.slice(0, 10) < today())
 
 /** Only for the first payment: a partial one has given up the discount */
@@ -213,15 +220,20 @@ function setDiscount(on) {
 	delete fieldErrors.value.withDiscount
 }
 
-/** @param {object} result payment state from the server */
-function apply(result) {
+/**
+ * @param {object} result payment state from the server
+ * @param {boolean} keepInput keep what was typed
+ */
+function apply(result, keepInput = false) {
 	const changed = state.value.paymentStatus !== undefined && JSON.stringify(state.value.payments) !== JSON.stringify(result.payments)
 	state.value = result
 	if (changed) {
 		emit('changed')
 	}
-	form.value.withDiscount = false
-	form.value.amount = result.openAmount > 0 ? inputDecimal(centsToDecimal(result.openAmount)) : ''
+	if (!keepInput) {
+		form.value.withDiscount = false
+		form.value.amount = result.openAmount > 0 ? inputDecimal(centsToDecimal(result.openAmount)) : ''
+	}
 }
 
 async function loadAccounts() {
@@ -256,6 +268,31 @@ async function add() {
 		return
 	}
 	busy.value = true
+	try {
+		// Somebody else may have recorded it in the meantime
+		apply(await api.payments.list(props.companyId, props.document.id), true)
+	} catch {
+		// The server says so when the payment is saved
+	} finally {
+		busy.value = false
+	}
+	const cents = amountCents(amount)
+	if (cents > state.value.openAmount && !await confirmAction({
+		title: t('faktura', 'More than the open amount?'),
+		subject: {
+			name: props.document.number,
+			details: t('faktura', 'Open: {amount}', { amount: formatMoney(state.value.openAmount, props.document.currency) }, undefined, { escape: false }),
+			amount: formatMoney(cents, props.document.currency),
+		},
+		lines: [t('faktura', 'This is {amount} too much. Record it only if that much money was really paid.', {
+			amount: formatMoney(cents - state.value.openAmount, props.document.currency),
+		}, undefined, { escape: false })],
+		action: t('faktura', 'Record anyway'),
+		icon: mdiCheck,
+	})) {
+		return
+	}
+	busy.value = true
 	const before = state.value.payments.map((p) => p.id)
 	try {
 		const data = { ...form.value, amount }
@@ -268,7 +305,10 @@ async function add() {
 		showSuccess(entered ? t('faktura', 'Payment recorded and entered in the cash book') : t('faktura', 'Payment recorded'))
 	} catch (e) {
 		fieldErrors.value = e.fields ?? {}
-		if (!hasFieldErrors(e)) {
+		if (answerLost(e)) {
+			showError(t('faktura', 'The connection was interrupted, the payment may have been recorded already. Please check the list before trying again.'))
+			load()
+		} else if (!hasFieldErrors(e)) {
 			showError(errorText(e))
 		}
 	} finally {
@@ -310,6 +350,11 @@ async function remove(payment) {
 /** @param {object} payment payment of the list */
 function inCashBook(payment) {
 	return state.value.cashBookIds?.includes(payment.id) ?? false
+}
+
+/** @param {object} payment payment of the list */
+function referenceText(payment) {
+	return payment.reference?.replace(/^SEPA return /, t('faktura', 'Return debit') + ' ')
 }
 
 /** @param {object} payment payment of the list */
@@ -400,6 +445,11 @@ onMounted(load)
 .payments__open,
 .payments__hint {
 	color: var(--color-text-maxcontrast);
+}
+
+.payments__excess {
+	color: var(--color-error-text);
+	font-weight: bold;
 }
 
 .payments__subtitle {
