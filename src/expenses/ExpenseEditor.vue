@@ -197,9 +197,9 @@
 							:label="t('faktura', 'To be paid by')"
 							:error="!!errors.dueOn" />
 						<NcSelect
-							v-if="form.paidOn || !booked"
+							v-if="form.paidOn"
 							v-model="form.paymentMethod"
-							:class="{ expense__wide: form.paidOn && !form.dueOn }"
+							class="expense__wide"
 							:inputLabel="t('faktura', 'Payment method')"
 							:options="methodOptions"
 							:reduce="(o) => o.value"
