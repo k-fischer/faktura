@@ -265,7 +265,7 @@ class CashBasisService {
 
 		$turn = $this->turnOfYear->forYear($companyId, $year);
 		$turn['income'] = $this->incomeTurn->forYear($companyId, $year);
-		$turn['open'] += count(array_filter($turn['income'], static fn (array $r): bool => $r['countYear'] === null));
+		$turn['open'] += count(array_filter($turn['income'], static fn (array $r): bool => $r['asked'] && $r['countYear'] === null));
 
 		$profit = $income['net'] - $expenseTotal;
 		if ($gross) {

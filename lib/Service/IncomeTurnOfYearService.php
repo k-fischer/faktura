@@ -47,11 +47,11 @@ class IncomeTurnOfYearService {
 	}
 
 	/**
-	 * Payments to ask about in the report of a year, at its beginning and end:
-	 * those of customers who pay about the same amount regularly, and those
-	 * with an answer.
+	 * Payments of a year for which the year can be chosen, at its beginning
+	 * and end. "asked" are those of customers who pay about the same amount
+	 * regularly, and those with an answer.
 	 *
-	 * @return list<array{id: int, documentId: int, number: ?string, customerName: string, gross: int, paidOn: string, paidYear: int, otherYear: int, countYear: ?int, due: ?string, serviceFrom: ?string, serviceTo: ?string, suggestedYear: ?int}>
+	 * @return list<array{id: int, documentId: int, number: ?string, customerName: string, gross: int, paidOn: string, paidYear: int, otherYear: int, countYear: ?int, due: ?string, serviceFrom: ?string, serviceTo: ?string, suggestedYear: ?int, byDueDate: bool, asked: bool}>
 	 */
 	public function forYear(int $companyId, int $year): array {
 		$rules = $this->rules($companyId);
@@ -62,12 +62,13 @@ class IncomeTurnOfYearService {
 				/** @var Document $document */
 				$document = $this->documents->findInCompany($companyId, $p->getDocumentId());
 				$choice = $this->choice($p, $document, $rules);
-				if ($choice === null || ($choice['countYear'] === null && !$this->mayRecur($p, $document, $choice, $rules))) {
+				if ($choice === null) {
 					continue;
 				}
 				$customer = json_decode((string)$document->getCustomerSnapshot(), true);
 				$out[] = ['id' => (int)$p->getId(), 'documentId' => (int)$document->getId(), 'number' => $document->getNumber(),
-					'customerName' => is_array($customer) ? (string)($customer['name'] ?? '') : '', 'gross' => $p->getAmount()] + $choice;
+					'customerName' => is_array($customer) ? (string)($customer['name'] ?? '') : '', 'gross' => $p->getAmount(),
+					'byDueDate' => $rules['turnOfYearByDueDate'], 'asked' => $choice['countYear'] !== null || $this->mayRecur($p, $document, $choice, $rules)] + $choice;
 			}
 		}
 		return $out;

@@ -124,7 +124,7 @@ class AnnualReportService {
 			);
 		}
 
-		$undecided = array_filter([...$report['turnOfYear']['income'], ...$report['turnOfYear']['expenses']], static fn (array $e): bool => $e['countYear'] === null);
+		$undecided = array_filter([...$report['turnOfYear']['income'], ...$report['turnOfYear']['expenses']], static fn (array $e): bool => $e['countYear'] === null && ($e['asked'] ?? true));
 		if ($undecided !== []) {
 			$missing[] = 'Regelmäßige Zahlungen rund um den Jahreswechsel, für die noch nicht festgelegt ist, in welchem Jahr sie zählen (bis dahin im Jahr der Zahlung): '
 				. implode('; ', array_map(static fn (array $e): string => implode(', ', array_filter([$e['number'], $e['customerName'] ?? $e['supplierName'], $date($e['paidOn']), $money($e['gross'])])), $undecided)) . '.';

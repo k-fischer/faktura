@@ -49,7 +49,7 @@ class PaymentTools implements ToolProvider {
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}),
 			new Tool('set_payment_year', 'payments', 'Set year of a payment',
-				'Year in which regularly recurring income (rent received, maintenance contract, hosting) counts in the cash-basis summary that was paid shortly before or after the turn of the year. "turnOfYear.income" of the cash-basis report lists such payments with the years to choose from: with "byDueDate" (Austria) the year in which it was due counts, otherwise (Germany) the year it is for, if it was also due within these days. Ask the user, do not guess. The VAT return does not change.',
+				'Year in which regularly recurring income (rent received, maintenance contract, hosting) counts in the cash-basis summary that was paid shortly before or after the turn of the year. "turnOfYear.income" of the cash-basis report lists payments with the years to choose from, "asked" for those that look regular: with "byDueDate" (Austria) the year in which it was due counts, otherwise (Germany) the year it is for, if it was also due within these days. Ask the user, do not guess. The VAT return does not change.',
 				Schema::company($document + ['paymentId' => Schema::int('ID of the payment (see list_payments)'), 'year' => Schema::int('Year; leave it out to go back to the year of the payment')], ['id', 'paymentId']),
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();
