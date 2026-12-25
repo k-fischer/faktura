@@ -72,7 +72,7 @@ class ExpenseTools implements ToolProvider {
 				'Books a draft expense (assigns the number, archives the receipt, makes it immutable). Ask the user first when the receipt or payment date is in the future or more than a year ago. An invoice that is not paid yet can be booked with "unpaid"; add the payment later with pay_expense. Paid in cash before "cashBookStart" (see get_expense), it gets no entry in the cash book: the opening balance already takes it into account.',
 				Schema::company(['id' => Schema::int('ID of the expense'), 'revision' => Schema::string('"revision" of get_expense: books only if the draft was not changed since'), 'unpaid' => Schema::bool('true: book it without a payment date, because it is not paid yet')], ['id']),
 				function (Args $a, string $u): array {
-					$this->expenses->book($u, $a->companyId(), $a->int('id'), revision: $a->optString('revision'), unpaid: filter_var($a->input()['unpaid'] ?? false, FILTER_VALIDATE_BOOLEAN));
+					$this->expenses->book($u, $a->companyId(), $a->int('id'), revision: $a->optString('revision'), unpaid: $a->bool('unpaid'));
 					return $this->expenses->get($u, $a->companyId(), $a->int('id'));
 				}, destructive: true),
 			new Tool('pay_expense', 'expenses', 'Record the payment of an expense',
