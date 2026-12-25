@@ -16,9 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Invoices that were paid too much:** the surplus is now turnover with VAT, in the period it was paid, until it is paid back. Past periods can therefore change, and the VAT return and the cash-basis summary name the invoices there. If you have paid a surplus back already, please record the refund on the invoice, with the day of the refund. Reminder fees and interest that a reminder of Faktura asked for stay without VAT. If a customer paid other fees or interest with an invoice, say so on the invoice.
 - **Austria, cash-basis VAT (Ist-Besteuerung):** input tax now counts only once the supplier's invoice is paid (§ 12 Abs. 1 Z 1 lit. a UStG), no longer by receipt date. This applies to expenses booked from this version on; those booked before keep their month. If your turnover of the previous year was above EUR 2,000,000, you may deduct by receipt date all the same, which Faktura does not support yet.
 - **Small businesses:** if last year's turnover was above the limit (Austria EUR 55,000, Germany EUR 25,000), Faktura no longer finalizes invoices without VAT for supplies of this year, and recurring invoices stay drafts. If part of that turnover does not count, for example the sale of an asset, confirm it on the invoice.
+- **Changed between VAT on invoices and VAT on payments, or stopped being a small business earlier?** The new setting still counts for all years, as before. Enter since when it counts in the company settings, so that earlier years are calculated with the setting of their time.
+- **Austria, small businesses:** the advance VAT return now shows your turnover in KZ 016 and KZ 000. The VAT stays the same.
 - **Germany, small businesses:** turnover now counts when it is paid. If you started your business this year, please enter the day under "Company settings", because EUR 25,000 is the limit in the first year.
 
 ### Added
+- Company settings: a change of "Small business" or of "VAT on payments received" has a first day. Earlier periods stay as they were, and every amount is taxed once: invoices from before the change keep their method. In Austria, what is unpaid when you change to VAT on invoices counts in the first period after the change (§ 17 Abs. 4 UStG), and the VAT return lists these invoices; in Germany they still count when they are paid (§ 20 S. 3 UStG).
 - Small businesses: a warning on the overview when the turnover comes close to or above a limit. Until now it was only in the list of invoices and the cash book.
 - Germany, small businesses: "Start of the business" in the company settings, for the limit of EUR 25,000 in the first year (UStAE 19.1 Abs. 3).
 - Cash-basis summary, year-end report and expenses: purchases of the category "Depreciation" that are not in the asset register are named, because they count in full at once. One click takes them over into the register.
@@ -53,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked. So do `update_document_draft`, `update_expense`, `delete_draft` and `delete_expense`, so changes made by a person in the meantime are not overwritten or deleted.
 
 ### Fixed
+- Germany, EÜR: income from the time as a small business is in the line "Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer", also after the change to VAT. Before, it was among the tax-free income.
+- Austria, U 30: turnover of small businesses is in KZ 016. Before, it was listed as not included.
 - Cash discount: if a customer has a SEPA mandate, the draft now says that the invoice is collected in full and the discount falls away, also with the payment "Automatic", and it is said again before the invoice is finalized. Before, the discount disappeared without a word.
 - Phones: the list of invoices has its own button for a new invoice while the navigation is closed.
 - After "Small business" was turned off, older drafts and recurring invoices still showed totals without VAT, although they were invoiced with VAT. They are now recalculated when the setting changes, with the rate of the article or the standard rate, and once with this update.

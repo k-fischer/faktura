@@ -146,9 +146,9 @@ final class UnpaidExpenseTest extends TestCase {
 			$entity->setVatCashBasis(!$before);
 			TaxHistory::change($entity, TaxHistory::CASH_BASIS, $before, $since);
 			$mapper->update($entity);
-			$months = fn (): array => array_keys(array_filter(array_combine(range(1, 12), array_map(
-				fn (int $m): int => Server::get(VatReturnService::class)->report(self::USER, $company, 2026, sprintf('%02d', $m))['inputTax'], range(1, 12)))));
 			self::assertSame($counted, $this->inputTax($company));
+			$named = array_column(Server::get(VatReturnService::class)->report(self::USER, $company, 2026, '04')['openExpenses'], 'number');
+			self::assertSame($before ? [$expense->getNumber()] : [], $named);
 			$this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-05-04']);
 			self::assertSame($counted, $this->inputTax($company));
 		}

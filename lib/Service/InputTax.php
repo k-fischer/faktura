@@ -54,6 +54,13 @@ class InputTax {
 		return $paid === null || $change === null ? $paid ?? $change : min($paid, $change);
 	}
 
+	/** Whether the input tax counts because the method changed while the expense was unpaid. */
+	public function countsByChange(Company $company, Expense $expense): bool {
+		$day = $this->day($company, $expense);
+		return $expense->getReversesId() === null && $day !== null && $day !== $expense->taxDate()
+			&& ($expense->getPaidOn() === null || $day < substr($expense->getPaidOn(), 0, 10));
+	}
+
 	/**
 	 * Booked expenses whose input tax counts in [from, to).
 	 *

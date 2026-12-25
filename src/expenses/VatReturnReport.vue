@@ -74,6 +74,26 @@
 					</li>
 				</ul>
 			</NcNoteCard>
+			<NcNoteCard v-if="report.openInvoices?.length" type="info">
+				<p>
+					{{ t('faktura', 'Since the change to VAT on invoices issued, these invoices from before count here with what was still unpaid (§ 17 Abs. 4 UStG). Their later payments do not count again.') }}
+				</p>
+				<ul>
+					<li v-for="(o, i) in report.openInvoices" :key="i">
+						{{ o.number }} · {{ t('faktura', '{amount} plus {vat} VAT', { amount: money(o.base), vat: money(o.tax) }) }}
+					</li>
+				</ul>
+			</NcNoteCard>
+			<NcNoteCard v-if="report.openExpenses?.length" type="info">
+				<p>
+					{{ t('faktura', 'Since the change to VAT on invoices issued, the input tax of these expenses counts here, although they were not paid yet (UStR 2000 Rz 2481). Their later payments do not count again.') }}
+				</p>
+				<ul>
+					<li v-for="e in report.openExpenses" :key="e.id">
+						<a :href="'#/expenses/' + e.id" class="vat-return__link">{{ e.number }}</a> · {{ e.supplierName }} · {{ t('faktura', '{amount} input tax', { amount: money(e.tax) }) }}
+					</li>
+				</ul>
+			</NcNoteCard>
 			<ChangedFigures :changed="report.changed" />
 			<LateRecords :late="report.late" :currency="report.currency" />
 			<p class="muted">
