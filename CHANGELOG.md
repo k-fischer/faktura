@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**Please note when updating**
+- **VAT return, down payments:** down payments for supplies and services to businesses in other EU countries now count in another month (see below). If you have issued such down payment invoices, compare the VAT returns with what you filed.
+
+### Added
+- VAT return: down payments are listed that are reported later with their final invoice. Where no official source names the month (Austria: supplies to other EU countries, KZ 017; Germany: services to businesses outside the EU, field 45), Faktura warns and lets you choose the month.
+
+### Fixed
+- VAT return, Germany: down payments for supplies (field 41) and services (field 21) to businesses in other EU countries are reported in full with the final invoice, as the guide to the UStVA 2026 asks for. Before, they were reported with the down payment invoice, which was too early.
+
 ## [0.12.0] - 2026-12-25
 
 **Please note when updating**
