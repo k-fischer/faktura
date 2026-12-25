@@ -2564,6 +2564,10 @@
   "{document}: paid beyond the invoice without VAT (reminder fees, interest, or paid back too much). It stays open on the customer account.": "{document}: über die Rechnung hinaus bezahlt, ohne Umsatzsteuer (Mahnspesen, Zinsen oder zu viel zurückgezahlt). Der Betrag bleibt auf dem Kundenkonto offen.",
   "{document}: paid too much, or paid back (negative), with the VAT in it. The VAT return contains this VAT, the export does not: the amount stays open on the customer account.": "{document}: zu viel bezahlt oder zurückgezahlt (negativ), dahinter die enthaltene Umsatzsteuer. Sie steht in der Umsatzsteuervoranmeldung, aber nicht im Export: Der Betrag bleibt auf dem Kundenkonto offen.",
   "Payments around the turn of the year": "Zahlungen rund um den Jahreswechsel",
+  "_For %n regular payment around the turn of the year it is not chosen yet in which year it counts, see below the table._::_For %n regular payments around the turn of the year it is not chosen yet in which year they count, see below the table._": [
+   "Für %n regelmäßige Zahlung rund um den Jahreswechsel ist noch nicht gewählt, in welchem Jahr sie zählt, siehe unter der Tabelle.",
+   "Für %n regelmäßige Zahlungen rund um den Jahreswechsel ist noch nicht gewählt, in welchem Jahr sie zählen, siehe unter der Tabelle."
+  ],
   "Paid around the turn of the year": "Rund um den Jahreswechsel bezahlt",
   "Counts in the year": "Zählt im Jahr",
   "Not chosen, {year} so far": "Nicht gewählt, bisher {year}",

@@ -7,7 +7,7 @@
 <template>
 	<section v-if="turn?.expenses.length" class="turn-of-year">
 		<h3>{{ t('faktura', 'Payments around the turn of the year') }}</h3>
-		<NcNoteCard :type="turn.open ? 'warning' : 'info'">
+		<NcNoteCard type="info">
 			{{ turnOfYearText(turn) }}
 		</NcNoteCard>
 		<div v-for="e in turn.expenses" :key="e.id" class="turn-of-year__row">
