@@ -2653,7 +2653,8 @@
   "_%n supplier invoice, {amount}_::_%n supplier invoices, together {amount}_": [
    "%n Eingangsrechnung, {amount}",
    "%n Eingangsrechnungen, zusammen {amount}"
-  ]
+  ],
+  "Drafts and recurring invoices are recalculated with the new setting. Please check their totals afterwards.": "Entwürfe und Abo-Rechnungen werden mit der neuen Einstellung neu berechnet. Bitte danach die Summen prüfen."
  },
  "pluralForm": "nplurals=2; plural=(n != 1);"
 }

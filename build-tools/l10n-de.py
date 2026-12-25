@@ -2272,6 +2272,7 @@ T = {
  "This expense is already paid.": "Diese Ausgabe ist schon bezahlt.",
  "This is the cash discount of another expense. Take back the payment of that expense, or reverse it.": "Das ist das Skonto einer anderen Ausgabe. Bitte die Zahlung jener Ausgabe zurücknehmen oder sie stornieren.",
  "_%n supplier invoice, {amount}_::_%n supplier invoices, together {amount}_": ["%n Eingangsrechnung, {amount}", "%n Eingangsrechnungen, zusammen {amount}"],
+ "Drafts and recurring invoices are recalculated with the new setting. Please check their totals afterwards.": "Entwürfe und Abo-Rechnungen werden mit der neuen Einstellung neu berechnet. Bitte danach die Summen prüfen.",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"
