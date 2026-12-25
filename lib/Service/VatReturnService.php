@@ -221,6 +221,7 @@ class VatReturnService {
 			'payable' => $payable,
 			'documentLines' => count($rows),
 			'expenses' => $expenseCount,
+			'inputTaxWhenPaid' => $this->inputTax->needsPayment($company),
 			// Their input tax counts once they are paid
 			'unpaidExpenses' => array_map(static fn (Expense $e): array => [
 				'id' => (int)$e->getId(), 'number' => $e->getNumber(), 'supplierName' => $e->getSupplierName(), 'tax' => $e->getDeductibleTax(),
