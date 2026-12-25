@@ -73,13 +73,17 @@ final class AtCountryModule extends AbstractCountryModule {
 	}
 
 	/**
-	 * § 6 Abs. 1 Z 27 UStG since 2025: EUR 55,000 gross per year; exceeding it
-	 * by at most 10 % in the current year is tolerated (sources differ on
-	 * whether the tolerance ends the exemption at year end or only the next
-	 * year; to be reviewed).
+	 * § 6 Abs. 1 Z 27 UStG since 2025: EUR 55,000 gross per year. Exceeding it
+	 * by at most 10 % is tolerated until the end of that calendar year, supplies
+	 * from 1 January on are taxable (UStR 2000 Rz 996).
 	 */
 	public function getSmallBusinessLimits(): array {
-		return ['previous' => '55000', 'current' => '60500', 'note' => 'EUR 55,000 gross, current year up to EUR 60,500 (10 % tolerance)'];
+		return ['previous' => '55000', 'current' => '60500', 'founding' => null, 'note' => 'EUR 55,000 gross, current year up to EUR 60,500 (10 % tolerance)'];
+	}
+
+	/** The supply counts, not the payment (UStR 2000 Rz 995). */
+	public function countsSmallBusinessTurnoverWhenPaid(): bool {
+		return false;
 	}
 
 	/** Kennzahlen of the Beilage E 1a (BMF Ausfüllhilfe E 2, 2025). */
@@ -268,6 +272,8 @@ final class AtCountryModule extends AbstractCountryModule {
 			'§ 7 Abs. 1 EStG',
 			cars: new CarRules(8, 4000000, 3333333, '§ 8 Abs. 6 EStG', '§ 20 Abs. 1 Z 2 lit. b EStG'),
 			decliningNewOnly: true,
+			// Only business assets when used for more than half in the business (EStR 2000 Rz 479, 2477)
+			privatePropertyFrom: 50,
 		);
 	}
 
