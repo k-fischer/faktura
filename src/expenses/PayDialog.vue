@@ -123,7 +123,7 @@ async function save() {
 <style scoped>
 .pay__grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
 	gap: 12px;
 	align-items: start;
 	margin: 12px 0;
