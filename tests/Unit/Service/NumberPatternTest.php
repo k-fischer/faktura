@@ -49,6 +49,21 @@ final class NumberPatternTest extends TestCase {
 		new NumberPattern($pattern);
 	}
 
+	public function testParseReadsBackItsOwnNumbersOnly(): void {
+		$date = new DateTimeImmutable('2026-03-05');
+		foreach ([['RE-{YYYY}-{NNNN}', 2026], ['{YY}{MM}/{NNN}', 2026], ['K-{NNNNN}', 0], ['A.{N}', 0]] as [$text, $year]) {
+			$pattern = new NumberPattern($text);
+			foreach ([1, 7, 123456] as $counter) {
+				self::assertSame([$year, $counter], $pattern->parse($pattern->format($counter, $date)), $text);
+			}
+		}
+		$pattern = new NumberPattern('RE-{YYYY}-{NNNN}');
+		foreach (['', 'RE-2026-12', 'RK-2026-0001', 'RE-2026-0001x', 'ALT-7'] as $other) {
+			self::assertNull($pattern->parse($other), $other);
+		}
+		self::assertNull((new NumberPattern('A.{N}'))->parse('AB1'));
+	}
+
 	public function testCounterMustBePositive(): void {
 		$this->expectException(InvalidArgumentException::class);
 		(new NumberPattern('{NNN}'))->format(0, new DateTimeImmutable());

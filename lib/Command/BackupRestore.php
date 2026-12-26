@@ -18,7 +18,8 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * occ faktura:backup:restore <zip> <user>: restores a backup from the
- * server's disk as a new company owned by the user (docs/backup.md).
+ * server's disk as a new company owned by the user (docs/backup.md). Unlike
+ * a restore in the app it takes over the other members.
  */
 class BackupRestore extends Command {
 	public function __construct(
@@ -57,14 +58,22 @@ class BackupRestore extends Command {
 		$output->writeln(sprintf('Company %s, backup of %s (Faktura %s): %d rows, %d files',
 			(string)($r['company']['name'] ?? ''), (string)$r['createdAt'], (string)$r['appVersion'], $r['rows'], $r['files']));
 		$output->writeln('Files go to: ' . (string)$r['folder']);
-		if ($r['missingUsers'] !== []) {
-			$output->writeln('<comment>Members not in this Nextcloud (left out): ' . implode(', ', $r['missingUsers']) . '</comment>');
+		foreach ($r['warnings'] as $warning) {
+			$output->writeln('<comment>' . $warning . '</comment>');
+		}
+		$members = array_filter($r['otherMembers'], $this->users->userExists(...));
+		$missing = array_diff($r['otherMembers'], $members);
+		if ($members !== []) {
+			$output->writeln('<comment>These users become members again, with their role from the backup: ' . implode(', ', $members) . '</comment>');
+		}
+		if ($missing !== []) {
+			$output->writeln('<comment>Members not in this Nextcloud (left out): ' . implode(', ', $missing) . '</comment>');
 		}
 		if ($input->getOption('dry-run')) {
 			return self::SUCCESS;
 		}
 		try {
-			$result = $this->restorer->restore($path, $user, (string)hash_file('sha256', $path));
+			$result = $this->restorer->restore($path, $user, (string)hash_file('sha256', $path), true);
 		} catch (ValidationException $e) {
 			$output->writeln('<error>' . implode('; ', $e->errors) . '</error>');
 			return self::FAILURE;
@@ -74,6 +83,9 @@ class BackupRestore extends Command {
 		}
 		if ($result['paused']['inboxSources'] > 0) {
 			$output->writeln(sprintf('<comment>%d receipt inbox sources were switched off; enter their passwords and turn them on again.</comment>', $result['paused']['inboxSources']));
+		}
+		if ($result['paused']['reminders']) {
+			$output->writeln('<comment>Automatic payment reminders were switched off; turn them on again in the reminder settings.</comment>');
 		}
 		foreach ($result['warnings'] as $warning) {
 			$output->writeln('<comment>' . $warning . '</comment>');

@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Own PDF templates with their own fonts:** if several companies use the same Nextcloud, please look through the PDFs of the last weeks. The font of another company may have been used; the e-invoice data is right.
 - **Passwords in the log:** please look in `nextcloud.log` and its older copies for errors of Faktura about the receipt inbox, sending e-mails or the bank sync. If there are any, change the password of the mailbox, replace the key of the bank sync and delete the old log files.
 - **Mail server in the local network:** if it can no longer be reached, the administrator has to set `allow_local_remote_servers` in config.php.
+- **Restoring a backup:** members, recurring invoices, fixed costs, bank connections, receipt inboxes and automatic reminders have to be set up or switched on again. `occ faktura:backup:restore` still takes over the members.
+
+### Added
+- Members: name a new archive holder with `occ faktura:archive-user`
 
 ### Fixed
 - VAT return (AT): show 0 in a field when credit notes exceed the turnover (#251)
@@ -30,6 +34,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Mail accounts: server names that lead into the local network are refused unless allowed
 - Mail accounts: a slow or endless answer of a mail server no longer holds up the others
 - Passwords and keys no longer get into the Nextcloud log
+- Backup: backups with leftovers of deleted records can be restored
+- Backup: one consistent state, and a restore goes on with the next free number
+- Members: owners are notified when the account holding the file archive is deleted
+
+### Security
+- Backup: a restore makes only the restoring person a member, and everything runs in their name
+- Backup: automatic reminders are off in a restored company
+- Members: owners can take over the file archive only for themselves
 
 ## [0.13.0] - 2026-12-26
 

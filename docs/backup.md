@@ -37,7 +37,8 @@ passed (with 30 minutes of slack). It is not time sensitive: when the admin
 has set `maintenance_window_start` in `config.php`, Nextcloud runs it in that
 window, usually at night. With "AJAX" background jobs it only runs while
 someone uses Nextcloud, so "Cron" is recommended. A failed backup shows its
-error in the settings and notifies the archive user once; the job tries again
+error in the settings and notifies the archive user once (without one the
+other owners, without owners the administrators); the job tries again
 after 6 hours.
 
 Only files named `Faktura-Sicherung-F<company id>-<date>_<time>.zip` are
@@ -93,8 +94,10 @@ background job.
 
 ### Data
 
-Every table of the app (except `faktura_locks`, which only holds locks of
-running work) is included with all rows of the company (the
+All tables are read in one database snapshot, so an invoice finalized while
+the backup is written is in it completely or not at all; the files are copied
+afterwards. Every table of the app (except `faktura_locks`, which only holds
+locks of running work) is included with all rows of the company (the
 company itself from `faktura_companies`), in an order a restore can insert
 them: master data first, documents, payments, expenses, inbox, audit log
 last. Column names are those of the database (`snake_case`); values have
@@ -132,6 +135,8 @@ listed with `"missing": true` and counted in `missingFiles`.
 
 - compare every entry with its SHA-256 checksum,
 - compare the number of rows of each data file with the manifest,
+- warn about rows left over from a deleted record (e.g. imported mails of an
+  inbox source that no longer exists); a restore keeps them without that link,
 - warn about entries not listed in the manifest, tables this version knows
   but the backup does not contain (older backups), and files that were
   already missing when the backup was made.
@@ -158,7 +163,9 @@ The restoring user becomes owner and holds the archive. What happens:
   corrected invoice, payments, mandates, bank entries, receipt inbox, …) are
   mapped to the new ids. Existing companies are never touched.
 - Finalized invoices, credit notes and booked expenses keep their number,
-  content and content hash; number ranges continue where they were.
+  content and content hash; number ranges continue where they were, or with
+  the next free number if an older backup holds a newer invoice than its
+  number range (with a warning).
 - Files are uploaded into the restoring user's files, below the company's
   invoice folder as before (default `Faktura`). When that folder already
   holds files (e.g. the original company still exists), they go to
@@ -172,12 +179,17 @@ The restoring user becomes owner and holds the archive. What happens:
   payload of old entries are the original ones. Anchor files of the old
   company (`Audit/<year>/`) are not part of the backup; new ones are
   written from now on.
-- Members are taken over when their Nextcloud user exists here; others are
-  left out (listed before restoring).
+- Only the restoring user becomes a member. The other members in the backup
+  are listed; add them again under Members. The reason: a ZIP is not signed,
+  and anyone could write a user of this Nextcloud into it. For the same reason
+  recurring invoices, fixed costs, inbox sources and bank connections run for
+  the restoring user, and expense drafts count as created by them. `occ faktura:backup:restore` takes over the members and
+  these users when they exist here (inbox sources excepted), so check where the
+  ZIP comes from.
 - Things that would act on their own are switched off: recurring invoices
   are paused (otherwise the original and the restored company would both
-  send them) and receipt inbox sources are disabled and belong to the
-  restoring user (a folder source reads that user's files). Passwords (sender
+  send them), automatic payment reminders are turned off and receipt inbox
+  sources are disabled. Passwords (sender
   account, receipt inbox) are not in the backup and have to be entered
   again.
 - Columns of a newer Faktura version that this version does not know are
