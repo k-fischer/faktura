@@ -115,9 +115,10 @@ class ReceiptScanService {
 	 * Synchronous part of scan(): e-invoice data or the text layer of a PDF.
 	 *
 	 * @param ?bool $cut set to true when the PDF was too large to be read completely
+	 * @param bool $ai false: do not send it to the Claude API
 	 * @return array<string, mixed>|null
 	 */
-	public function suggest(int $companyId, File $file, ?bool &$cut = null): ?array {
+	public function suggest(int $companyId, File $file, ?bool &$cut = null, bool $ai = true): ?array {
 		$cut = false;
 		if ($file->getSize() > InboundInvoiceReader::MAX_BYTES) {
 			return null;
@@ -128,7 +129,7 @@ class ReceiptScanService {
 			return $this->checkOwn($companyId, $invoice);
 		}
 		$text = str_starts_with($content, '%PDF') ? $this->pdfText($content, $cut) : '';
-		if ($this->ai->usesAnthropic()) {
+		if ($ai && $this->ai->usesAnthropic()) {
 			$read = $this->readWithClaude($companyId, $content, $file->getMimetype(), $text);
 			if ($read !== null) {
 				return $read + ($text !== '' ? ['text' => mb_substr($text, 0, 20000)] : []);

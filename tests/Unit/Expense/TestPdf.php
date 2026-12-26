@@ -62,6 +62,45 @@ final class TestPdf {
 		return self::build($objects);
 	}
 
+	/** Many objects in one compressed stream. */
+	public static function objectStream(int $count, string $object, string $type = 'ObjStm'): string {
+		$index = '';
+		for ($i = 0; $i < $count; $i++) {
+			$index .= ($i + 10) . ' ' . $i * strlen($object) . ' ';
+		}
+		return self::build(['<< /Type /Catalog >>', self::stream("/Type /$type /N $count /First " . strlen($index) . ' /Filter /FlateDecode', (string)gzcompress($index . str_repeat($object, $count)))]);
+	}
+
+	/** One object with a list of numbers. */
+	public static function values(int $count): string {
+		return self::build(['<< /Type /Catalog >>', '[' . str_repeat('0 ', $count) . ']']);
+	}
+
+	/** Compressed list of objects ("cross-reference stream") with one byte for each. */
+	public static function objectList(int $count): string {
+		$pdf = "%PDF-1.5\n1 0 obj\n<< /Type /Catalog >>\nendobj\n";
+		return $pdf . "2 0 obj\n" . self::stream("/Type /XRef /W [0 1 0] /Size $count /Root 1 0 R /Filter /FlateDecode", (string)gzcompress(str_repeat("\2", $count)))
+			. "\nendobj\nstartxref\n" . strlen($pdf) . "\n%%EOF";
+	}
+
+	/** Table of objects that are not in the file. */
+	public static function objectTable(int $count): string {
+		$pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n";
+		return $pdf . "xref\n0 $count\n" . str_repeat("9 0 n\n", $count) . "trailer\n<< /Size $count /Root 1 0 R >>\nstartxref\n" . strlen($pdf) . "\n%%EOF";
+	}
+
+	/** A table for every change of the file, each naming the one before. */
+	public static function changes(int $count): string {
+		$pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n";
+		$previous = 0;
+		for ($i = 0; $i < $count; $i++) {
+			$at = strlen($pdf);
+			$pdf .= "xref\n1 1\n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R" . ($previous > 0 ? " /Prev $previous" : '') . " >>\n";
+			$previous = $at;
+		}
+		return $pdf . "startxref\n$previous\n%%EOF";
+	}
+
 	private static function stream(string $dictionary, string $content): string {
 		return '<< ' . $dictionary . ' /Length ' . strlen($content) . " >>\nstream\n" . $content . "\nendstream";
 	}

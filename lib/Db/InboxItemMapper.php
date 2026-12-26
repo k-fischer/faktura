@@ -90,6 +90,22 @@ class InboxItemMapper extends CompanyScopedMapper {
 		return $found;
 	}
 
+	/** Receipts from mails that were taken since then, without those not read at all. */
+	public function countFromMails(int $companyId, int $since): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('*'))
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('file_hash'))
+			->andWhere($qb->expr()->isNotNull('sender'))
+			->andWhere($qb->expr()->neq('status', $qb->createNamedParameter(InboxItem::DUPLICATE)))
+			->andWhere($qb->expr()->gte('created_at', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$count = (int)$result->fetchOne();
+		$result->closeCursor();
+		return $count;
+	}
+
 	/** @return list<InboxItem> newest first */
 	public function findRecent(int $companyId, int $sourceId, int $limit = 50): array {
 		$qb = $this->db->getQueryBuilder();

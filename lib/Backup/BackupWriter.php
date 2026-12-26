@@ -96,7 +96,7 @@ class BackupWriter {
 			$tables[$table] = ['rows' => $rows, 'json' => 'data/' . $short . '.json', 'csv' => 'csv/' . $short . '.csv'];
 		}
 
-		[$files, $missing] = $this->addFiles($zip, $hashes, $companyId, $fileRefs);
+		[$files, $missing] = $this->addFiles($zip, $hashes, $companyId, $fileRefs, $this->attachedFiles($companyId, $fileRefs));
 		$logo = $this->design->logo($companyId);
 		if ($logo !== null) {
 			$name = 'files/_logo/logo.' . ($logo['mime'] === 'image/png' ? 'png' : 'jpg');
@@ -241,15 +241,40 @@ class BackupWriter {
 	}
 
 	/**
+	 * Originals of receipts: they are in the files of whoever attached them,
+	 * who may have had them from somebody else.
+	 *
+	 * @param array<int, list<string>> $refs
+	 * @return array<int, list<?string>> file id => users who made the expenses
+	 */
+	private function attachedFiles(int $companyId, array $refs): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('source_file_id', 'created_by')->from('faktura_expenses')
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('source_file_id'));
+		$result = $qb->executeQuery();
+		$attached = [];
+		while (($row = $result->fetch()) !== false) {
+			$attached[(int)$row['source_file_id']][] = $row['created_by'] !== null ? (string)$row['created_by'] : null;
+		}
+		$result->closeCursor();
+		// Archived as something else as well, like a contract: that one has to be found
+		return array_filter($attached, static fn (int $id): bool => array_filter(
+			$refs[$id] ?? [], static fn (string $ref): bool => !str_starts_with($ref, 'faktura_expenses#'),
+		) === [], ARRAY_FILTER_USE_KEY);
+	}
+
+	/**
 	 * Copies the referenced files into the ZIP. The archive user's files keep
 	 * their path; a file another member still holds (e.g. the original of a
 	 * receipt draft) goes to files/_other/.
 	 *
 	 * @param array<string, string> $hashes
 	 * @param array<int, list<string>> $refs
+	 * @param array<int, list<?string>> $attached originals in the files of a user, with who made the expense
 	 * @return array{0: list<array<string, mixed>>, 1: int} index, number of missing files
 	 */
-	private function addFiles(ZipArchive $zip, array &$hashes, int $companyId, array $refs): array {
+	private function addFiles(ZipArchive $zip, array &$hashes, int $companyId, array $refs, array $attached): array {
 		ksort($refs);
 		$index = [];
 		$missing = 0;
@@ -264,7 +289,7 @@ class BackupWriter {
 			$inArchive = $file instanceof File;
 			if (!$inArchive) {
 				try {
-					$file = $this->archive->findFile($fileId);
+					$file = array_key_exists($fileId, $attached) ? $this->archive->attachedFile($companyId, $fileId, $attached[$fileId]) : $this->archive->findFile($fileId);
 				} catch (EInvoiceException) {
 					// Exists, but its storage cannot be reached
 					$file = null;

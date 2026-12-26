@@ -37,11 +37,24 @@ final class BackupSettings {
 		return self::DEFAULTS;
 	}
 
-	/** @return array{enabled: bool, interval: string, folder: string, keep: int} */
+	/**
+	 * Stored settings. They can come from a restored backup, so an invalid
+	 * value is replaced by its default.
+	 *
+	 * @return array{enabled: bool, interval: string, folder: string, keep: int}
+	 */
 	public static function fromJson(?string $json): array {
 		$data = $json !== null && $json !== '' ? json_decode($json, true) : null;
+		$settings = self::DEFAULTS;
+		foreach (is_array($data) ? array_intersect_key($data, self::DEFAULTS) : [] as $key => $value) {
+			try {
+				$settings[$key] = self::normalize([$key => $value])[$key];
+			} catch (ValidationException) {
+				// keeps the default
+			}
+		}
 		/** @var array{enabled: bool, interval: string, folder: string, keep: int} */
-		return array_replace(self::DEFAULTS, is_array($data) ? array_intersect_key($data, self::DEFAULTS) : []);
+		return $settings;
 	}
 
 	/**

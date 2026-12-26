@@ -88,20 +88,20 @@
 					</table>
 				</div>
 				<div class="inbox__actions">
-					<NcButton v-if="canEdit" :disabled="busy[s.id] || s.running" @click="run(s)">
+					<NcButton v-if="canEdit && (s.enabled || s.canEdit)" :disabled="busy[s.id] || s.running" @click="run(s)">
 						{{ t('faktura', 'Check now') }}
 					</NcButton>
 					<NcActions forceMenu>
 						<NcActionButton v-if="canEdit && s.canEdit" @click="edit(s)">
 							{{ t('faktura', 'Edit') }}
 						</NcActionButton>
-						<NcActionButton v-if="canEdit" @click="toggle(s)">
+						<NcActionButton v-if="canEdit && (s.enabled || s.canEdit)" @click="toggle(s)">
 							{{ s.enabled ? t('faktura', 'Pause') : t('faktura', 'Resume') }}
 						</NcActionButton>
 						<NcActionButton @click="showHistory(s)">
 							{{ history[s.id] ? t('faktura', 'Hide history') : t('faktura', 'Show history') }}
 						</NcActionButton>
-						<NcActionButton v-if="canEdit" @click="run(s, true)">
+						<NcActionButton v-if="canEdit && (s.enabled || s.canEdit)" @click="run(s, true)">
 							{{ s.type === 'imap' ? t('faktura', 'Check all mails again') : t('faktura', 'Retry failed files') }}
 						</NcActionButton>
 						<NcActionButton v-if="canEdit" closeAfterClick @click="remove(s)">

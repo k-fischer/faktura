@@ -16,6 +16,10 @@ use ZipArchive;
  * to nothing (left over from a deleted record) are reported as a warning.
  */
 final class BackupVerifier {
+	/** Unpacked, a backup may have 100 MB plus a hundred times the size of the ZIP; data compresses to about a tenth */
+	private const MAX_BASE = 100 * 1024 * 1024;
+	private const MAX_RATIO = 100;
+
 	/**
 	 * @return array{ok: bool, errors: list<string>, warnings: list<string>, formatVersion: ?int, createdAt: ?string, appVersion: ?string, company: ?array<string, mixed>, rows: int, files: int, missingFiles: int, entries: int}
 	 */
@@ -27,6 +31,15 @@ final class BackupVerifier {
 			return $out;
 		}
 		try {
+			// First of all: a small ZIP can unpack to many gigabytes
+			$size = 0;
+			for ($i = 0; $i < $zip->numFiles; $i++) {
+				$size += (int)($zip->statIndex($i)['size'] ?? 0);
+			}
+			if ($size > self::MAX_BASE + self::MAX_RATIO * (int)filesize($path)) {
+				$out['errors'][] = 'The unpacked data is far too large for a backup of this size';
+				return $out;
+			}
 			$manifest = json_decode((string)$zip->getFromName('manifest.json'), true);
 			if (!is_array($manifest) || ($manifest['format'] ?? null) !== BackupWriter::FORMAT) {
 				$out['errors'][] = 'No Faktura backup (manifest.json missing or unknown)';
@@ -57,6 +70,22 @@ final class BackupVerifier {
 				$name = (string)$zip->getNameIndex($i);
 				if ($name !== 'manifest.json' && !str_ends_with($name, '/') && !array_key_exists($name, $hashes)) {
 					$out['warnings'][] = 'Not listed in the manifest: ' . $name;
+				}
+			}
+			// Each file is in the index once; the same one again and again would fill the storage
+			$index = json_decode((string)$zip->getFromName('files.json'), true);
+			$stored = array_filter(is_array($index) ? $index : [], static fn ($entry): bool => is_array($entry) && isset($entry['path'], $entry['fileId']));
+			foreach (['path', 'fileId'] as $key) {
+				$values = array_map(static fn (mixed $v): string => is_scalar($v) ? (string)$v : '', array_column($stored, $key));
+				if (count($values) !== count(array_unique($values))) {
+					$out['errors'][] = 'files.json lists a file more than once';
+					break;
+				}
+			}
+			// Only the entries of the manifest were checked above
+			foreach ($stored as $entry) {
+				if (!is_string($entry['path']) || !array_key_exists($entry['path'], $hashes)) {
+					$out['errors'][] = 'Not listed in the manifest: ' . (is_string($entry['path']) ? $entry['path'] : 'files.json');
 				}
 			}
 			$ids = [];
@@ -104,11 +133,18 @@ final class BackupVerifier {
 		if ($stream === false) {
 			return null;
 		}
+		$left = (int)($zip->statName($name)['size'] ?? 0);
 		$ctx = hash_init('sha256');
 		while (!feof($stream)) {
 			$chunk = fread($stream, 1 << 20);
 			if ($chunk === false) {
 				break;
+			}
+			$left -= strlen($chunk);
+			if ($left < 0) {
+				// Longer than the ZIP says, so the limit above did not see it
+				fclose($stream);
+				return null;
 			}
 			hash_update($ctx, $chunk);
 		}

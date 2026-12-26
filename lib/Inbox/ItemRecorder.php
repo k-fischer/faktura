@@ -11,6 +11,7 @@ use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\InboxItem;
 use OCA\Faktura\Db\InboxItemMapper;
 use OCA\Faktura\Db\InboxSource;
+use OCA\Faktura\Service\StorableText;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception as DbException;
 
@@ -31,6 +32,7 @@ class ItemRecorder {
 		private InboxItemMapper $items,
 		private ExpenseMapper $expenses,
 		private ITimeFactory $time,
+		private StorableText $storable,
 	) {
 	}
 
@@ -85,7 +87,7 @@ class ItemRecorder {
 	/** The next check tries it once more. */
 	public function retry(InboxItem $item, string $message): void {
 		$item->setStatus(InboxItem::RETRY);
-		$item->setMessage(mb_substr($message, 0, 255));
+		$item->setMessage($this->text($message));
 		$this->items->update($item);
 	}
 
@@ -108,11 +110,11 @@ class ItemRecorder {
 		$item->setSourceId((int)$source->getId());
 		$item->setItemKey($key);
 		$item->setFileHash($hash);
-		$item->setFileName(mb_substr($fileName, 0, 255));
+		$item->setFileName($this->text($fileName));
 		$item->setStatus($status);
-		$item->setSender(isset($mail['sender']) ? mb_substr($mail['sender'], 0, 255) : null);
-		$item->setSubject(isset($mail['subject']) ? mb_substr($mail['subject'], 0, 255) : null);
-		$item->setMessage($message !== null ? mb_substr($message, 0, 255) : null);
+		$item->setSender(isset($mail['sender']) ? $this->text($mail['sender']) : null);
+		$item->setSubject(isset($mail['subject']) ? $this->text($mail['subject']) : null);
+		$item->setMessage($message !== null ? $this->text($message) : null);
 		$item->setCreatedAt($this->time->getTime());
 		try {
 			return $this->items->insert($item);
@@ -133,7 +135,11 @@ class ItemRecorder {
 
 	public function failed(InboxItem $item, string $message): void {
 		$item->setStatus(InboxItem::FAILED);
-		$item->setMessage(mb_substr($message, 0, 255));
+		$item->setMessage($this->text($message));
 		$this->items->update($item);
+	}
+
+	private function text(string $text): string {
+		return $this->storable->of(mb_substr($text, 0, 255));
 	}
 }

@@ -52,7 +52,13 @@ the expense of each period.
      notification says why. If the price has changed for good, change the
      fixed cost too.
    - **Amount varies**: the invoice's amount is taken; a notification
-     reports when it differs from the previous period.
+     reports when it differs from the previous period. A receipt from the
+     receipt inbox is only booked automatically if its amount is at most 50 %
+     (or 10 euros, if that is more) away from the amount of the fixed cost, or
+     from the last amount that you booked yourself after "Please check" (or a
+     lower one booked since). Anyone can send a mail that looks like one of the
+     supplier; amounts that were booked automatically therefore never raise the
+     limit. The same applies to receipts imported through the MCP server.
 3. **Bank debit** – a new debit from the bank sync or a bank import is
    linked to the expense of its fixed cost: by IBAN (when both sides have
    one), otherwise by the texts in name and purpose, with the same amount

@@ -50,7 +50,7 @@ class ArchiveUser extends Command {
 			return self::FAILURE;
 		}
 		$this->members->appointArchiveUser((int)$company->getId(), $user->getUID());
-		$output->writeln(sprintf('<info>%s is now owner of "%s" and holds its file archive. Files archived before stay where they are.</info>', $user->getUID(), $company->getName()));
+		$output->writeln(sprintf('<info>%s is now owner of "%s" and holds its file archive. Files archived before stay where they are.</info>', SafeText::of($user->getUID()), SafeText::of($company->getName())));
 		return self::SUCCESS;
 	}
 }

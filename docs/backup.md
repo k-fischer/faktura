@@ -157,7 +157,8 @@ Nextcloud (with the same or a newer version of Faktura):
 
 The restoring user becomes owner and holds the archive. What happens:
 
-- The backup is checked first (checksums, row counts). A damaged backup is
+- The backup is checked first (checksums, row counts, unpacked size). A
+  damaged backup, or one that unpacks to far more than its size suggests, is
   rejected and nothing is created.
 - Every row gets a new id; references between rows (customer of an invoice,
   corrected invoice, payments, mandates, bank entries, receipt inbox, …) are

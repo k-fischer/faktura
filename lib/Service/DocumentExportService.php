@@ -9,6 +9,7 @@ namespace OCA\Faktura\Service;
 
 use OCA\Faktura\Db\AuditLogEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\CompanyUserMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\EInvoice\EInvoiceRenderer;
@@ -53,6 +54,7 @@ class DocumentExportService {
 		private LockService $locks,
 		private AuditLogEntryMapper $auditEntries,
 		private IUserMountCache $mounts,
+		private CompanyUserMapper $memberships,
 	) {
 	}
 
@@ -237,6 +239,32 @@ class DocumentExportService {
 		}
 		if ($unreachable) {
 			throw new EInvoiceException('storage', 'The archived file exists but cannot be opened at the moment. It is not created again, so that there is only one original.');
+		}
+		return null;
+	}
+
+	/**
+	 * A file that a user attached from their own files, like the original of a
+	 * receipt draft. Only what one of the users concerned can open now: the
+	 * file may belong to somebody outside the company who has ended the share.
+	 *
+	 * @param list<?string> $userIds asked first, before the archive holder and the members
+	 */
+	public function attachedFile(int $companyId, int $fileId, array $userIds = []): ?File {
+		$userIds[] = $this->companies->find($companyId)->getArchiveUserId();
+		foreach ($this->memberships->findByCompany($companyId) as $member) {
+			$userIds[] = $member->getUserId();
+		}
+		foreach (array_unique(array_filter($userIds, static fn (?string $id): bool => $id !== null && $id !== '')) as $userId) {
+			try {
+				$node = $this->rootFolder->getUserFolder($userId)->getFirstNodeById($fileId);
+			} catch (\Exception) {
+				// Deleted user, or a storage that cannot be reached
+				continue;
+			}
+			if ($node instanceof File) {
+				return $node;
+			}
 		}
 		return null;
 	}

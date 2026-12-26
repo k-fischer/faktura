@@ -124,6 +124,9 @@ class Notifier implements INotifier {
 					'amount_differs' => $l->t('The receipt says %1$s, the fixed cost %2$s. The expense stays a draft; if the price has changed, change the fixed cost too.', [
 						self::money($params['amount'] ?? null), self::money($params['expected'] ?? null),
 					]),
+					'amount_unusual' => $l->t('The receipt says %1$s, expected were about %2$s. The expense stays a draft; please check that the receipt is really from this supplier.', [
+						self::money($params['amount'] ?? null), self::money($params['expected'] ?? null),
+					]),
 					'amount_unknown' => $l->t('The amount could not be read from the receipt. The expense stays a draft.'),
 					'date_unknown' => $l->t('The invoice date could not be read from the receipt. The expense stays a draft.'),
 					'duplicate' => $l->t('This receipt may have been booked before. The expense stays a draft.'),

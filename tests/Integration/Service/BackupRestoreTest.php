@@ -393,6 +393,77 @@ final class BackupRestoreTest extends TestCase {
 		self::assertFalse(Server::get(IRootFolder::class)->getUserFolder(self::OTHER)->nodeExists('Faktura'));
 	}
 
+	/** @return array<string, array{callable(ZipArchive): void, string}> */
+	public static function oversizedBackups(): array {
+		return [
+			'unpacks to far more than its size' => [static function (ZipArchive $zip): void {
+				$zip->addFromString('files/zeros.pdf', str_repeat("\0", 120 * 1024 * 1024));
+			}, 'far too large'],
+			'one file listed many times' => [static function (ZipArchive $zip): void {
+				$index = json_decode((string)$zip->getFromName('files.json'), true);
+				$stored = array_values(array_filter($index, static fn (array $e): bool => isset($e['path'])))[0];
+				$content = (string)json_encode([...$index, ['fileId' => 999999] + $stored]);
+				$zip->addFromString('files.json', $content);
+				$manifest = json_decode((string)$zip->getFromName('manifest.json'), true);
+				$manifest['sha256']['files.json'] = hash('sha256', $content);
+				$zip->addFromString('manifest.json', (string)json_encode($manifest));
+			}, 'more than once'],
+			// Its checksum and length are not compared with anything
+			'a file that is not in the manifest' => [static function (ZipArchive $zip): void {
+				$zip->addFromString('files/_other/1-scan.pdf', 'x');
+				$index = json_decode((string)$zip->getFromName('files.json'), true);
+				$content = (string)json_encode([...$index, ['fileId' => 999999, 'path' => 'files/_other/1-scan.pdf']]);
+				$zip->addFromString('files.json', $content);
+				$manifest = json_decode((string)$zip->getFromName('manifest.json'), true);
+				$manifest['sha256']['files.json'] = hash('sha256', $content);
+				$zip->addFromString('manifest.json', (string)json_encode($manifest));
+			}, 'Not listed in the manifest'],
+		];
+	}
+
+	#[DataProvider('oversizedBackups')]
+	public function testABackupThatWouldFillTheStorageIsRejected(callable $change, string $error): void {
+		$this->finalizedInvoice();
+		$path = $this->backup();
+		$zip = new ZipArchive();
+		$zip->open($path);
+		$change($zip);
+		$zip->close();
+		$this->expectException(ValidationException::class);
+		try {
+			$this->restore($path, self::OTHER);
+		} catch (ValidationException $e) {
+			self::assertStringContainsString($error, $e->errors['file']);
+			throw $e;
+		}
+	}
+
+	/** The sizes in a ZIP can be wrong, so that the total looks small. */
+	public function testAFileLongerThanTheZipSaysIsRejected(): void {
+		$path = $this->backup();
+		$name = 'files/_other/999999-scan.pdf';
+		$content = str_repeat("\0", 1 << 20);
+		$zip = new ZipArchive();
+		$zip->open($path);
+		$zip->addFromString($name, $content);
+		$manifest = json_decode((string)$zip->getFromName('manifest.json'), true);
+		$manifest['sha256'][$name] = hash('sha256', $content);
+		$zip->addFromString('manifest.json', (string)json_encode($manifest));
+		$zip->close();
+		$data = (string)file_get_contents($path);
+		foreach ([["PK\x03\x04", 22, 30], ["PK\x01\x02", 24, 46]] as [$signature, $sizeAt, $nameAt]) {
+			for ($at = 0; ($at = strpos($data, $signature, $at)) !== false; $at += 4) {
+				if (substr($data, $at + $nameAt, strlen($name)) === $name) {
+					$data = substr_replace($data, pack('V', 16), $at + $sizeAt, 4);
+				}
+			}
+		}
+		file_put_contents($path, $data);
+		$check = \OCA\Faktura\Backup\BackupVerifier::verify($path);
+		self::assertFalse($check['ok']);
+		self::assertStringContainsString($name, implode(' ', $check['errors']));
+	}
+
 	public function testRestoreFromUserFilesViaService(): void {
 		$this->finalizedInvoice();
 		$zip = $this->backup();

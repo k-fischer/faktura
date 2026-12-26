@@ -10,7 +10,6 @@ namespace OCA\Faktura\Command;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Service\AuditAnchorService;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -76,7 +75,7 @@ class AuditVerify extends Command {
 			);
 		}
 		if ($errors === []) {
-			$output->writeln(sprintf('<info>%s: chain intact, %d anchor file(s) match</info>', OutputFormatter::escape($label), $result['anchors']));
+			$output->writeln(sprintf('<info>%s: chain intact, %d anchor file(s) match</info>', SafeText::of($label), $result['anchors']));
 			return true;
 		}
 		foreach ($errors as $error) {
@@ -86,6 +85,6 @@ class AuditVerify extends Command {
 	}
 
 	private function error(OutputInterface $output, string $message): void {
-		$output->writeln('<error>' . OutputFormatter::escape($message) . '</error>');
+		$output->writeln('<error>' . SafeText::of($message) . '</error>');
 	}
 }

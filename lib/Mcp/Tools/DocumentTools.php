@@ -17,6 +17,7 @@ use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Export\EbInterface\EbInterfaceExporter;
 use OCA\Faktura\Export\Ubl\UblExporter;
 use OCA\Faktura\Mcp\Args;
+use OCA\Faktura\Mcp\McpSettings;
 use OCA\Faktura\Mcp\Schema;
 use OCA\Faktura\Mcp\Tool;
 use OCA\Faktura\Mcp\ToolProvider;
@@ -34,6 +35,7 @@ use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DunningService;
 use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\PaymentService;
+use OCA\Faktura\Service\RecurringService;
 use OCA\Faktura\Service\SmallBusinessMonitor;
 use OCA\Faktura\Service\VatReturnService;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -60,6 +62,8 @@ class DocumentTools implements ToolProvider {
 		private SmallBusinessMonitor $smallBusiness,
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
+		private RecurringService $recurring,
+		private McpSettings $settings,
 	) {
 	}
 
@@ -191,6 +195,13 @@ class DocumentTools implements ToolProvider {
 					$id = $a->int('id');
 					$current = $this->documents->get($u, $companyId, $id);
 					$doc = $current['document'];
+					if ($doc->getStatus() === 'template') {
+						foreach ($this->recurring->list($u, $companyId) as $schedule) {
+							if ($schedule['templateId'] === $id) {
+								$this->settings->requireGroupsOfSchedule($schedule['mode']);
+							}
+						}
+					}
 					$input = DocumentService::copyInput($doc, $current['lines']) + [
 						'issueDate' => $doc->getIssueDate() !== null ? substr($doc->getIssueDate(), 0, 10) : null,
 						'dueDate' => $doc->getDueDate() !== null ? substr($doc->getDueDate(), 0, 10) : null,

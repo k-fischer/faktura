@@ -75,6 +75,14 @@ final class AuditAnchorTest extends TestCase {
 		self::assertSame(['audit-2026-12-31-999999999.json: unreadable'], $anchors->verify($this->companyId)['mismatches']);
 		$huge->delete();
 
+		// A file that does not fit the chain must not keep new anchors from being written
+		$forged = $year->newFile('audit-2026-12-31-999999999.json', (string)json_encode(['company_id' => $this->companyId, 'entry_id' => 999999999, 'hash' => str_repeat('a', 64)]));
+		$latest = $anchors->anchor($this->companyId);
+		self::assertNotNull($latest);
+		self::assertNull($anchors->anchor($this->companyId));
+		$forged->delete();
+		$latest->delete();
+
 		// Rewrite the anchored entry's hash, as someone with database access could
 		$db = Server::get(IDBConnection::class);
 		$qb = $db->getQueryBuilder();
