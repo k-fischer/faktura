@@ -14,6 +14,7 @@ use OCA\Faktura\Service\ChangedFigures;
 use OCA\Faktura\Service\CompanyAccess;
 use OCA\Faktura\Service\DesignService;
 use OCA\Faktura\Service\DocumentExportService;
+use OCA\Faktura\Service\NumberRangeService;
 use OCA\Faktura\Service\PaymentService;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -43,8 +44,13 @@ use ZipArchive;
  * invoice folder as before, or below a new folder when that one is already
  * in use (e.g. the original company still exists in this Nextcloud).
  *
- * Things that would act on their own are switched off: recurring invoices
- * and receipt inbox mailboxes (their passwords are not in the backup).
+ * Things that would act on their own are switched off: recurring invoices,
+ * automatic reminders and receipt inbox mailboxes (their passwords are not in
+ * the backup).
+ *
+ * A ZIP is not signed, so user ids in it are not believed: the restoring user
+ * is the only member, and everything that runs for a user runs for them.
+ * Only an administrator (occ) can take over the members.
  */
 class BackupRestorer {
 	use TTransactional;
@@ -59,6 +65,7 @@ class BackupRestorer {
 		private AuditLogService $audit,
 		private DesignService $design,
 		private PaymentService $payments,
+		private NumberRangeService $numbers,
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
 		private IAppConfig $config,
@@ -68,12 +75,12 @@ class BackupRestorer {
 	/**
 	 * What a restore would do, without changing anything.
 	 *
-	 * @return array<string, mixed> result of BackupVerifier plus folder, missingUsers, recurring, inboxSources
+	 * @return array<string, mixed> result of BackupVerifier plus folder, otherMembers, recurring, inboxSources, reminders
 	 */
 	public function inspect(string $zipPath, string $userId): array {
 		$check = BackupVerifier::verify($zipPath);
 		if (!$check['ok']) {
-			return $check + ['folder' => null, 'missingUsers' => [], 'recurring' => 0, 'inboxSources' => 0];
+			return $check + ['folder' => null, 'otherMembers' => [], 'recurring' => 0, 'inboxSources' => 0, 'reminders' => false];
 		}
 		$data = $this->open($zipPath);
 		try {
@@ -81,9 +88,10 @@ class BackupRestorer {
 			$oldRoot = self::root($company['receipts_folder'] ?? null);
 			return $check + [
 				'folder' => $this->chooseRoot($this->rootFolder->getUserFolder($userId), $oldRoot),
-				'missingUsers' => $this->missingUsers($this->rows($data, 'faktura_company_users'), $userId),
-				'recurring' => count(array_filter([...$this->rows($data, 'faktura_recurring'), ...$this->rows($data, 'faktura_fixed_costs')], static fn (array $r) => (bool)($r['active'] ?? false))),
+				'otherMembers' => self::otherMembers($this->rows($data, 'faktura_company_users'), $userId),
+				'recurring' => count(array_filter([...$this->rows($data, 'faktura_recurring'), ...$this->rows($data, 'faktura_fixed_costs')], static fn (array $r) => (bool)($r['active'] ?? true))),
 				'inboxSources' => count(array_filter($this->rows($data, 'faktura_inbox_sources'), static fn (array $r) => (bool)($r['enabled'] ?? false))),
+				'reminders' => self::disableReminders($company['dunning_settings'] ?? null) !== null,
 			];
 		} finally {
 			$data->close();
@@ -91,10 +99,11 @@ class BackupRestorer {
 	}
 
 	/**
-	 * @return array{companyId: int, name: string, rows: int, paused: array{recurring: int, inboxSources: int}, files: int, folder: string, warnings: list<string>}
+	 * @param bool $keepUsers take over members and the users things run for; only for administrators
+	 * @return array{companyId: int, name: string, rows: int, paused: array{recurring: int, inboxSources: int, reminders: bool}, otherMembers: list<string>, files: int, folder: string, warnings: list<string>}
 	 * @throws ValidationException when the file is no intact backup
 	 */
-	public function restore(string $zipPath, string $userId, string $sha256): array {
+	public function restore(string $zipPath, string $userId, string $sha256, bool $keepUsers = false): array {
 		$check = BackupVerifier::verify($zipPath);
 		if (!$check['ok']) {
 			throw new ValidationException(['file' => 'The backup is damaged or incomplete: ' . implode('; ', $check['errors'])]);
@@ -115,8 +124,8 @@ class BackupRestorer {
 
 			[$fileMap, $fileCount] = $this->restoreFiles($zip, $userFolder, $oldRoot, $newRoot, $created, $warnings);
 
-			$result = $this->atomic(function () use ($zip, $company, $oldCompanyId, $oldRoot, $newRoot, $userId, $fileMap, $fileCount, $sha256, &$warnings): array {
-				return $this->restoreRows($zip, $company, $oldCompanyId, $oldRoot, $newRoot, $userId, $fileMap, $fileCount, $sha256, $warnings);
+			$result = $this->atomic(function () use ($zip, $company, $oldCompanyId, $oldRoot, $newRoot, $userId, $fileMap, $fileCount, $sha256, $keepUsers, &$warnings): array {
+				return $this->restoreRows($zip, $company, $oldCompanyId, $oldRoot, $newRoot, $userId, $fileMap, $fileCount, $sha256, $keepUsers, $warnings);
 			}, $this->db);
 
 			$logo = $this->logo($zip);
@@ -149,15 +158,16 @@ class BackupRestorer {
 	 * @param array<string, mixed> $company row of faktura_companies
 	 * @param array<int, int> $fileMap
 	 * @param list<string> $warnings
-	 * @return array{companyId: int, name: string, rows: int, paused: array{recurring: int, inboxSources: int}}
+	 * @return array{companyId: int, name: string, rows: int, paused: array{recurring: int, inboxSources: int, reminders: bool}, otherMembers: list<string>}
 	 */
-	private function restoreRows(ZipArchive $zip, array $company, int $oldCompanyId, string $oldRoot, string $newRoot, string $userId, array $fileMap, int $fileCount, string $sha256, array &$warnings): array {
+	private function restoreRows(ZipArchive $zip, array $company, int $oldCompanyId, string $oldRoot, string $newRoot, string $userId, array $fileMap, int $fileCount, string $sha256, bool $keepUsers, array &$warnings): array {
 		/** @var array<string, array<int, int>> $ids table => old id => new id */
 		$ids = [];
 		/** @var list<array{0: string, 1: int, 2: string, 3: string, 4: int}> $later table, new id, column, target table, old target id */
 		$later = [];
 		$rows = 0;
-		$paused = ['recurring' => 0, 'inboxSources' => 0];
+		$paused = ['recurring' => 0, 'inboxSources' => 0, 'reminders' => false];
+		$leftovers = false;
 		$now = $this->time->getTime();
 
 		// The company
@@ -167,6 +177,12 @@ class BackupRestorer {
 		$company['backup_settings'] = self::moveBackupFolder($company['backup_settings'] ?? null, $oldRoot, $newRoot);
 		// The bank sync needs its private key again (not in the backup) and a new consent
 		$company['bank_sync_settings'] = self::disableBankSync($company['bank_sync_settings'] ?? null);
+		// The original company may still remind the same customers
+		$noReminders = self::disableReminders($company['dunning_settings'] ?? null);
+		if ($noReminders !== null) {
+			$company['dunning_settings'] = $noReminders;
+			$paused['reminders'] = true;
+		}
 		foreach (BackupTables::REDACTED['faktura_companies'] as $column) {
 			$company[$column] = null;
 		}
@@ -209,14 +225,36 @@ class BackupRestorer {
 						$row[$column] = null;
 					} else {
 						$row[$column] = $ids[$target][(int)$old] ?? null;
+						if ($row[$column] === null && BackupTables::isRequired($table, $column)) {
+							// Left over from a deleted record. No row has id 0, so it stays without a target.
+							$row[$column] = 0;
+							$leftovers = true;
+							if ($table === 'faktura_inbox_items') {
+								// Items of all deleted sources now share source 0, but (source_id, item_key) is unique
+								$row['item_key'] = hash('sha256', $companyId . '|' . $old . '|' . $row['item_key']);
+							}
+						}
 					}
+				}
+				if ($table === 'faktura_expense_parts' && $row['expense_id'] === 0) {
+					// The reports read the expense of every part payment
+					continue;
+				}
+				$acting = BackupTables::ACTING_USER[$table] ?? null;
+				// A column missing in the backup gets the default of the database: a draft, and active
+				if ($table === 'faktura_expenses' && ($row['status'] ?? null) === 'booked') {
+					$acting = null;
+				}
+				// An inbox folder reads the files of its user: never anybody else's
+				if ($acting !== null && (!$keepUsers || $table === 'faktura_inbox_sources' || !$this->users->userExists((string)($row[$acting] ?? '')))) {
+					$row[$acting] = $userId;
 				}
 				switch ($table) {
 					case 'faktura_company_users':
 						if ($row['user_id'] === $userId) {
 							$row['role'] = CompanyAccess::ROLE_OWNER;
 							$owner = true;
-						} elseif (!$this->users->userExists((string)$row['user_id'])) {
+						} elseif (!$keepUsers || !$this->users->userExists((string)$row['user_id'])) {
 							continue 2;
 						}
 						break;
@@ -226,13 +264,10 @@ class BackupRestorer {
 							=> (string)preg_replace_callback('/\d+/', static fn (array $n): string => (string)($ids['faktura_documents'][(int)$n[0]] ?? 0), $m[0]), (string)$row['last_error']);
 						// no break
 					case 'faktura_fixed_costs':
-						if (!$this->users->userExists((string)($row['run_as'] ?? ''))) {
-							$row['run_as'] = $userId;
-						}
-						if ((bool)($row['active'] ?? false)) {
-							$row['active'] = false;
+						if ((bool)($row['active'] ?? true)) {
 							$inactive++;
 						}
+						$row['active'] = false;
 						break;
 					case 'faktura_inbox_sources':
 						if ((bool)($row['enabled'] ?? false)) {
@@ -240,9 +275,6 @@ class BackupRestorer {
 						}
 						$row['enabled'] = false;
 						$row['running_since'] = null;
-						// A folder source reads the files of its user. The backup is an uploaded
-						// file, so it must not name anybody but the user who restores it.
-						$row['user_id'] = $userId;
 						break;
 					case 'faktura_bank_connections':
 						// Without session (not in the backup) the bank has to be connected again
@@ -250,9 +282,6 @@ class BackupRestorer {
 						$row['running_since'] = null;
 						$row['notified'] = 'expired';
 						$row['accounts'] = self::remapBankAccounts($row['accounts'] ?? null, $ids['faktura_bank_accounts'] ?? []);
-						if (!$this->users->userExists((string)$row['user_id'])) {
-							$row['user_id'] = $userId;
-						}
 						break;
 					case 'faktura_audit_log':
 						// The hash covers the original ids
@@ -287,6 +316,12 @@ class BackupRestorer {
 		// The backup may be older than this rule
 		$this->payments->recalculateCorrectedDiscounts($companyId);
 		$this->payments->recalculateOverpaid($companyId);
+		if ($leftovers) {
+			$warnings[] = 'Some records point to entries that were deleted before the backup was made. They were restored without that link';
+		}
+		if ($this->raiseNumberRanges($zip, $companyId)) {
+			$warnings[] = 'Number ranges were moved on to the next free number';
+		}
 		if (!$owner) {
 			$this->insert('faktura_company_users', [
 				'company_id' => $companyId, 'user_id' => $userId, 'role' => CompanyAccess::ROLE_OWNER, 'created_at' => $now,
@@ -300,7 +335,28 @@ class BackupRestorer {
 			'rows' => $rows,
 			'files' => $fileCount,
 		]);
-		return ['companyId' => $companyId, 'name' => (string)$company['name'], 'rows' => $rows, 'paused' => $paused];
+		return ['companyId' => $companyId, 'name' => (string)$company['name'], 'rows' => $rows, 'paused' => $paused,
+			'otherMembers' => self::otherMembers($this->rows($zip, 'faktura_company_users'), $userId)];
+	}
+
+	/**
+	 * Backups written before the tables were read as one snapshot can hold an
+	 * invoice that is newer than its number range. Without this the next
+	 * invoice would get the same number again.
+	 */
+	private function raiseNumberRanges(ZipArchive $zip, int $companyId): bool {
+		$used = [];
+		foreach ($this->rows($zip, 'faktura_documents') as $row) {
+			$used[(string)$row['type']][] = (string)$row['number'];
+		}
+		$used['expense'] = array_column($this->rows($zip, 'faktura_expenses'), 'number');
+		$used['cash'] = array_column($this->rows($zip, 'faktura_cash_entries'), 'number');
+		$used[NumberRangeService::TYPE_CUSTOMER] = array_column($this->rows($zip, 'faktura_customers'), 'customer_number');
+		$raised = false;
+		foreach ($used as $type => $numbers) {
+			$raised = $this->numbers->raise($companyId, (string)$type, array_filter(array_map('strval', $numbers))) || $raised;
+		}
+		return $raised;
 	}
 
 	/**
@@ -420,15 +476,8 @@ class BackupRestorer {
 	 * @param list<array<string, mixed>> $members
 	 * @return list<string>
 	 */
-	private function missingUsers(array $members, string $userId): array {
-		$missing = [];
-		foreach ($members as $m) {
-			$uid = (string)($m['user_id'] ?? '');
-			if ($uid !== $userId && !$this->users->userExists($uid)) {
-				$missing[] = $uid;
-			}
-		}
-		return $missing;
+	private static function otherMembers(array $members, string $userId): array {
+		return array_values(array_diff(array_map('strval', array_column($members, 'user_id')), [$userId]));
 	}
 
 	/** The old invoice folder when it is free, otherwise "<folder> (wiederhergestellt)", "… 2", … */
@@ -478,6 +527,17 @@ class BackupRestorer {
 		}
 		$data['enabled'] = false;
 		return json_encode($data, JSON_THROW_ON_ERROR);
+	}
+
+	/** Reminder settings with the automatic run switched off, or null when it is off already. */
+	public static function disableReminders(mixed $json): ?string {
+		$data = is_string($json) ? json_decode($json, true) : null;
+		if (!is_array($data) || !is_array($data['auto'] ?? null) || ($data['auto']['mode'] ?? 'off') === 'off') {
+			return null;
+		}
+		$data['auto']['mode'] = 'off';
+		$data['auto']['runAs'] = null;
+		return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 	}
 
 	/**

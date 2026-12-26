@@ -31,7 +31,7 @@ class DunningRun extends Command {
 		$id = $input->getArgument('company-id');
 		$runs = $this->auto->runAll($id !== null ? (int)$id : null, true);
 		if ($runs === []) {
-			$output->writeln('No company with automatic dunning turned on.');
+			$output->writeln('Nothing to do: automatic dunning is not turned on, or it is running right now.');
 			return self::SUCCESS;
 		}
 		$failed = false;

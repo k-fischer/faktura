@@ -41,6 +41,30 @@ final class NumberPattern {
 		return str_contains($this->pattern, '{YYYY}') || str_contains($this->pattern, '{YY}');
 	}
 
+	/**
+	 * Year (0 without a year token) and counter of a number made with this
+	 * pattern, or null for any other number.
+	 *
+	 * @return array{0: int, 1: int}|null
+	 */
+	public function parse(string $number): ?array {
+		$regex = '';
+		foreach (preg_split('/(\{[A-Z]+\})/', $this->pattern, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [] as $part) {
+			$regex .= match (true) {
+				$part === '{YYYY}' => '(?<year>\d{4})',
+				$part === '{YY}' => '(?<short>\d{2})',
+				$part === '{MM}' => '\d{2}',
+				str_starts_with($part, '{N') => '(?<counter>\d{' . (strlen($part) - 2) . ',15})',
+				default => preg_quote($part, '/'),
+			};
+		}
+		if (preg_match('/^' . $regex . '$/DJ', $number, $m) !== 1) {
+			return null;
+		}
+		$year = isset($m['year']) ? (int)$m['year'] : (isset($m['short']) ? 2000 + (int)$m['short'] : 0);
+		return [$year, (int)$m['counter']];
+	}
+
 	public function format(int $counter, DateTimeInterface $date): string {
 		if ($counter < 1) {
 			throw new InvalidArgumentException('Counter must be positive');

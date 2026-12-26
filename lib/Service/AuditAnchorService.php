@@ -24,6 +24,8 @@ use OCP\Files\Folder;
  */
 class AuditAnchorService {
 	public const KIND = 'Audit';
+	/** An anchor file has less than 1 KB */
+	private const MAX_BYTES = 65536;
 
 	public function __construct(
 		private AuditLogEntryMapper $entries,
@@ -74,7 +76,7 @@ class AuditAnchorService {
 			$archiveError = $e->getMessage() ?: $e::class;
 		}
 		foreach ($files as $file) {
-			$data = json_decode($file->getContent(), true);
+			$data = self::read($file);
 			if (!self::belongsTo($data, $companyId)) {
 				continue;
 			}
@@ -103,11 +105,16 @@ class AuditAnchorService {
 		// Newest first: normally only one file is read
 		krsort($files);
 		foreach ($files as $entryId => $file) {
-			if (self::belongsTo(json_decode($file->getContent(), true), $companyId)) {
+			if (self::belongsTo(self::read($file), $companyId)) {
 				return $entryId;
 			}
 		}
 		return 0;
+	}
+
+	/** Null when unreadable. A huge file put there must not end the job for all companies. */
+	private static function read(File $file): mixed {
+		return $file->getSize() > self::MAX_BYTES ? null : json_decode($file->getContent(), true);
 	}
 
 	/** Two companies may use the same invoice folder; each one checks only its own anchors. */

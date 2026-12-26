@@ -11,9 +11,13 @@ namespace OCA\Faktura\BankSync;
 final class ProviderCredentials {
 	public function __construct(
 		public readonly string $applicationId,
-		/** PEM, decrypted only for the request */
 		#[\SensitiveParameter]
-		public readonly string $privateKey,
+		private readonly string $privateKey,
 	) {
+	}
+
+	/** PEM, decrypted only for the request. Not a public property: Nextcloud logs those together with an exception. */
+	public function privateKey(): string {
+		return $this->privateKey;
 	}
 }

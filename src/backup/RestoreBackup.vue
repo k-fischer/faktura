@@ -39,9 +39,12 @@
 				<li v-if="check.inboxSources > 0">
 					{{ n('faktura', '%n receipt inbox source is switched off; enter its password again', '%n receipt inbox sources are switched off; enter their passwords again', check.inboxSources) }}
 				</li>
+				<li v-if="check.reminders">
+					{{ t('faktura', 'Automatic payment reminders are switched off until you turn them on again') }}
+				</li>
 				<li>{{ t('faktura', 'Passwords of the sender account are not in the backup and have to be entered again.') }}</li>
-				<li v-if="check.missingUsers.length">
-					{{ t('faktura', 'Members who do not exist in this Nextcloud are left out: {users}', { users: check.missingUsers.join(', ') }) }}
+				<li v-if="check.otherMembers.length">
+					{{ t('faktura', 'Only you become a member. Add the others yourself under Members if they should have access: {users}', { users: check.otherMembers.join(', ') }) }}
 				</li>
 			</ul>
 			<NcNoteCard

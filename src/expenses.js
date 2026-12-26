@@ -249,6 +249,7 @@ export function scanText(invoice, linesTaken) {
 		credit_note: t('faktura', 'This is a credit note; the amounts are negative.'),
 		no_breakdown: t('faktura', 'The invoice has no VAT breakdown; please enter the amounts.'),
 		own_invoice: t('faktura', 'The seller is your own company. Is this really an incoming invoice?'),
+		incomplete: t('faktura', 'The PDF is too large to be read completely. Please compare the values with the file.'),
 		several_rates: t('faktura', 'The receipt has several VAT rates; split the amount into one line per rate.'),
 		ambiguous_total: t('faktura', 'The receipt names several totals; please check which amount applies.'),
 		no_total: t('faktura', 'No total found; please enter the amounts.'),

@@ -14,6 +14,7 @@ use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\FixedCostMapper;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Expense\InboundInvoiceReader;
 use OCA\Faktura\Recurring\Schedule;
 use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CompanyService;
@@ -279,6 +280,24 @@ final class FixedCostServiceTest extends TestCase {
 		self::assertNull($this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
 			'supplierName' => 'Immobilien Huber GmbH', 'total' => '600.00', 'issueDate' => self::second(), 'invoiceNumber' => 'BK-1', 'warnings' => [], 'lines' => [],
 		]));
+	}
+
+	public function testAHugeReceiptIsNotBookedByTheJob(): void {
+		$this->file();
+		$fc = $this->rent();
+		$fileId = Server::get(FixedCostMapper::class)->findInCompany($this->companyId, $fc['id'])->getContractFileId();
+		$contract = Server::get(IRootFolder::class)->getUserFolder(self::USER)->getFirstNodeById((int)$fileId);
+		self::assertInstanceOf(File::class, $contract);
+		$contract->putContent(str_repeat('x', InboundInvoiceReader::MAX_BYTES + 1));
+
+		self::assertSame(['created' => 2, 'booked' => 0], $this->fixedCosts->runDue(null, $this->companyId));
+		foreach ($this->drafts($fc['id']) as $draft) {
+			self::assertSame(['draft', FixedCostService::STATE_REVIEW], [$draft->getStatus(), $draft->getFixedCostState()]);
+		}
+		// By hand it is still possible
+		$id = (int)$this->drafts($fc['id'])[0]->getId();
+		Server::get(ExpenseService::class)->book(self::USER, $this->companyId, $id);
+		self::assertSame('booked', $this->expenses->findInCompany($this->companyId, $id)->getStatus());
 	}
 
 	public function testPortalInfoMailsBecomeReminders(): void {

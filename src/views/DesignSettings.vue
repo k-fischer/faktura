@@ -275,9 +275,22 @@ async function renderPreview() {
 		errors.value = e.fields ?? {}
 		previewLoading.value = false
 		if (!hasFieldErrors(e)) {
-			showError(errorText(e))
+			showError(templateError(e))
 		}
 	}
+}
+
+/**
+ * A template that needs too much time or memory ends PHP, so there is no
+ * message from the server.
+ *
+ * @param {Error} e failed request that rendered the template
+ * @return {string}
+ */
+function templateError(e) {
+	return settings().customTemplate !== '' && e.status >= 500 && !e.body?.message
+		? t('faktura', 'The template could not be rendered. It may need too much computing time or memory.')
+		: errorText(e)
 }
 
 async function save() {
@@ -289,7 +302,7 @@ async function save() {
 		showSuccess(t('faktura', 'Design saved'))
 	} catch (e) {
 		errors.value = e.fields ?? {}
-		message.value = { type: 'error', text: errorText(e) }
+		message.value = { type: 'error', text: templateError(e) }
 	} finally {
 		busy.value = false
 	}

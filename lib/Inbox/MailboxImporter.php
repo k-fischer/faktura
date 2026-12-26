@@ -37,6 +37,9 @@ use Psr\Log\LoggerInterface;
  * by itself.
  */
 class MailboxImporter {
+	/** Less than InboxService::STALE_AFTER */
+	private const MAX_SECONDS = 900;
+
 	public function __construct(
 		private ImapConnector $connector,
 		private ExpenseImportService $imports,
@@ -54,7 +57,7 @@ class MailboxImporter {
 	 * @param RunResult $result filled along the way, so it is right even if the run ends with an exception
 	 * @return array<string, mixed> new state
 	 */
-	public function run(InboxSource $source, array $s, string $password, array $state, callable $note, RunResult $result): array {
+	public function run(InboxSource $source, array $s, #[\SensitiveParameter] string $password, array $state, callable $note, RunResult $result): array {
 		$client = $this->connector->connect($s, $password);
 		try {
 			return $this->runWith($client, $source, $s, $state, $note, $result);
@@ -91,7 +94,13 @@ class MailboxImporter {
 		}
 		$rules = new InboxRules($s['rules']);
 		$seen = $flagged = $move = [];
+		$started = $this->time->getTime();
 		foreach ($client->fetchHeaders($uids) as $uid => $meta) {
+			if ($this->time->getTime() - $started > self::MAX_SECONDS) {
+				// Other mailboxes are waiting; the next check goes on here
+				$result->more = true;
+				break;
+			}
 			$result->checked++;
 			$mail = MailHeaders::fromRaw($meta['headers'] . "\r\n\r\n");
 			$taken = false;
@@ -143,31 +152,38 @@ class MailboxImporter {
 		$mailKey = $mail->messageId !== '' ? $mail->messageId : $uidValidity . ':' . $uid;
 		$info = ['sender' => $mail->from, 'subject' => $mail->subject];
 		$unread = sha1('unread|' . $mailKey);
+		$known = $this->items->status($source, $unread);
+		if ($known === InboxItem::FAILED) {
+			return null;
+		}
+		// Reading the mail may end the process: noted before, so recover() finds it
+		$reading = $this->items->claim($source, $unread, null, $mail->subject !== '' ? $mail->subject : '-', InboxItem::RUNNING, $info);
+		if ($reading === null) {
+			$result->blocked = true;
+			return null;
+		}
 		try {
 			$attachments = MimeParser::attachments($client->fetchMessage($uid));
-			$this->items->forgetRetry($source, $unread);
+			$this->items->forget($reading);
 		} catch (\Throwable $e) {
 			$refused = $e instanceof ImapException;
 			if ($refused && $e->getCode() !== ImapException::PROTOCOL) {
+				$this->items->forget($reading);
 				throw $e;
 			}
 			if ($refused && $client->fetchHeaders([$uid]) === []) {
 				// Moved or deleted by someone since the search
-				$this->items->forgetRetry($source, $unread);
+				$this->items->forget($reading);
 				return null;
 			}
 			$this->logger->warning('Receipt inbox: cannot read a mail', ['exception' => $e, 'source' => $source->getId()]);
-			$known = $this->items->status($source, $unread);
-			if ($known === InboxItem::FAILED) {
-				return null;
-			}
 			// The server may just be busy: the next check tries once more. After
 			// that the mail has failed, it must not keep the others waiting.
-			$again = $refused && $known === null;
-			$this->items->claim($source, $unread, null, $mail->subject !== '' ? $mail->subject : '-', $again ? InboxItem::RETRY : InboxItem::FAILED, $info, $e->getMessage());
-			if ($again) {
+			if ($refused && $known === null) {
+				$this->items->retry($reading, $e->getMessage());
 				$result->blocked = true;
 			} else {
+				$this->items->failed($reading, $e->getMessage());
 				$result->failed++;
 			}
 			return null;

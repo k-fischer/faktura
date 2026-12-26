@@ -168,7 +168,7 @@ class EnableBankingProvider implements BankSyncProvider {
 			throw new BankSyncException('This Nextcloud has no internet connection (has_internet_connection = false).', 'connect');
 		}
 		$headers = [
-			'Authorization' => 'Bearer ' . Jwt::create($credentials->applicationId, $credentials->privateKey, $this->time->getTime()),
+			'Authorization' => 'Bearer ' . Jwt::create($credentials->applicationId, $credentials->privateKey(), $this->time->getTime()),
 			'Accept' => 'application/json',
 		];
 		if ($psu !== null) {
@@ -194,7 +194,8 @@ class EnableBankingProvider implements BankSyncProvider {
 		} catch (\LogicException $e) {
 			throw $e;
 		} catch (\Throwable $e) {
-			throw new BankSyncException('Enable Banking could not be reached: ' . $e->getMessage(), 'connect', null, $e);
+			// Without $e: its trace holds the request with the token, and Nextcloud would log it
+			throw new BankSyncException('Enable Banking could not be reached: ' . $e->getMessage(), 'connect');
 		}
 		$status = $response->getStatusCode();
 		$body = (string)$response->getBody();

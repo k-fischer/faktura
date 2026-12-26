@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Backup;
 
+use LogicException;
 use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Exception\EInvoiceException;
@@ -15,6 +16,7 @@ use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\LockService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Db\Entity;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\File;
@@ -40,6 +42,8 @@ use ZipArchive;
  * quantities/rates/percentages ×1,000,000 (…_e6).
  */
 class BackupWriter {
+	use TTransactional;
+
 	public const FORMAT = 'faktura-backup';
 	public const FORMAT_VERSION = 1;
 
@@ -71,10 +75,18 @@ class BackupWriter {
 		$fileRefs = [];
 		$rowCount = 0;
 
-		foreach (BackupTables::TABLES as $table => $entityClass) {
+		// Not within the snapshot: SQLite refuses a write there as soon as somebody else has written
+		$this->locks->renew();
+		$dumps = $this->snapshot(function () use ($companyId): array {
+			$dumps = [];
+			foreach (BackupTables::TABLES as $table => $entityClass) {
+				$dumps[$table] = $this->dumpTable($table, $entityClass, $companyId);
+			}
+			return $dumps;
+		});
+		foreach ($dumps as $table => [$jsonPath, $csvPath, $rows, $refs]) {
 			$this->locks->renew();
 			$short = BackupTables::shortName($table);
-			[$jsonPath, $csvPath, $rows, $refs] = $this->dumpTable($table, $entityClass, $companyId);
 			$rowCount += $rows;
 			foreach ($refs as $fileId => $list) {
 				$fileRefs[$fileId] = array_merge($fileRefs[$fileId] ?? [], $list);
@@ -133,6 +145,36 @@ class BackupWriter {
 			'files' => count($files) - $missing,
 			'missingFiles' => $missing,
 		];
+	}
+
+	/**
+	 * Runs $read on one state of the database. Otherwise an invoice finalized
+	 * between two tables would be in the backup without its taxes, its audit
+	 * entry or the step of the number range. A snapshot blocks nobody, unlike
+	 * the company lock. Nextcloud sets READ COMMITTED for the connection,
+	 * where every query sees a newer state; SQLite has one state per
+	 * transaction anyway.
+	 *
+	 * @template T
+	 * @param callable(): T $read
+	 * @return T
+	 */
+	private function snapshot(callable $read): mixed {
+		$level = 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ';
+		$provider = $this->db->getDatabaseProvider();
+		if ($this->db->inTransaction()) {
+			throw new LogicException('A backup needs its own transaction');
+		}
+		if ($provider === IDBConnection::PLATFORM_MYSQL) {
+			// Applies to the next transaction only
+			$this->db->executeStatement($level);
+		}
+		return $this->atomic(function () use ($read, $provider, $level): mixed {
+			if ($provider === IDBConnection::PLATFORM_POSTGRES) {
+				$this->db->executeStatement($level);
+			}
+			return $read();
+		}, $this->db);
 	}
 
 	/**

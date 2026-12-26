@@ -70,6 +70,10 @@ final class AuditAnchorTest extends TestCase {
 		self::assertNotNull($third);
 		$third->delete();
 		$foreign->delete();
+		// Not even read: a huge file would end the job for all companies
+		$huge = $year->newFile('audit-2026-12-31-999999999.json', $other . str_repeat(' ', 65536));
+		self::assertSame(['audit-2026-12-31-999999999.json: unreadable'], $anchors->verify($this->companyId)['mismatches']);
+		$huge->delete();
 
 		// Rewrite the anchored entry's hash, as someone with database access could
 		$db = Server::get(IDBConnection::class);

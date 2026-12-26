@@ -12,16 +12,20 @@ use OCA\Faktura\Db\InboxItem;
 use OCA\Faktura\Db\InboxSourceMapper;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Inbox\Imap\ImapClient;
+use OCA\Faktura\Inbox\ImapConnector;
 use OCA\Faktura\Inbox\ItemRecorder;
 use OCA\Faktura\Inbox\MailboxImporter;
 use OCA\Faktura\Inbox\RunResult;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\FixedCostService;
 use OCA\Faktura\Service\InboxService;
 use OCA\Faktura\Tests\Integration\ImapTestMail;
+use OCA\Faktura\Tests\Unit\Expense\TestPdf;
 use OCA\Faktura\Tests\Unit\Inbox\FakeStream;
 use OCP\App\IAppManager;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -29,6 +33,7 @@ use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 
 require_once __DIR__ . '/../ImapTestMail.php';
 require_once dirname(__DIR__, 2) . '/Unit/Inbox/FakeStream.php';
@@ -371,9 +376,10 @@ final class InboxServiceTest extends TestCase {
 	 *
 	 * @param list<string> $answers to the commands after the headers were fetched, without tag
 	 * @param array<string, mixed> $state
+	 * @param ?\Closure $onRead called before each literal (headers, mails)
 	 * @return array{0: RunResult, 1: array<string, mixed>}
 	 */
-	private function checkMails(int $sourceId, array $answers, array $state = []): array {
+	private function checkMails(int $sourceId, array $answers, array $state = [], ?\Closure $onRead = null): array {
 		$first = (int)($state['lastUid'] ?? 0) + 1;
 		$lines = ['* OK [UIDVALIDITY 7] ok', 'F1 OK done', '* SEARCH ' . implode(' ', range($first, 2)), 'F2 OK done'];
 		for ($uid = $first; $uid <= 2; $uid++) {
@@ -385,10 +391,29 @@ final class InboxServiceTest extends TestCase {
 		}
 		$source = Server::get(InboxSourceMapper::class)->findInCompany($this->companyId, $sourceId);
 		$result = new RunResult();
+		$stream = new FakeStream(implode("\r\n", $lines) . "\r\n");
+		$stream->onRead = $onRead;
 		$state = Server::get(MailboxImporter::class)->runWith(
-			new ImapClient(new FakeStream(implode("\r\n", $lines) . "\r\n")), $source, $source->settingsArray(), $state, static fn (): string => '', $result,
+			new ImapClient($stream), $source, $source->settingsArray(), $state, static fn (): string => '', $result,
 		);
 		return [$result, $state];
+	}
+
+	/** A mailbox that takes long must not keep the others waiting, but still has to get on. */
+	public function testLongCheckStopsAndTheNextOneGoesOn(): void {
+		$id = $this->inbox->create(self::USER, $this->companyId, [
+			'type' => 'imap', 'name' => 'Belege', 'password' => 'secret',
+			'settings' => ['host' => 'imap.example.org', 'username' => 'belege', 'rules' => [], 'maxAgeDays' => 0],
+		])['id'];
+		$time = $this->createMock(ITimeFactory::class);
+		// Start, first mail, second mail
+		$time->method('getTime')->willReturnOnConsecutiveCalls(0, 0, 1000);
+		$importer = new MailboxImporter(Server::get(ImapConnector::class), Server::get(ExpenseImportService::class), Server::get(ItemRecorder::class), Server::get(FixedCostService::class), $time, Server::get(LoggerInterface::class));
+		$answers = ['* OK [UIDVALIDITY 7] ok', 'F1 OK done', '* SEARCH 1 2', 'F2 OK done', self::headers(1), self::headers(2), 'F3 OK done', self::message(1), 'F4 OK done', self::message(2), 'F5 OK done'];
+		$source = Server::get(InboxSourceMapper::class)->findInCompany($this->companyId, $id);
+		$result = new RunResult();
+		$state = $importer->runWith(new ImapClient(new FakeStream(implode("\r\n", $answers) . "\r\n")), $source, $source->settingsArray(), [], static fn (): string => '', $result);
+		self::assertSame([1, true, 1], [$result->checked, $result->more, $state['lastUid']]);
 	}
 
 	private static function headers(int $uid): string {
@@ -444,6 +469,57 @@ final class InboxServiceTest extends TestCase {
 		$this->assertSame(['failed'], array_column($this->inbox->items(self::USER, $this->companyId, $id), 'status'));
 	}
 
+	/** A mail that needs too much memory ends the process, so it has to be noted before. */
+	public function testAMailIsNotedWhileItIsRead(): void {
+		$id = $this->mailSource();
+		$notes = [];
+		$items = fn (): array => array_map(static fn (array $i): string => $i['status'] . ' ' . $i['fileName'], $this->inbox->items(self::USER, $this->companyId, $id));
+		[$result] = $this->checkMails($id, [self::message(1), self::message(2)], [], function () use (&$notes, $items): void {
+			$notes[] = $items();
+		});
+		$this->assertSame([[], [], ['running Rechnung 1'], ['running Rechnung 2']], $notes);
+		$this->assertSame(0, $result->failed);
+		$this->assertSame([], $items());
+	}
+
+	public function testAMailThatEndsTheRunTwiceDoesNotBlockTheOthers(): void {
+		$id = $this->mailSource();
+		$key = sha1('unread|<1@shop.example>');
+		$this->died($id, $key, 'x');
+		$source = Server::get(InboxSourceMapper::class)->findInCompany($this->companyId, $id);
+		Server::get(ItemRecorder::class)->recover($source, new RunResult());
+		$this->assertSame(['retry'], array_column($this->inbox->items(self::USER, $this->companyId, $id), 'status'));
+		$this->died($id, $key, 'x');
+
+		// Only the second mail is fetched
+		[$result, $state] = $this->checkMails($id, [self::message(2)]);
+		$this->assertSame([1, 2], [$result->failed, $state['lastUid']]);
+		$items = $this->inbox->items(self::USER, $this->companyId, $id);
+		$this->assertSame([['failed', 'died']], array_map(static fn (array $i): array => [$i['status'], $i['message']], $items));
+	}
+
+	public function testAMailIsReadAfterARunThatDied(): void {
+		$id = $this->mailSource();
+		$this->died($id, sha1('unread|<1@shop.example>'), 'x');
+		[$result, $state] = $this->checkMails($id, [self::message(1), self::message(2)]);
+		$this->assertSame([0, 2], [$result->failed, $state['lastUid']]);
+		$this->assertSame([], $this->inbox->items(self::USER, $this->companyId, $id));
+	}
+
+	public function testAReceiptThatWasNotReadCompletelyGetsANote(): void {
+		$text = (string)gzcompress('BT /F1 12 Tf (Rechnung 123 vom 1. Dezember 2026, Gesamtbetrag 119,00 EUR inkl. 19 % MwSt.) Tj ET');
+		$folder = $this->files->newFolder('Scans');
+		$imports = Server::get(ExpenseImportService::class);
+		$note = fn (string $pdf, string $name): ?string => Server::get(ExpenseMapper::class)->findInCompany(
+			$this->companyId, $imports->importFile(self::USER, $this->companyId, $folder->newFile($name, $pdf))['created'][0]['id'],
+		)->getNote();
+		$this->assertNull($note(TestPdf::page([$text]), 'whole.pdf'));
+		// Nothing could be read at all, and only the end is missing
+		foreach ([[TestPdf::bomb('q ', 3)], [$text, TestPdf::bomb(' ', 33)]] as $i => $parts) {
+			$this->assertMatchesRegularExpression('/too large to be read completely|zu groß, um es vollständig zu lesen/', (string)$note(TestPdf::page($parts), "cut-$i.pdf"));
+		}
+	}
+
 	public function testAMailThatIsGoneMeanwhileIsSkipped(): void {
 		$id = $this->mailSource();
 		// Some servers answer with nothing, others refuse
@@ -462,5 +538,7 @@ final class InboxServiceTest extends TestCase {
 		$this->assertCount(2, explode("\n", (string)$second));
 		$this->assertSame('E-Mail von Shop', $imports->withWarnings(self::USER, $second, ['warnings' => []]));
 		$this->assertNull($imports->withWarnings(self::USER, null, null));
+		$cut = $imports->withWarnings(self::USER, null, ['warnings' => ['incomplete', 'credit_note']]);
+		$this->assertSame(explode("\n", (string)$cut)[1] ?? null, $imports->withWarnings(self::USER, $cut, ['warnings' => []]), 'still incomplete');
 	}
 }

@@ -12,7 +12,8 @@ use ZipArchive;
 /**
  * Checks a backup ZIP: manifest readable and of a known format, every entry
  * listed in the manifest present with the same SHA-256, and the row counts
- * of the data files matching the manifest.
+ * of the data files matching the manifest. Rows whose required reference points
+ * to nothing (left over from a deleted record) are reported as a warning.
  */
 final class BackupVerifier {
 	/**
@@ -58,6 +59,8 @@ final class BackupVerifier {
 					$out['warnings'][] = 'Not listed in the manifest: ' . $name;
 				}
 			}
+			$ids = [];
+			$dangling = [];
 			foreach ((array)($manifest['tables'] ?? []) as $table => $info) {
 				$rows = json_decode((string)$zip->getFromName((string)($info['json'] ?? '')), true);
 				if (!is_array($rows)) {
@@ -68,6 +71,18 @@ final class BackupVerifier {
 					$out['errors'][] = sprintf('Row count of "%s" does not match', $table);
 				}
 				$out['rows'] += count($rows);
+				$ids[$table] = array_flip(array_map('intval', array_column($rows, 'id')));
+				// Targets come first, except within the same table
+				foreach (BackupTables::REFERENCES[$table] ?? [] as $column => $target) {
+					$count = !BackupTables::isRequired($table, $column) ? 0
+						: count(array_filter($rows, static fn ($row) => !isset($ids[$target][(int)($row[$column] ?? 0)])));
+					if ($count > 0) {
+						$dangling[] = sprintf('%s.%s (%d)', BackupTables::shortName($table), $column, $count);
+					}
+				}
+			}
+			if ($dangling !== []) {
+				$out['warnings'][] = 'Left over from deleted records, a restore keeps them without that link: ' . implode(', ', $dangling);
 			}
 			foreach (array_keys(BackupTables::TABLES) as $table) {
 				if (!isset($manifest['tables'][$table])) {

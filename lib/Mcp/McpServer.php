@@ -97,7 +97,7 @@ class McpServer {
 	 *
 	 * @return array{status: int, body: array<mixed>|null} body null = 202 Accepted without body
 	 */
-	public function handle(mixed $payload, string $userId): array {
+	public function handle(#[\SensitiveParameter] mixed $payload, string $userId): array {
 		if (is_array($payload) && array_is_list($payload) && $payload !== []) {
 			$responses = [];
 			foreach ($payload as $message) {
@@ -147,7 +147,7 @@ class McpServer {
 	}
 
 	/** @return array<string, mixed> */
-	private function dispatch(string $method, array $params, string $userId, bool $modern): array {
+	private function dispatch(string $method, #[\SensitiveParameter] array $params, string $userId, bool $modern): array {
 		return match ($method) {
 			'initialize' => $this->initialize($params),
 			'server/discover' => [
@@ -181,7 +181,7 @@ class McpServer {
 	}
 
 	/** @return array<string, mixed> */
-	private function callTool(array $params, string $userId): array {
+	private function callTool(#[\SensitiveParameter] array $params, string $userId): array {
 		$name = $params['name'] ?? null;
 		$tool = is_string($name) ? ($this->enabledTools()[$name] ?? null) : null;
 		if ($tool === null) {

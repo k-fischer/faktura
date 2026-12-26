@@ -15,7 +15,7 @@ use DOMXPath;
 use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
-use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdDocumentPdfReader;
+use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdDocumentPdfReaderExt;
 use Throwable;
 
 /**
@@ -94,12 +94,17 @@ class InboundInvoiceReader {
 
 	private function xmlFromPdf(string $content): ?string {
 		try {
-			$xml = ZugferdDocumentPdfReader::getXmlFromContent($content);
+			// Not with the library's own reader: that one unpacks without a limit
+			foreach ((new LimitedPdfParser())->parseContent($content)->getObjectsByType('Filespec') as $spec) {
+				if ($spec->has('F') && $spec->has('EF') && $spec->get('EF')->has('F')
+					&& in_array($spec->get('F')->getContent(), ZugferdDocumentPdfReaderExt::ATTACHMENT_FILENAMES, true)) {
+					return (string)$spec->get('EF')->get('F')->getContent() ?: null;
+				}
+			}
 		} catch (Throwable) {
-			// No embedded invoice, or a PDF the parser cannot read
-			return null;
+			// A PDF the parser cannot read
 		}
-		return $xml !== '' ? $xml : null;
+		return null;
 	}
 
 	private function load(string $xml): ?DOMDocument {
@@ -120,7 +125,8 @@ class InboundInvoiceReader {
 			libxml_clear_errors();
 			libxml_use_internal_errors($previous);
 		}
-		return $ok ? $doc : null;
+		// The search above misses other encodings such as UTF-16
+		return $ok && $doc->doctype === null ? $doc : null;
 	}
 
 	/** @return array<string, mixed> */

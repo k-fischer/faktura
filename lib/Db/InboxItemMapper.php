@@ -65,15 +65,6 @@ class InboxItemMapper extends CompanyScopedMapper {
 		return $this->findEntity($qb);
 	}
 
-	public function deleteRetry(int $sourceId, string $itemKey): void {
-		$qb = $this->db->getQueryBuilder();
-		$qb->delete($this->getTableName())
-			->where($qb->expr()->eq('source_id', $qb->createNamedParameter($sourceId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('item_key', $qb->createNamedParameter($itemKey)))
-			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(InboxItem::RETRY)));
-		$qb->executeStatement();
-	}
-
 	/** @return int number of items that were waiting for a second try and have failed now */
 	public function failRetries(int $sourceId): int {
 		$qb = $this->db->getQueryBuilder();

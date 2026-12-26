@@ -128,6 +128,50 @@ class NumberRangeService {
 		return $sum;
 	}
 
+	/**
+	 * Moves the counters past numbers that are already in use (restore of a
+	 * backup whose ranges are older than its documents). Never lowers one.
+	 *
+	 * @param array<string> $numbers
+	 * @return bool whether a counter was behind
+	 */
+	public function raise(int $companyId, string $documentType, array $numbers): bool {
+		$find = function (int $year) use ($companyId, $documentType): ?NumberRange {
+			try {
+				return $this->mapper->findRange($companyId, $documentType, $year);
+			} catch (DoesNotExistException) {
+				return null;
+			}
+		};
+		$pattern = $find(0)?->getPattern() ?? self::DEFAULT_PATTERNS[$documentType] ?? null;
+		if ($pattern === null) {
+			return false;
+		}
+		$used = [];
+		foreach ($numbers as $number) {
+			$parsed = (new NumberPattern($pattern))->parse($number);
+			if ($parsed !== null) {
+				$used[$parsed[0]][$parsed[1]] = true;
+			}
+		}
+		$raised = false;
+		foreach ($used as $year => $counters) {
+			$current = $next = $find($year)?->getNextValue() ?? 1;
+			// Not simply after the highest: customer numbers are also typed in by hand, and after
+			// a change from {YY}{MM}{NNN} to {YY}{NNNN} the old 2612003 looks like number 12003
+			while (isset($counters[$next])) {
+				$next++;
+			}
+			if ($next > $current) {
+				$range = $this->findOrCreate($companyId, $documentType, $year, $pattern);
+				$range->setNextValue($next);
+				$this->mapper->update($range);
+				$raised = true;
+			}
+		}
+		return $raised;
+	}
+
 	/** Sets the pattern for a document type (only affects numbers assigned afterwards). */
 	public function setPattern(int $companyId, string $documentType, string $pattern): void {
 		new NumberPattern($pattern); // validate

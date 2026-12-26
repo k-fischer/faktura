@@ -19,6 +19,9 @@ use OCA\Faktura\Exception\ValidationException;
 final class MailAccountSettings {
 	public const SECURITY = ['ssl', 'starttls', 'none'];
 
+	/** Where the password is sent to and how; see sameConnection() */
+	private const CONNECTION = ['host', 'port', 'security', 'verifyCertificate', 'username', 'imapHost', 'imapPort', 'imapSecurity'];
+
 	private const DEFAULTS = [
 		'enabled' => false,
 		'host' => '',
@@ -94,6 +97,23 @@ final class MailAccountSettings {
 			throw new ValidationException($errors);
 		}
 		return $s;
+	}
+
+	/**
+	 * Whether a stored password may be used with changed settings. If not,
+	 * it has to be entered again: otherwise any owner could have the password
+	 * of another one sent to a server of their own.
+	 *
+	 * @param array<string, mixed> $a normalized
+	 * @param array<string, mixed> $b normalized
+	 */
+	public static function sameConnection(array $a, array $b): bool {
+		foreach (self::CONNECTION as $key) {
+			if ($a[$key] !== $b[$key]) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public static function validAddress(string $address): bool {

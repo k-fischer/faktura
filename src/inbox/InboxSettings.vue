@@ -54,7 +54,7 @@
 					</div>
 					<div v-if="s.lastError" class="inbox__error">
 						{{ errorHint(s.lastResult?.errorKind) }}
-						<span class="inbox__muted">({{ s.lastError }})</span>
+						<span class="inbox__muted">({{ t('faktura', withValues(s.lastError)) }})</span>
 					</div>
 					<div v-else-if="s.lastRunAt" class="inbox__muted">
 						{{ t('faktura', 'Last check {time}: {result}', { time: formatTime(s.lastRunAt), result: resultSummary(s.lastResult) }) }}
@@ -132,7 +132,7 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import InboxSourceDialog from './InboxSourceDialog.vue'
-import { api, errorText } from '../api.js'
+import { api, errorText, withValues } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { errorHint, itemStatus, resultSummary } from './inbox.js'
 
