@@ -15,7 +15,7 @@
 	.company strong { font-size: 10.5pt; }
 	h1 { font-size: 16pt; color: {{ design.accent }}; margin: 0 0 1mm; }
 	.subtitle { font-size: 10pt; margin-bottom: 5mm; }
-	h2 { font-size: 11pt; color: {{ design.accent }}; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 0.8pt solid {{ design.accent }}; }
+	h2 { font-size: 11pt; color: {{ design.accent }}; page-break-after: avoid; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 0.8pt solid {{ design.accent }}; }
 	table.t { width: 100%; border-collapse: collapse; }
 	table.t th { text-align: left; font-weight: bold; padding: 1.2mm 1mm; border-bottom: 0.5pt solid {{ design.muted }}; }
 	table.t td { padding: 1.2mm 1mm; border-bottom: 0.3pt solid #dddddd; vertical-align: top; }
@@ -52,6 +52,7 @@
 		<tr class="profit"><td>{{ summary.loss ? 'Verlust' : 'Gewinn' }}</td><td class="r nowrap">{{ summary.profit }}</td></tr>
 	</table>
 </div>
+{% for w in warnings %}<p class="note warn">{{ w }}</p>{% endfor %}
 <p class="note">{{ method }}</p>
 <p class="note">Erstellt mit Faktura aus den erfassten Zahlungseingängen, dem Kassenbuch und den gebuchten Belegen nach Zahlungsdatum. Die Aufstellung hilft beim Ausfüllen der Steuererklärung und ersetzt sie nicht; Formularfelder und Beträge vor der Übernahme prüfen. Einnahmen und Ausgaben außerhalb von Faktura sind nicht enthalten.</p>
 
@@ -61,14 +62,28 @@
 	<tbody>
 	<tr class="group"><td colspan="2">Betriebseinnahmen</td></tr>
 	{% for row in form %}{% if row.kind == 'income' %}<tr><td>{{ row.field }}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endif %}{% endfor %}
-	<tr class="group"><td colspan="2">Betriebsausgaben</td></tr>
-	{% for row in form %}{% if row.kind == 'expense' %}<tr><td>{{ row.field }}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endif %}{% endfor %}
+	{% for row in form|filter(row => row.kind == 'expense') %}{% if loop.first %}<tr class="group"><td colspan="2">Betriebsausgaben</td></tr>
+	{% endif %}<tr><td>{{ row.field }}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endfor %}
 	<tr class="sum"><td>{{ summary.loss ? 'Verlust' : 'Gewinn' }}</td><td class="r nowrap">{{ summary.profit }}</td></tr>
 	</tbody>
 </table>
 {% if country == 'DE' %}<p class="note">Die Zeilennummern der Anlage EÜR ändern sich jedes Jahr; deshalb steht hier die Bezeichnung der Zeile.</p>{% endif %}
 {% for n in nonDeductible %}<p class="note">{{ n }}</p>{% endfor %}
 {% if vatInfo %}<p class="note">{{ vatInfo }}</p>{% endif %}
+
+{% if allowances %}
+<h2>Freibeträge</h2>
+{% if allowances.rows is not empty %}
+<table class="t">
+	<tbody>
+	<tr><td>{{ summary.loss ? 'Verlust' : 'Gewinn' }} laut Aufstellung</td><td class="r nowrap">{{ allowances.before }}</td></tr>
+	{% for row in allowances.rows %}<tr><td>{{ row.field }}{% if row.name %} <span class="muted">{{ row.name }}</span>{% endif %}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endfor %}
+	<tr class="sum"><td>Nach Freibeträgen</td><td class="r nowrap">{{ allowances.profit }}</td></tr>
+	</tbody>
+</table>
+{% endif %}
+{% for n in allowances.notes %}<p class="note">{{ n }}</p>{% endfor %}
+{% endif %}
 
 <h2>Ausgaben nach Kategorie</h2>
 {% if categories is empty %}
@@ -99,18 +114,17 @@
 <p class="muted">Keine Anlagegüter in diesem Jahr.</p>
 {% else %}
 <table class="t small">
-	<thead><tr><th>Anlagegut</th><th>In Betrieb</th><th>Methode</th><th class="r">AK</th><th class="r">Buchwert 1.1.</th><th class="r">AfA {{ year }}</th><th class="r">davon betrieblich</th><th class="r">Buchwert 31.12.</th></tr></thead>
+	<thead><tr><th>Anlagegut</th><th class="r">Anschaffung</th><th class="r">Buchwert 1.1.</th><th class="r">Zugang</th><th class="r">AfA</th><th class="r">davon absetzbar</th><th class="r">Abgang</th><th class="r">Buchwert 31.12.</th></tr></thead>
 	<tbody>
 	{% for a in assets %}<tr>
-		<td>{{ a.name }}{% if a.note %}<br><span class="muted">{{ a.note }}</span>{% endif %}</td>
-		<td class="nowrap">{{ a.inServiceOn }}</td><td>{{ a.method }}</td>
-		<td class="r nowrap">{{ a.cost }}</td><td class="r nowrap">{{ a.opening }}</td><td class="r nowrap">{{ a.amount }}</td>
-		<td class="r nowrap">{{ a.deductible }}</td><td class="r nowrap">{{ a.closing }}</td>
+		<td>{{ a.name }}<br><span class="muted">{{ a.method }}{% if a.note %}<br>{{ a.note }}{% endif %}</span></td>
+		<td class="r nowrap">{{ a.cost }}</td><td class="r nowrap">{{ a.opening }}</td><td class="r nowrap">{{ a.additions }}</td><td class="r nowrap">{{ a.amount }}</td>
+		<td class="r nowrap">{{ a.deductible }}</td><td class="r nowrap">{{ a.disposals }}</td><td class="r nowrap">{{ a.closing }}</td>
 	</tr>{% endfor %}
-	<tr class="sum"><td colspan="3">Summe</td><td class="r nowrap">{{ assetTotals.cost }}</td><td class="r nowrap">{{ assetTotals.opening }}</td><td class="r nowrap">{{ assetTotals.amount }}</td><td class="r nowrap">{{ assetTotals.deductible }}</td><td class="r nowrap">{{ assetTotals.closing }}</td></tr>
+	<tr class="sum"><td>Summe</td>{% for key in ['cost', 'opening', 'additions', 'amount', 'deductible', 'disposals', 'closing'] %}<td class="r nowrap">{{ assetTotals[key] }}</td>{% endfor %}</tr>
 	</tbody>
 </table>
-<p class="note">{{ assetRules }} In den Betriebsausgaben zählt der betriebliche Anteil.</p>
+<p class="note">{{ assetRules }} Als Betriebsausgabe zählt von der AfA nur der absetzbare Teil (steuerlich anerkannt und betrieblich), dazu der Buchwert der Abgänge.</p>
 {% endif %}
 
 {% if smallBusiness %}

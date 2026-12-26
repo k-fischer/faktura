@@ -8,7 +8,9 @@ declare(strict_types=1);
 namespace OCA\Faktura\Country\At;
 
 use DateTimeImmutable;
+use OCA\Faktura\Asset\CarRules;
 use OCA\Faktura\Asset\DepreciationRules;
+use OCA\Faktura\Asset\InputTaxCorrection;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\InvoiceData;
@@ -72,13 +74,17 @@ final class AtCountryModule extends AbstractCountryModule {
 	}
 
 	/**
-	 * § 6 Abs. 1 Z 27 UStG since 2025: EUR 55,000 gross per year; exceeding it
-	 * by at most 10 % in the current year is tolerated (sources differ on
-	 * whether the tolerance ends the exemption at year end or only the next
-	 * year; to be reviewed).
+	 * § 6 Abs. 1 Z 27 UStG since 2025: EUR 55,000 gross per year. Exceeding it
+	 * by at most 10 % is tolerated until the end of that calendar year, supplies
+	 * from 1 January on are taxable (UStR 2000 Rz 996).
 	 */
 	public function getSmallBusinessLimits(): array {
-		return ['previous' => '55000', 'current' => '60500', 'note' => 'EUR 55,000 gross, current year up to EUR 60,500 (10 % tolerance)'];
+		return ['previous' => '55000', 'current' => '60500', 'founding' => null, 'note' => 'EUR 55,000 gross, current year up to EUR 60,500 (10 % tolerance)'];
+	}
+
+	/** The supply counts, not the payment (UStR 2000 Rz 995). */
+	public function countsSmallBusinessTurnoverWhenPaid(): bool {
+		return false;
 	}
 
 	/** Kennzahlen of the Beilage E 1a (BMF Ausfüllhilfe E 2, 2025). */
@@ -92,12 +98,14 @@ final class AtCountryModule extends AbstractCountryModule {
 				'017' => 'KZ 017 Innergemeinschaftliche Lieferungen',
 				'021' => 'KZ 021 Umsätze, für die die Steuerschuld auf den Leistungsempfänger übergeht',
 				'020' => 'KZ 020 Übrige steuerfreie Umsätze ohne Vorsteuerabzug',
+				'016' => 'KZ 016 Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG)',
 				'022' => 'KZ 022 Normalsteuersatz 20 %',
 				'029' => 'KZ 029 Ermäßigter Steuersatz 10 %',
 				'006' => 'KZ 006 Ermäßigter Steuersatz 13 %',
 				'124' => 'KZ 124 Ermäßigter Steuersatz 4,9 %',
 				'090' => 'KZ 090 Sonstige Berichtigungen (Minderungen über den Umsatz des Steuersatzes hinaus)',
 				'060' => 'KZ 060 Gesamtbetrag der Vorsteuern',
+				'063' => 'KZ 063 Berichtigung der Vorsteuer gemäß § 12 Abs. 10 und 11 UStG (+ zusätzlich abziehbar, − zurückzuzahlen)',
 				'095' => 'KZ 095 Vorauszahlung (+) / Überschuss (−)',
 			],
 			'totalField' => '000',
@@ -106,8 +114,24 @@ final class AtCountryModule extends AbstractCountryModule {
 			// Art. 21 Abs. 11 UStG, UStR 2000 Rz 4226: by the invoice, not by the payment
 			'invoiceDateFields' => ['017'],
 			'inputTaxField' => '060',
+			'inputTaxCorrectionField' => '063',
 			'payableField' => '095',
+			'smallBusinessField' => '016',
 		];
+	}
+
+	public function getVatAnnualForm(int $year): array {
+		// U 1 (2026): the KZ of the U 30 have the same number and meaning. Review every year.
+		$form = $this->getVatReturnForm();
+		$fields = $form['fields'];
+		$fields['090'] = 'KZ 090 Sonstige Berichtigungen (Minderungen für frühere Jahre oder über den Umsatz des Steuersatzes hinaus)';
+		$fields['095'] = 'KZ 095 Zahllast (+) / Gutschrift (−)';
+		return [
+			'form' => 'U 1',
+			'fields' => $fields,
+			// Guide U 1a: only reductions for the year itself lower the tax base
+			'earlierYearsField' => '090',
+		] + $form;
 	}
 
 	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string {
@@ -126,6 +150,32 @@ final class AtCountryModule extends AbstractCountryModule {
 			'E' => '020',
 			default => null,
 		};
+	}
+
+	public function getDownPaymentTiming(string $category, string $buyerCountry): string {
+		return match (true) {
+			// Art. 21 Abs. 7 and 11 UStG: with the invoice for the supply. The rule for down payments
+			// (Art. 65 of the VAT Directive) does not apply to supplies to other EU countries (Art. 67)
+			$category === 'K' => 'final',
+			// Exports (KZ 011): U 1a no. 1 has received down payments in KZ 000, together with exempt turnover,
+			// which speaks for the month of the payment, but does not name exports
+			$category === 'G' => 'ask',
+			// Not in the U 30, and in the EC sales list only when performed (BMF 10.3.2010, SZK-010219/0059-USt/2010)
+			$category === 'AE' && $buyerCountry !== 'AT' => 'final',
+			// § 19 Abs. 2 Z 1 lit. a UStG; domestic reverse charge (KZ 021) "einschließlich Anzahlungen" (U 1a, no. 3)
+			default => 'payment',
+		};
+	}
+
+	public function correctsVatWhenRefunded(): bool {
+		// § 16 Abs. 1 UStG names the period in which the consideration changed. Neither the law nor the
+		// UStR (2386, 2388) say that a credit note for a paid invoice has to wait for the refund.
+		return false;
+	}
+
+	public function taxesOpenInvoicesOnChange(): bool {
+		// § 17 Abs. 4 UStG, last sentence
+		return true;
 	}
 
 	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
@@ -156,7 +206,23 @@ final class AtCountryModule extends AbstractCountryModule {
 			'vatIncomeField' => '',
 			'inputTaxField' => '',
 			'taxFreeField' => '',
+			'smallBusinessField' => '',
+			// Small businesses have to use the gross method (guide E 2, no. 18.3 and 18.4): VAT they owe
+			// as recipients is an expense when paid (EStR 2000 Rz 745), only the balance is entered
+			'vatPaidField' => $smallBusiness ? '9230 Übrige Betriebsausgaben' : '',
+			'vatRefundField' => $smallBusiness ? '9090 Übrige Betriebseinnahmen' : '',
+			'vatNetted' => true,
+			// Due and paid in January: counts in the new year (EStR 2000 Rz 4632)
+			'vatTenDays' => false,
+			// § 19 Abs. 1 and 2 EStG, EStR 2000 Rz 4629 to 4632
+			'turnOfYearDays' => 15,
+			'turnOfYearByDueDate' => true,
 		];
+	}
+
+	/** § 12 Abs. 1 Z 1 lit. a UStG 1994, UStR 2000 Rz 1819 */
+	public function inputTaxNeedsPayment(): bool {
+		return true;
 	}
 
 	public function getExpenseFormFields(): array {
@@ -183,12 +249,33 @@ final class AtCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	public function hasProfitAllowances(): bool {
+		return true;
+	}
+
+	/** Guide E 2 to the Beilage E 1a, notes 20, 29 and 40 */
+	public function getAssetFormFields(): array {
+		return [
+			'declining' => '9134 Degressive Absetzung für Abnutzung (§ 7 Abs. 1a)',
+			'bookValue' => '9210 Buchwert abgegangener Anlagen',
+			'proceeds' => '9060 Anlagenerträge, Entnahmewerte von Anlagevermögen',
+			'destroyedIsDepreciation' => true,
+		];
+	}
+
 	/**
 	 * Low-value assets up to EUR 1,000 (§ 13 EStG, since 2023), half-year rule
 	 * (§ 7 Abs. 2 EStG), declining balance up to 30 % for assets acquired
-	 * since 1 July 2020 (§ 7 Abs. 1a EStG; not for buildings, intangible or
-	 * used assets and cars other than electric ones: the user's choice).
+	 * since 1 July 2020 (§ 7 Abs. 1a EStG; not for used assets and cars with
+	 * CO2 emissions, nor for buildings and most intangible assets, which is the
+	 * user's choice). Cars: at least 8 years (§ 8 Abs. 6 Z 1 EStG), at most
+	 * EUR 40,000 including VAT and NoVA (PKW-Angemessenheitsverordnung); if the
+	 * VAT of an electric car is deducted, EUR 33,333.33.
 	 */
+	public function getInputTaxCorrection(): InputTaxCorrection {
+		return new AtInputTaxCorrection();
+	}
+
 	public function getDepreciationRules(): DepreciationRules {
 		return new DepreciationRules(
 			100000,
@@ -196,6 +283,10 @@ final class AtCountryModule extends AbstractCountryModule {
 			[['from' => '2020-07-01', 'to' => null, 'maxPercent' => 30, 'maxFactor' => null, 'law' => '§ 7 Abs. 1a EStG']],
 			'§ 13 EStG',
 			'§ 7 Abs. 1 EStG',
+			cars: new CarRules(8, 4000000, 3333333, '§ 8 Abs. 6 EStG', '§ 20 Abs. 1 Z 2 lit. b EStG'),
+			decliningNewOnly: true,
+			// Only business assets when used for more than half in the business (EStR 2000 Rz 479, 2477)
+			privatePropertyFrom: 50,
 		);
 	}
 

@@ -33,7 +33,7 @@ All tables are prefixed `faktura_`.
 | `articles` | Name, unit (UN/ECE Rec 20), unit price (`_e6`), VAT rate key |
 | `vehicles` | Licence plate (once per company), name; expense lines keep a copy of the plate |
 | `number_ranges` | Per document type and year: pattern (e.g. `RE-{YYYY}-{NNNN}`), first and next value. The first value of invoices, corrections and expenses can be set only until a number was assigned |
-| `documents` | Quotes, order confirmations, delivery notes, invoices and correction documents (`type`), `source_document_id` (made from), `prepayment` (down payment invoice), cash discount, status, number, customer and company snapshots (JSON) frozen at finalization, totals in cents, `referenced_document_id`, `content_hash`, file ids of PDF and XML |
+| `documents` | Quotes, order confirmations, delivery notes, invoices and correction documents (`type`), `source_document_id` (made from), `prepayment` (down payment invoice), cash discount, `written_off` (uncollectible), status, number, customer and company snapshots (JSON) frozen at finalization, totals in cents, `referenced_document_id`, `content_hash`, file ids of PDF and XML |
 | `document_lines` | Position, quantity, unit, unit price, discount, VAT category and rate (all `_e6`), net amount in cents |
 | `document_taxes` | VAT breakdown per category and rate |
 | `audit_log` | Who, when, what, payload, hash of the previous entry |
@@ -51,7 +51,8 @@ Before finalizing, the editor asks `GET …/documents/{id}/check`. It reports mi
 data as an error, and in `dateNotes` what is unusual about the date: in the
 future, in another year, or before an issued document of the same number range.
 The dialog asks about it; finalizing itself does not refuse such dates, so
-recurring invoices and automations are not held up.
+recurring invoices and automations are not held up. `hints` are facts shown in
+the same dialog: a cash discount taken on the corrected invoice.
 
 `DocumentFinalizer::finalize()` runs in a single transaction:
 
@@ -68,10 +69,22 @@ Everything that checks a document before writing it (saving and deleting drafts,
 quote status, payments, reminders, export, sending) takes the same lock first,
 `AuditLogService::lock()`. It is not held while files are written or mail is sent.
 
+Storing the files of a document and writing a backup happen one at a time with
+`LockService` (table `faktura_locks`). Its locks end a minute after a crash (15
+minutes for a backup) instead of an hour like those of Nextcloud's
+`ILockingProvider`. A process that is stuck for longer loses its lock, so the
+export checks under `AuditLogService::lock()` that no other request has stored
+the files before it links its own. If it fails, it deletes the files it stored
+only while it still has the lock, because another request may be using them.
+
 Reading a document returns a `revision`, a short hash of its stored header and
 lines. Update, delete and finalize accept it optionally and answer 409 with the
 code `changed` if the stored document is no longer in that state. Repeating the
 finalize request with the revision of the draft works (to retry a failed export).
+Expenses have one as well, for update, delete and book. Saving over what the
+receipt recognition filled in by itself is no conflict. Nor is saving the same
+content once more, of a document or an expense: when the answer to a save got
+lost, the editors send it again before anything new (`draftSaver` in `src/api.js`).
 
 Numbers are gapless because the counter increment happens inside that
 transaction: the UPDATE locks the range row (PostgreSQL, MariaDB) or the
@@ -204,9 +217,54 @@ scoped libraries and validating it with Mustang.
   method `discount`, so the invoice is paid without a change to it. It is no
   income: the VAT return and the booking export reduce turnover and VAT in the
   ratio of the invoice's VAT rates on the day of the payment.
+- Paid beyond the invoice: what was paid by mistake is turnover at the rates of
+  the invoice until it is paid back (DE UStAE 10.1 Abs. 3 S. 6, AT UStR Rz 651),
+  with both VAT methods. Reminder fees and default interest are damages without
+  VAT: what the reminders had asked for on the day of the payment, or
+  `documents.paid_charges` if the user has entered it. `PaidTaxes` calculates
+  both (`surplusRows()` where the VAT goes by the invoice, `rows()` where it
+  goes by the payment). `documents.overpaid` stores the surplus for lists and
+  the bank matching. A refund is a negative payment on the invoice.
+  `documents.overpaid_kept` is what the user keeps: up to it, lists and overview
+  no longer mark the invoice. The figures do not change.
+- Uncollectible invoices (`PaymentService::writeOff()`): what is still open is
+  written off with a payment entry of the method `write_off`, with day and
+  reason. Like a cash discount it is no money: where the VAT goes by the
+  invoice, turnover and VAT go down on that day (AT § 16 Abs. 3 Z 1, DE § 17
+  Abs. 2 Nr. 1 UStG); with cash-basis VAT and for small businesses nothing
+  changes. If the customer pays after all, a negative entry linked by
+  `discount_of` to the payment brings turnover and VAT back on the day of the
+  payment, and a returned payment takes them off again. The invoice counts as
+  paid, so it is neither reminded nor collected, but the bank view still
+  matches payments with it (`OpenItems::claim()`). `documents.written_off`
+  stores what is left of the loss. Down payment invoices cannot be written
+  off: their VAT is only due when they are paid. German forms have a field for
+  the reduced tax base in addition (`writeOffField`: Kz 50, yearly Kz 650).
+- Set-off (`PaymentService::offset()`): a surplus settles another open invoice
+  of the same customer with two payments of the method `offset` on the same day,
+  negative on the overpaid invoice and positive on the other one, linked by
+  `offset_of`. All reports treat them as money paid back and paid again, so they
+  cancel out except for different VAT rates. The day is that of the declaration
+  to the customer (DE UStAE 13.6). Deleting one deletes both.
+- Credit notes for paid invoices, where the VAT goes by the invoice: in Germany
+  they lower turnover and VAT when the money is paid back
+  (`CountryModule::correctsVatWhenRefunded()`, `PaidTaxes::correctionRows()`),
+  in Austria on the date of the credit note, as no official source says
+  otherwise. What was still open is lowered with the credit note in both.
+  Exception: final invoices that report their down payments with them
+  (`DownPaymentPeriods::countsWhenRefunded()`).
+- `ChangedFigures` compares the calculation of release 0.12.0
+  (`PaidTaxesUntil012`) with the current one for periods that were over before
+  the update, whose time a migration stored, and names the invoices in the
+  reports. Both can go once nobody updates from 0.12.0 any more.
 - Down payments (`DownPayments`): a down payment invoice is an invoice with
   `prepayment`, whose lines are a share of the order per VAT rate. Its VAT
-  belongs to the period of the payment. The final invoice takes off paid down
+  belongs to the period of the payment. Exceptions (`DownPaymentPeriods`,
+  `CountryModule::getDownPaymentTiming()`): reported in full with the final
+  invoice (DE fields 41, 21, 43 and 45; AT KZ 017 and services to other EU
+  countries, which are only listed). For AT KZ 011 no official source names the
+  month: the payment counts, unless the user chooses another month in the VAT
+  return (`documents.vat_month`). The final invoice takes off paid down
   payments with negative lines (`deducts_document_id`), one per VAT rate, and
   can only be finalized if each is deducted in full and only once. Order
   confirmations, delivery notes and quotes are "papers": no tax, no archive

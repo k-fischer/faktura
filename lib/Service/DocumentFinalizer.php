@@ -24,6 +24,7 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Money\LineAmount;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Money\VatBreakdown;
+use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -253,7 +254,7 @@ class DocumentFinalizer {
 			}
 			// EN 16931: standard rated (S) needs a rate > 0, all other categories 0 %
 			if ($category === 'S' ? $rate <= 0 : $rate !== 0) {
-				throw new FinalizationException('vat', sprintf('Line %d: VAT rate does not match category %s.', $line->getPosition(), $category));
+				throw new FinalizationException('vat', sprintf('Line %d: VAT rate does not match category "%s".', $line->getPosition(), $category));
 			}
 		}
 	}
@@ -267,9 +268,14 @@ class DocumentFinalizer {
 	public function assertConsistent(Company $company, Document $document): void {
 		$corrected = $document->getType() === 'credit_note' ? $this->correctedInvoice((int)$company->getId(), $document) : null;
 		// A draft keeps the setting it was saved with. A correction follows its invoice.
-		if ((bool)$document->getSmallBusiness() !== (bool)($corrected ?? $company)->getSmallBusiness()) {
+		if ((bool)$document->getSmallBusiness() !== ($corrected !== null ? (bool)$corrected->getSmallBusiness() : $this->isSmallBusiness($company, $document))) {
 			throw new FinalizationException('tax_status', 'This draft was saved with another "Small business" setting than applies to it now. Open the draft, save it and check the VAT before finalizing.');
 		}
+	}
+
+	/** Whether a draft is one of a small business, see TaxHistory::smallBusinessFor(). */
+	public function isSmallBusiness(Company $company, Document $document): bool {
+		return TaxHistory::smallBusinessFor($company, $document, $this->countries->get($company->getCountryCode())->countsSmallBusinessTurnoverWhenPaid(), LocalDate::today($this->time));
 	}
 
 	/** The invoice a credit note corrects, if it may correct it. */
@@ -291,10 +297,28 @@ class DocumentFinalizer {
 		}
 		$credits = [...$this->documents->findCorrections($companyId, $refId), $document];
 		$credited = array_sum(array_map(static fn (Document $c): int => $c->getGrossTotal(), $credits));
-		if ($credited > $ref->getGrossTotal() + $this->payments->splitTolerance($credits)) {
+		$excess = $credited - $ref->getGrossTotal();
+		// Several credit notes may exceed the invoice, but only because each of them is rounded
+		if ($excess > 0 && ($excess > $this->payments->splitTolerance($credits) || $this->exactGross($credits)->minus($this->exactGross([$ref]))->isGreaterThanOrEqualTo('0.01'))) {
 			throw new FinalizationException('over_credit', 'With this credit note, the corrections would exceed the total of the invoice. Please reduce the amounts.');
 		}
 		return $ref;
+	}
+
+	/**
+	 * Total of the documents with nothing rounded to cents.
+	 *
+	 * @param list<Document> $documents
+	 */
+	private function exactGross(array $documents): BigDecimal {
+		$sum = BigDecimal::zero();
+		foreach ($documents as $d) {
+			foreach ($this->lines->findByDocument($d->getCompanyId(), (int)$d->getId()) as $line) {
+				$net = LineAmount::exact(ScaledDecimal::toString($line->getQuantityE6()), ScaledDecimal::toString($line->getUnitPriceE6()), ScaledDecimal::toString($line->getDiscountPercentE6()));
+				$sum = $sum->plus($net->multipliedBy(100_000_000 + $line->getVatRateE6())->dividedByExact(100_000_000));
+			}
+		}
+		return $sum;
 	}
 
 	/**

@@ -9,6 +9,8 @@ namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
 use OCA\Faktura\Asset\Depreciation;
+use OCA\Faktura\Asset\Disposal;
+use OCA\Faktura\Asset\ProfitAllowances;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\EInvoice\Formatter;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
@@ -59,25 +61,15 @@ class AnnualReportService {
 		$date = static fn (?string $d): string => $d === null || $d === '' ? '' : $f->date(new DateTimeImmutable(substr($d, 0, 10)));
 		$gross = $report['vatMethod'] === 'gross';
 
-		$separate = $report['income']['taxFreeField'] !== '' && $report['income']['taxFree'] !== 0;
-		$form = [['field' => $report['income']['field'], 'amount' => $money($report['income']['net'] - ($separate ? $report['income']['taxFree'] : 0)), 'kind' => 'income']];
-		if ($separate) {
-			$form[] = ['field' => $report['income']['taxFreeField'], 'amount' => $money($report['income']['taxFree']), 'kind' => 'income'];
-		}
-		if ($gross) {
-			$form[] = ['field' => $report['vat']['incomeField'], 'amount' => $money($report['vat']['received']), 'kind' => 'income'];
-		}
-		foreach (self::byField($report['expenses']) as $row) {
-			$form[] = ['field' => $row['field'], 'amount' => $money($row['amount']), 'kind' => 'expense'];
-		}
-		if ($gross) {
-			$form[] = ['field' => $report['vat']['inputTaxField'], 'amount' => $money($report['vat']['inputTax']), 'kind' => 'expense'];
-		}
-		$income = $report['income']['net'] + ($gross ? $report['vat']['received'] : 0);
-		$expenses = $report['expenseTotal'] + ($gross ? $report['vat']['inputTax'] : 0);
+		$settled = $report['vatPayments'];
+		$settles = $settled['paidField'] !== '';
+		$form = array_map(static fn (array $row): array => array_replace($row, ['amount' => $money($row['amount'])]), self::formRows($report));
+		$income = $report['income']['net'] + ($gross ? $report['vat']['received'] : 0) + ($settles ? $settled['refunded'] : 0);
+		$expenses = $report['expenseTotal'] + ($gross ? $report['vat']['inputTax'] : 0) + ($settles ? $settled['paid'] : 0);
 
 		$small = null;
-		if ($company->getSmallBusiness()) {
+		$smallAllYear = TaxHistory::smallBusinessAllYear($company, $year);
+		if (TaxHistory::smallBusinessOn($company, $year . '-01-01') || TaxHistory::smallBusinessOn($company, $year . '-12-31')) {
 			$s = $this->smallBusiness->yearStatus($company, $year);
 			$small = [
 				'turnover' => $money($s['turnover']), 'limit' => $money($s['limit']),
@@ -90,23 +82,72 @@ class AnnualReportService {
 		foreach ($register['assets'] as $a) {
 			$assets[] = [
 				'name' => $a['name'],
-				'inServiceOn' => $date($a['inServiceOn']),
-				'method' => match ($a['method']) {
+				'method' => 'ab ' . $date($a['inServiceOn']) . ', ' . match ($a['method']) {
 					Depreciation::IMMEDIATE => 'GWG sofort',
 					Depreciation::DECLINING => 'degressiv ' . $f->percent($a['decliningRate']) . ', ' . $a['usefulLifeYears'] . ' J.',
+					Depreciation::ELECTRIC => 'E-Fahrzeug 75/10/5/5/3/2 %',
 					default => 'linear, ' . $a['usefulLifeYears'] . ' J.',
 				},
-				'note' => trim(($a['disposedOn'] !== null ? 'ausgeschieden ' . $date($a['disposedOn']) : '')
-					. ((float)$a['privatePercent'] > 0 ? ' ' . $f->percent($a['privatePercent']) . ' privat' : '')),
+				'note' => implode(', ', array_filter([
+					$a['disposedOn'] !== null ? match ($a['disposalKind']) {
+						Disposal::SOLD => 'verkauft ',
+						Disposal::WITHDRAWN => 'entnommen ',
+						Disposal::SCRAPPED => 'entsorgt ',
+						Disposal::DESTROYED => 'zerstört oder gestohlen ',
+						default => 'ausgeschieden ',
+					} . $date($a['disposedOn']) . ($a['proceeds'] !== null ? ' um ' . $money($a['proceeds']) : '') : '',
+					$a['recognizedCost'] < $a['cost'] ? 'steuerlich anerkannt ' . $money($a['recognizedCost']) : '',
+					in_array($a['allowance'], [ProfitAllowances::STANDARD, ProfitAllowances::ECO], true) ? 'Investitionsfreibetrag ' . (ProfitAllowances::rates($a['acquiredOn'])[$a['allowance']][0] ?? 0) . ' %' : '',
+					(float)$a['privateShare'] > 0 ? $f->percent($a['privateShare']) . ' privat' : '',
+				])),
 				'cost' => $money($a['cost']),
 				'opening' => $money($a['opening']),
+				'additions' => $money($a['additions']),
+				'disposals' => $money($a['disposals']),
 				'amount' => $money($a['amount']),
 				'deductible' => $money($a['deductible']),
 				'closing' => $money($a['closing']),
 			];
 		}
 
+		$missing = [];
+		if ($report['unregisteredAssets'] !== []) {
+			$missing[] = 'Nicht im Anlagenverzeichnis und daher in voller Höhe als Ausgabe gezählt: ' . implode('; ', array_map(
+				static fn (array $a): string => implode(', ', array_filter([$a['number'], $a['supplierName'], $a['description'], $money($a['cost'])])),
+				$report['unregisteredAssets'],
+			)) . '. Solche Anschaffungen werden über die Nutzungsdauer abgeschrieben.';
+		}
+		if ($report['drafts']['count'] > 0) {
+			$missing[] = sprintf(
+				$report['drafts']['count'] === 1 ? '%d Ausgabe dieses Jahres ist noch ein Entwurf und zählt nicht mit (%s).' : '%d Ausgaben dieses Jahres sind noch Entwürfe und zählen nicht mit (zusammen %s).',
+				$report['drafts']['count'], $money($report['drafts']['gross']),
+			);
+		}
+
+		$undecided = array_filter([...$report['turnOfYear']['income'], ...$report['turnOfYear']['expenses']], static fn (array $e): bool => $e['countYear'] === null && ($e['asked'] ?? true));
+		if ($undecided !== []) {
+			$missing[] = 'Regelmäßige Zahlungen rund um den Jahreswechsel, für die noch nicht festgelegt ist, in welchem Jahr sie zählen (bis dahin im Jahr der Zahlung): '
+				. implode('; ', array_map(static fn (array $e): string => implode(', ', array_filter([$e['number'], $e['customerName'] ?? $e['supplierName'], $date($e['paidOn']), $money($e['gross'])])), $undecided)) . '.';
+		}
+
+		foreach ($report['assetWarnings'] as $w) {
+			$missing[] = $w['asset'] . ': ' . match ($w['reason']) {
+				'kind' => 'Im Anlagenverzeichnis fehlt, ob das Anlagegut verkauft, entnommen, entsorgt oder zerstört wurde. Davon hängt das Formularfeld ab.',
+				'proceeds' => 'Der Verkaufserlös oder Entnahmewert fehlt im Anlagenverzeichnis.',
+				'private_since' => 'Das Anlagegut wird in diesem Jahr mindestens zur Hälfte privat genutzt. In Österreich gehört es dann in der Regel zum Privatvermögen. Bitte im Anlagenverzeichnis als privat entnommen eintragen, mit Tag und aktuellem Wert.',
+				'private_always' => 'Das Anlagegut wurde von Anfang an mindestens zur Hälfte privat genutzt und gehört in Österreich dann in der Regel zum Privatvermögen. Restbuchwert und Erlös zählen steuerlich nicht, sind hier aber enthalten. Bitte prüfen.',
+				default => 'Der Verkaufserlös ist höher als die erfassten Einnahmen des Jahres. Wahrscheinlich fehlt die Rechnung oder die Bareinnahme für den Verkauf.',
+			};
+		}
+		foreach ($report['assetProceeds'] as $p) {
+			if ($p['counted'] < $p['amount']) {
+				$missing[] = sprintf('%s: Vom Erlös von %s zählen nur %s, im selben Verhältnis wie bei den Anschaffungskosten.', $p['name'], $money($p['amount']), $money($p['counted']));
+			}
+		}
+
 		return [
+			'warnings' => $missing,
+			'allowances' => self::allowances($report['allowances'], $report['profit'], $money),
 			'country' => $country,
 			'year' => $year,
 			'vehicles' => array_map(static fn (array $v): array => ['plate' => $v['plate'] !== '' ? $v['plate'] : 'ohne Kennzeichen', 'name' => $v['name'], 'count' => $v['count'], 'amount' => $money($v['amount'])], $report['vehicles']),
@@ -120,11 +161,12 @@ class AnnualReportService {
 				'taxNumber' => (string)$company->getTaxNumber(),
 				'vatId' => (string)$company->getVatId(),
 				'vatLabel' => $this->renderer->texts('de', $country)['vat_id'],
-				'smallBusiness' => (bool)$company->getSmallBusiness(),
+				'smallBusiness' => $smallAllYear,
 			],
 			'method' => match (true) {
-				$gross => 'Bruttomethode: vereinnahmte Umsatzsteuer zählt als Einnahme, gezahlte Vorsteuer als Ausgabe. Umsatzsteuer-Zahlungen an das Finanzamt und Erstattungen sind nicht erfasst und noch zu ergänzen.',
-				$company->getSmallBusiness() => 'Kleinunternehmer: alle Beträge brutto, ohne Vorsteuerabzug.',
+				$gross => 'Bruttomethode: vereinnahmte Umsatzsteuer zählt als Einnahme, gezahlte Vorsteuer als Ausgabe. Umsatzsteuer-Zahlungen an das Finanzamt zählen als Ausgabe, Erstattungen als Einnahme.'
+					. ($settled['paidCount'] + $settled['refundCount'] === 0 ? ' Für dieses Jahr sind keine erfasst; falls es welche gab, fehlen sie im Gewinn.' : ''),
+				$smallAllYear => 'Kleinunternehmer: alle Beträge brutto, ohne Vorsteuerabzug.',
 				default => 'Nettomethode: Umsatzsteuer ist weder Einnahme noch Ausgabe; nur nicht abziehbare Vorsteuer zählt zu den Ausgaben.',
 			},
 			'summary' => [
@@ -145,7 +187,7 @@ class AnnualReportService {
 				'%s: nur %d %% von %s zählen als Ausgabe (%s); %s sind nicht absetzbar. Die Vorsteuer bleibt abziehbar.',
 				$n['label'], $n['percent'], $money($n['full']), $n['law'], $money($n['amount']),
 			), $report['nonDeductible']),
-			'vatInfo' => $gross || $company->getSmallBusiness() ? null : sprintf(
+			'vatInfo' => $gross || $smallAllYear ? null : sprintf(
 				'Zur Information: vereinnahmte Umsatzsteuer %s, abziehbare Vorsteuer %s.',
 				$money($report['vat']['received']), $money($report['vat']['inputTax']),
 			),
@@ -162,6 +204,77 @@ class AnnualReportService {
 			], $report['entries']),
 			'seller' => ['name' => (string)$company->getName()],
 		];
+	}
+
+	/**
+	 * Rows below the profit: Investitionsfreibetrag and Grundfreibetrag (AT).
+	 *
+	 * @param ?array<string, mixed> $a allowances of the cash-basis summary
+	 * @param callable(int): string $money
+	 * @return ?array{rows: list<array{field: string, name: string, amount: string}>, before: string, profit: string, notes: list<string>}
+	 */
+	private static function allowances(?array $a, int $profit, callable $money): ?array {
+		if ($a === null) {
+			return null;
+		}
+		$rows = $notes = [];
+		foreach ($a['claimed'] as $c) {
+			$rows[] = ['field' => $c['field'], 'name' => $c['name'], 'amount' => $money(-$c['amount'])];
+		}
+		foreach ($a['addedBack'] as $c) {
+			$rows[] = ['field' => $a['addBackField'], 'name' => $c['name'], 'amount' => $money($c['amount'])];
+		}
+		if ($a['basic'] > 0) {
+			$rows[] = ['field' => $a['basicField'], 'name' => '', 'amount' => $money(-$a['basic'])];
+			$notes[] = 'Der Grundfreibetrag (15 % des Gewinns, § 10 EStG) steht jeder Person nur einmal im Jahr zu, auch bei mehreren Betrieben. Das Finanzamt berücksichtigt ihn von sich aus.'
+				. ($a['owner'] === 'partnership' ? ' Bei einer Personengesellschaft teilen ihn die Gesellschafter nach ihrem Gewinnanteil auf.' : '');
+		}
+		foreach ($a['open'] as $o) {
+			$notes[] = sprintf('%s: Ein Investitionsfreibetrag von %s (%d %%, § 11 EStG) ist wahrscheinlich möglich, im Anlagenverzeichnis aber noch nicht entschieden. Er kann nur in diesem Jahr geltend gemacht werden.', $o['name'], $money($o['amount']), $o['percent']);
+		}
+		if ($a['capped']) {
+			$notes[] = 'Der Investitionsfreibetrag gilt höchstens für Anschaffungskosten von 1 Mio. Euro im Jahr.';
+		}
+		return $rows === [] && $notes === [] ? null : ['rows' => $rows, 'before' => $money($profit), 'profit' => $money($a['profit']), 'notes' => $notes];
+	}
+
+	/**
+	 * Rows of the tax form with their amounts in cents. Rows of 0 say nothing
+	 * and are left out, except for the income of a year without any.
+	 *
+	 * @param array<string, mixed> $report of CashBasisService::year()
+	 * @return list<array{field: string, amount: int, kind: string}>
+	 */
+	public static function formRows(array $report): array {
+		$income = $report['income'];
+		$gross = $report['vatMethod'] === 'gross';
+		$taxFree = $income['taxFreeField'] !== '' ? $income['taxFree'] : 0;
+		$rows = [
+			['field' => $income['field'], 'amount' => $income['net'] - $income['assets'] - $income['small'] - $taxFree, 'kind' => 'income'],
+			['field' => $income['smallField'], 'amount' => $income['small'], 'kind' => 'income'],
+			['field' => $income['taxFreeField'], 'amount' => $taxFree, 'kind' => 'income'],
+			['field' => $income['assetsField'], 'amount' => $income['assets'], 'kind' => 'income'],
+		];
+		if ($gross) {
+			$rows[] = ['field' => $report['vat']['incomeField'], 'amount' => $report['vat']['received'], 'kind' => 'income'];
+		}
+		$settled = $report['vatPayments'];
+		$settles = $settled['paidField'] !== '';
+		if ($settles) {
+			$rows[] = ['field' => $settled['refundField'], 'amount' => $settled['refunded'], 'kind' => 'income'];
+		}
+		$expenses = $report['expenses'];
+		if ($gross) {
+			$expenses[] = ['field' => $report['vat']['inputTaxField'], 'amount' => $report['vat']['inputTax']];
+		}
+		if ($settles) {
+			$expenses[] = ['field' => $settled['paidField'], 'amount' => $settled['paid']];
+		}
+		foreach (self::byField($expenses) as $row) {
+			$rows[] = $row + ['kind' => 'expense'];
+		}
+		$filled = array_values(array_filter($rows, static fn (array $row): bool => $row['amount'] !== 0));
+		return in_array('income', array_column($filled, 'kind'), true) ? $filled : [$rows[0], ...$filled];
 	}
 
 	/**

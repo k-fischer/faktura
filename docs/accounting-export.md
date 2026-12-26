@@ -19,6 +19,7 @@ to the audit log with its SHA-256.
 | Finalized invoice | debtors (Soll) to the revenue account of each VAT line (rate or VAT case) |
 | Finalized credit note | the same, Haben on the debtor side |
 | Booked expense | expense account of the category to bank or cash; net plus deductible input tax, non-deductible tax stays in the expense; private share to the private account; purchases taken into the asset register to the fixed assets account; reversals with the opposite sign |
+| Surplus set off against another invoice | on both invoices debtors against the transit account, which ends at zero, so each open item is right |
 | Payment received | bank or cash to debtors (credit-note refunds the other way round); payments with a bank account (bank import, chosen on a manual payment, or the account a direct debit file collects to) use the G/L account of that bank account if one is set (Bank → Bank accounts) |
 | Cash income without an invoice (cash book) | cash to the revenue account, one booking per VAT rate; no debtor |
 | Other cash book entry made by hand, cash difference | cash to private deposits, private withdrawals, cash in transit (from/to the bank) or cash surplus/shortage; only with a [cash book](cash-book.md) |
@@ -33,14 +34,40 @@ the same transit account.
 Dates: invoices by issue date, expenses by receipt date (reversals by their
 date, but never before the receipt date), payments by payment date, the same as the VAT return.
 
+A credit note is booked and reported in full. A cash discount the customer
+had taken on the invoice only counts up to what the credit notes leave of it:
+if the whole invoice is credited, the discount is taken back on the date of the
+credit note, under its number (DE § 17 Abs. 1 S. 8, AT § 16 Abs. 1 UStG). At
+most the money received is to be paid back. Periods before the credit note keep
+their figures.
+
+Germany, VAT by invoice date: if the customer had already paid the invoice, the
+VAT return counts the credit note only when the money is paid back (UStAE 17.1
+Abs. 2 S. 3), and at once only as far as the invoice was still open. The file
+has the credit note on its own date all the same, as its receivable arises
+then. The export names such credit notes, both in the month of the credit note
+and in that of the refund.
+
 Lines of a document with a negative total (a discount at another VAT rate)
 are booked on the other side. The VAT treatment is that of the day the
 document was issued or the expense booked, also when the company became or
 stopped being a small business since.
 
 A payment is always booked in full against the customer. If it exceeds the
-invoice, the excess has no VAT, stays open on the debtor account and is
-reported as a warning (`overpaid`).
+invoice, the excess stays open on the debtor account until it is paid back
+(a negative payment) and is reported as a warning: `overpaid_vat` with the
+amount and its VAT for what was paid by mistake, as the VAT return contains
+that VAT and the file does not, and `overpaid` for reminder fees and interest,
+which have no VAT.
+
+An invoice written off as uncollectible is booked on its day against the
+account for bad debts of its VAT rate ("Uncollectible invoices"), with its VAT,
+and clears the open item. If the customer pays after all, the same entry is
+booked the other way round on the day of the payment. Invoices without VAT use
+the revenue account of their VAT case, so export and VAT return agree; small
+businesses have an account of their own. Defaults: SKR03 2406 (19 %), 2401
+(7 %), 2400; SKR04 6936, 6931, 6930; EKR 7804 (20 %), 7806 (13 %), 7805 (10 %),
+7803 (4.9 %), 7807.
 
 Reverse charge on purchases is not supported yet: the VAT the company owes
 itself is neither in this file nor in the VAT return. Purchases without VAT
@@ -66,7 +93,14 @@ booking file: the tax advisor creates them or takes them from a customer list
 (a master data export is not built yet, its DATEV format specification is not
 publicly available).
 
-Expenses are booked **directly against bank or cash** by default. With
+Expenses are booked **directly against bank or cash** by default. Those that
+were booked before they were paid are the exception: they go to the collective
+creditor account (default 70000 for DATEV, 33000 for RZL) on the receipt date,
+and the payment clears it on its own date, each part payment for its amount. A cash discount taken when paying is
+a booking of its own with the number of the expense, so the open item is zero.
+Austrian companies with cash-basis VAT deduct input tax only when they have
+paid; for expenses booked before they were paid, the export follows the VAT
+return (see `docs/phase2-expenses.md`). With
 "Personal creditor account per supplier" each supplier gets a creditor
 account. Expenses have no supplier master data, so a supplier is recognised
 by its VAT ID, otherwise by its name (case and spacing ignored); the accounts
@@ -80,15 +114,16 @@ reversal takes back the payment on its date and the expense on the same day,
 or on the receipt date if that is later.
 
 The open item of a
-payment is linked through the invoice number (DATEV Belegfeld 1, RZL OP
-number = digits of the invoice number).
+payment is linked through the document number (DATEV Belegfeld 1, RZL OP
+number = digits of the invoice number; for credit notes 16 digits starting
+with 9, because invoices and credit notes often have the same digits).
 
 ## Accounts
 
 The settings hold the chart (SKR03 or SKR04 in Germany, EKR in Austria) and
 one account per key: money accounts, revenue per rate and per VAT case
 (intra-community supply, export, EU services, domestic reverse charge, small
-business, exempt, German zero rate, not taxable) and one expense account per category.
+business, exempt, German zero rate, not taxable), bad debts per rate, and one expense account per category.
 "Fixed assets" (default SKR03 0490, SKR04 0690, EKR 0600) takes purchases that are in
 the asset register; their depreciation is not exported, the tax advisor books
 it from the register. Low-value assets written off at once stay on the
@@ -126,7 +161,8 @@ change the settings.
 - VAT keys: rate with USt-Code 2 (output) or 1 (input); 01 export, 02
   intra-community supply, 03 EU services; special codes 14 (domestic reverse
   charge), 22 (small business), 13 (exempt); 99 clears the open item on
-  payments. Belegkreise AR (invoices), ER (expenses), BA (payments).
+  payments, cash discounts and bad debts (a discount keeps the special code of its invoice
+  if there is one). The discount comes before the payment of the same day. Belegkreise AR (invoices), ER (expenses), BA (payments).
 - Services to businesses outside the EU have no VAT key: which one RZL expects
   is open.
 - Input tax at a rate that does not exist in Austria is reported as a warning

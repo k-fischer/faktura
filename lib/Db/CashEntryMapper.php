@@ -40,6 +40,22 @@ class CashEntryMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/**
+	 * Entries dated on or before the day that were recorded at that time or later.
+	 *
+	 * @return list<CashEntry> in the order recorded
+	 */
+	public function findRecordedSince(int $companyId, string $date, int $time): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lte('entry_date', $qb->createNamedParameter($date)))
+			->andWhere($qb->expr()->gte('created_at', $qb->createNamedParameter($time, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
 	/** Sum of all entries before the day, in cents. */
 	public function sumBefore(int $companyId, string $date): int {
 		$qb = $this->db->getQueryBuilder();
@@ -63,21 +79,6 @@ class CashEntryMapper extends CompanyScopedMapper {
 	public function findProfitAndLoss(int $companyId, string $from, string $to): array {
 		return array_values(array_filter($this->findBetween($companyId, $from, $to),
 			static fn (CashEntry $e): bool => in_array($e->getType(), [CashTypes::INCOME, CashTypes::DIFFERENCE], true)));
-	}
-
-	/** Cash income without an invoice in the year, gross in cents. */
-	public function sumIncomeForYear(int $companyId, int $year): int {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select($qb->func()->sum('amount'))
-			->from($this->getTableName())
-			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter(CashTypes::INCOME)))
-			->andWhere($qb->expr()->gte('entry_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
-			->andWhere($qb->expr()->lt('entry_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))));
-		$result = $qb->executeQuery();
-		$sum = (int)$result->fetchOne();
-		$result->closeCursor();
-		return $sum;
 	}
 
 	public function countAll(int $companyId): int {

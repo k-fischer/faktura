@@ -2,19 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { showError } from '@nextcloud/dialogs'
+import { register, unregister } from '@nextcloud/l10n'
 import { spawnDialog } from '@nextcloud/vue/functions/dialog'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DocumentEditor from './DocumentEditor.vue'
 import { api, ApiError } from '../api.js'
-import { canLeave } from '../store.js'
+import { canLeave, state } from '../store.js'
 
 vi.mock('@nextcloud/vue/functions/dialog', () => ({ spawnDialog: vi.fn() }))
 vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		documents: { get: vi.fn(), downPayment: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), pdfUrl: () => '/pdf' },
+		documents: { get: vi.fn(), downPayment: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), smallBusinessChecked: vi.fn(() => Promise.resolve({})), pdfUrl: () => '/pdf', xmlUrl: () => '/xml' },
 		customers: { list: vi.fn(() => Promise.resolve([])), create: vi.fn() },
 		articles: { list: vi.fn(() => Promise.resolve([])) },
 	},
@@ -30,9 +31,9 @@ const changed = () => new ApiError('The document was changed in the meantime. Pl
 describe('DocumentEditor', () => {
 	let wrapper
 	/** @param {object} data of the draft */
-	async function open(data) {
+	async function open(data, props = {}) {
 		api.documents.get.mockResolvedValue(draft(data))
-		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options } })
+		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options, ...props } })
 		await flushPromises()
 	}
 	const type = (text) => wrapper.find('input.doc__title').setValue(text)
@@ -55,6 +56,78 @@ describe('DocumentEditor', () => {
 		await type('Two')
 		await click('Save')
 		expect(api.documents.update.mock.calls.map((c) => c[2].revision)).toEqual(['r1', 'r1+'])
+	})
+
+	it('goes on with its own save when only the answer to it was lost', async () => {
+		await open()
+		const sent = () => api.documents.update.mock.calls.map(([, , data]) => [data.title, data.revision])
+		api.documents.update.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+		await type('One')
+		await click('Save')
+		await type('Two')
+		await click('Save')
+		await type('Three')
+		await click('Save')
+		expect(sent()).toEqual([['One', 'r1'], ['One', 'r1'], ['Two', 'r1+'], ['Three', 'r1++']])
+		expect(wrapper.text()).not.toContain('This draft was changed in the meantime')
+	})
+
+	it('saves the text from before again when it was undone after a lost save', async () => {
+		await open()
+		api.documents.update.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+		await type('One')
+		await click('Save')
+		await type('Web')
+		expect(await canLeave()).toBe(true)
+		expect(api.documents.update.mock.calls.map(([, , data]) => [data.title, data.revision])).toEqual([['One', 'r1'], ['One', 'r1'], ['Web', 'r1+']])
+	})
+
+	it('deletes its own draft after a lost save, but not what somebody else changed', async () => {
+		await open()
+		api.documents.update.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+		await type('One')
+		await click('Save')
+		spawnDialog.mockResolvedValue(true)
+		api.documents.update.mockRejectedValueOnce(changed())
+		await wrapper.vm.$.setupState.remove()
+		expect(api.documents.remove).not.toHaveBeenCalled()
+		expect(wrapper.text()).toContain('This draft was changed in the meantime')
+		await wrapper.vm.$.setupState.remove()
+		expect(api.documents.remove.mock.calls).toEqual([[1, 5, 'r1+']])
+	})
+
+	it('shows the standard rate for lines from the time as a small business', async () => {
+		await open({ lines: [{ ...line, vatRateKey: null }] })
+		expect(wrapper.find('.totals').text()).toMatch(/120[.,]00/)
+	})
+
+	it('goes by the day of the supply after a change of the small business setting', async () => {
+		Object.assign(state, { companies: [{ id: 1, countryCode: 'AT', smallBusiness: false, smallBusinessSince: '2027-01-01' }], companyId: 1 })
+		await open({ issueDate: '2026-12-20' })
+		expect(wrapper.find('.totals').text()).toMatch(/100[.,]00/)
+		expect(wrapper.text()).toContain('No VAT, because the supply was made while the company was still a small business.')
+		wrapper.vm.$.setupState.form.serviceDateTo = '2027-01-05'
+		await flushPromises()
+		expect(wrapper.find('.totals').text()).toMatch(/120[.,]00/)
+		wrapper.unmount()
+		Object.assign(state, { companies: [{ id: 1, countryCode: 'AT', smallBusiness: true, smallBusinessSince: '2027-01-01' }], companyId: 1 })
+		await open({ issueDate: '2026-12-20' }, { smallBusiness: true })
+		expect(wrapper.find('.totals').text()).toMatch(/120[.,]00/)
+		expect(wrapper.text()).toContain('With VAT, because the supply was made before the company became a small business.')
+		Object.assign(state, { companies: [], companyId: null })
+	})
+
+	it('lets the user overrule the small business limit after a question', async () => {
+		api.documents.check.mockRejectedValueOnce(new ApiError('Above', 409, 'small_business_previous'))
+		await open({ customerId: 9 }, { smallBusiness: true })
+		expect(wrapper.text()).toContain('The turnover of the year before was above the small business limit')
+		spawnDialog.mockResolvedValueOnce(false)
+		await click('May still be without VAT')
+		expect(api.documents.smallBusinessChecked).not.toHaveBeenCalled()
+		spawnDialog.mockResolvedValueOnce(true)
+		await click('May still be without VAT')
+		expect(api.documents.smallBusinessChecked.mock.calls).toEqual([[1, 5]])
+		expect(wrapper.text()).toContain('All data for the invoice and e-invoice is complete.')
 	})
 
 	it('creates a customer without leaving the document and selects it', async () => {
@@ -132,6 +205,26 @@ describe('DocumentEditor', () => {
 		await flushPromises()
 		expect(api.documents.finalize).toHaveBeenCalledWith(1, 5, 'r1')
 		expect(wrapper.text()).toContain('Load the current version')
+	})
+
+	it('says in the language of the user that the files are missing, and stores them on "Try again"', async () => {
+		register('faktura', { 'Files not stored.': 'Dateien nicht abgelegt.' })
+		await open()
+		const final = { ...draft({ status: 'final', number: 'RE-1', revision: 'r2' }), pdfFileId: null, warning: 'Files not stored.' }
+		api.documents.finalize.mockResolvedValue(final)
+		await click('Finalize')
+		wrapper.findComponent({ name: 'NcDialog' }).props('buttons').find((b) => b.label === 'Finalize only').callback()
+		await flushPromises()
+		expect(wrapper.text()).toContain('Dateien nicht abgelegt.')
+		const frame = wrapper.find('iframe').element
+
+		api.documents.finalize.mockResolvedValue({ ...final, pdfFileId: 7, warning: null })
+		await click('Try again')
+		expect(api.documents.finalize).toHaveBeenLastCalledWith(1, 5, undefined)
+		expect(wrapper.text()).not.toContain('Dateien nicht abgelegt.')
+		expect(wrapper.text()).toContain('Finalized as RE-1')
+		expect(wrapper.find('iframe').element).not.toBe(frame)
+		unregister('faktura')
 	})
 
 	it('can be left after asking when the draft no longer exists', async () => {
@@ -240,6 +333,16 @@ describe('DocumentEditor', () => {
 		expect(spawnDialog.mock.lastCall[1].lines[0]).toContain('Please check the highlighted fields.')
 	})
 
+	it('translates the warning when the files could not be stored', async () => {
+		register('faktura', { '"{1}" exists but is not a folder.': '„{1}“ ist kein Ordner.' })
+		await open()
+		api.documents.finalize.mockResolvedValue(draft({ status: 'final', number: 'RE-1', warning: '"Rechnungen" exists but is not a folder.' }))
+		await click('Finalize')
+		wrapper.findComponent({ name: 'NcDialog' }).props('buttons').find((b) => b.label === 'Finalize only').callback()
+		await flushPromises()
+		expect(wrapper.text()).toContain('„Rechnungen“ ist kein Ordner.')
+	})
+
 	it('says that an invoice without items cannot be finalized', async () => {
 		await open({ lines: [], customerId: 3 })
 		expect(wrapper.text()).toContain('Add at least one item.')
@@ -310,5 +413,33 @@ describe('DocumentEditor', () => {
 		await click('Finalize')
 		expect(wrapper.find('.confirm').text()).toContain('is in another year')
 		expect(wrapper.find('.confirm').text()).toContain('is before the date of RE-7')
+	})
+
+	it('says that the cash discount falls away with a direct debit mandate', async () => {
+		const data = { customerId: 3, discountPercent: '2', discountDays: 10 }
+		await open(data)
+		expect(wrapper.text()).toContain('2 % cash discount until')
+		wrapper.unmount()
+		await open({ ...data, directDebit: true })
+		expect(wrapper.text()).not.toContain('2 % cash discount until')
+		expect(wrapper.text()).toContain('The customer has a SEPA mandate.')
+		wrapper.unmount()
+		await open({ ...data, directDebit: true, paymentMeans: 'transfer' })
+		expect(wrapper.text()).toContain('2 % cash discount until')
+		expect(wrapper.text()).not.toContain('no cash discount')
+	})
+
+	it('names the cash discount before a credit note is finalized', async () => {
+		const stubs = { ConfirmDialog: { props: ['name', 'buttons'], template: '<div class="confirm"><slot /></div>' }, NcNoteCard: { props: ['text'], template: '<p>{{ text }}</p>' } }
+		api.documents.get.mockResolvedValue(draft({ customerId: 3, grossTotal: 119000 }))
+		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options }, global: { stubs } })
+		await flushPromises()
+		const texts = async (hint) => {
+			api.documents.check.mockResolvedValue({ ok: true, dateNotes: [], hints: [hint] })
+			await click('Finalize')
+			return wrapper.find('.confirm').text()
+		}
+		expect(await texts({ kind: 'discount', discount: 2380, refund: 116620 })).toContain('that is what was received')
+		expect(await texts({ kind: 'discount', discount: 2380, refund: 119000 })).toContain('please lower their prices first')
 	})
 })

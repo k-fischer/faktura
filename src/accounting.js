@@ -19,7 +19,10 @@ export function accountGroups(accounts, categories) {
 		{ title: t('faktura', 'Tax keys'), items: [] },
 	]
 	for (const key of Object.keys(accounts)) {
-		if (key.startsWith('revenue_')) {
+		if (key.startsWith('bad_debts_')) {
+			const rate = key.slice(10).replace('_', ',')
+			groups[2].items.push({ key, label: rate === '0' ? t('faktura', 'Uncollectible invoices without VAT') : t('faktura', 'Uncollectible invoices {rate} %', { rate }) })
+		} else if (key.startsWith('revenue_')) {
 			groups[1].items.push({ key, label: revenueLabel(key.slice(8)) })
 		} else if (key === 'fixed_assets') {
 			groups[2].items.push({ key, label: t('faktura', 'Fixed assets (from the asset register)') })
@@ -38,6 +41,7 @@ export function accountGroups(accounts, categories) {
 function baseLabel(key) {
 	return {
 		debtors: t('faktura', 'Debtors (collective account)'),
+		creditors: t('faktura', 'Creditors (collective account, for expenses booked before they are paid)'),
 		bank: t('faktura', 'Bank'),
 		cash: t('faktura', 'Cash'),
 		private: t('faktura', 'Private withdrawals'),
@@ -81,7 +85,13 @@ export function exportWarning(w) {
 		return t('faktura', '{document}: this is not an Austrian VAT rate. VAT of another country cannot be deducted as input tax in Austria. Exception: 19 % in Jungholz and Mittelberg.', { document: w.document })
 	}
 	if (w.code === 'overpaid') {
-		return t('faktura', '{document}: paid more than invoiced. The excess has no VAT and stays open on the customer account.', { document: w.document })
+		return t('faktura', '{document}: paid beyond the invoice without VAT (reminder fees, interest, or paid back too much). It stays open on the customer account.', { document: w.document })
+	}
+	if (w.code === 'overpaid_vat') {
+		return t('faktura', '{document}: paid too much, or paid back (negative), with the VAT in it. The VAT return contains this VAT, the export does not: the amount stays open on the customer account.', { document: w.document })
+	}
+	if (w.code === 'vat_when_refunded') {
+		return t('faktura', '{document}: the customer had already paid the invoice. This file has the credit note on its own date, but its VAT counts in the month in which the money is paid back, as in the VAT return. Please tell your tax advisor.', { document: w.document })
 	}
 	if (w.code === 'reverse_charge') {
 		return t('faktura', '{document}: bought without VAT from abroad or from a subcontractor. If your company owes the VAT itself (reverse charge), please tell your tax advisor: neither this file nor the VAT return shows it.', { document: w.document })

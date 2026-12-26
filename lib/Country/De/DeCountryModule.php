@@ -9,6 +9,7 @@ namespace OCA\Faktura\Country\De;
 
 use DateTimeImmutable;
 use OCA\Faktura\Asset\DepreciationRules;
+use OCA\Faktura\Asset\InputTaxCorrection;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\InvoiceData;
@@ -44,10 +45,14 @@ final class DeCountryModule extends AbstractCountryModule {
 	/**
 	 * § 19 UStG since 2025: previous year at most EUR 25,000, current year at
 	 * most EUR 100,000; the turnover that crosses 100,000 is already taxable.
-	 * In the founding year only EUR 25,000 applies (not modelled).
+	 * In the year the business starts EUR 25,000 is the limit (UStAE 19.1 Abs. 3).
 	 */
 	public function getSmallBusinessLimits(): array {
-		return ['previous' => '25000', 'current' => '100000', 'note' => 'previous year EUR 25,000, current year EUR 100,000'];
+		return ['previous' => '25000', 'current' => '100000', 'founding' => '25000', 'note' => 'previous year EUR 25,000, current year EUR 100,000'];
+	}
+	/** § 19 Abs. 2 UStG: the turnover "nach vereinnahmten Entgelten", down payments included (UStAE 19.2 Abs. 1). */
+	public function countsSmallBusinessTurnoverWhenPaid(): bool {
+		return true;
 	}
 
 	/**
@@ -69,16 +74,59 @@ final class DeCountryModule extends AbstractCountryModule {
 				'45' => 'Kz 45 Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)',
 				'60' => 'Kz 60 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
 				'66' => 'Kz 66 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
+				'64' => 'Kz 64 Berichtigung des Vorsteuerabzugs (§ 15a UStG; + zusätzlich abziehbar, − zurückzuzahlen)',
 				'83' => 'Kz 83 Umsatzsteuer-Vorauszahlung (+) / Überschuss (−)',
+				'50' => 'Kz 50 Ergänzende Angabe: Minderung der Bemessungsgrundlage durch uneinbringliche Forderungen (oben schon abgezogen)',
 			],
+			// Guide to the UStVA 2026, line 51: only what became uncollectible, in addition to the fields above
+			'writeOffField' => '50',
 			'totalField' => null,
 			// The UStVA accepts negative tax bases
 			'correctionField' => null,
 			// § 18b UStG: by the invoice, not by the payment
 			'invoiceDateFields' => ['41', '21'],
 			'inputTaxField' => '66',
+			'inputTaxCorrectionField' => '64',
 			'payableField' => '83',
 		];
+	}
+
+	public function getVatAnnualForm(int $year): array {
+		// USt 2 A of 2025, 2026 and 2027 (Kz 650: line only checked for 2025). The numbers are not those of the UStVA; the lines move. Review every year.
+		$lines = match (true) {
+			$year === 2025 => ['81' => '22', '86' => '25', '87' => '28', '41' => '38', '43' => '41', '236' => '48', '60' => '70', '21' => '74', '45' => '75', '66' => '79', '64' => '100 und 102', '359' => '100 und 102', '83' => '118', '50' => '78'],
+			$year === 2026, $year === 2027 => ['81' => '24', '86' => '27', '87' => '30', '41' => '42', '43' => '45', '236' => '53', '60' => '76', '21' => '80', '45' => '81', '66' => '85', '64' => '106 und 108', '359' => '106 und 108', '83' => '124'],
+			default => [],
+		};
+		$fields = [
+			'81' => 'Kz 177 Steuerpflichtige Umsätze 19 %',
+			'86' => 'Kz 275 Steuerpflichtige Umsätze 7 %',
+			'87' => 'Kz 157 Steuerpflichtige Umsätze 0 % (§ 12 Abs. 3 UStG)',
+			'41' => 'Kz 741 Innergemeinschaftliche Lieferungen an Abnehmer mit USt-IdNr.',
+			// Field 43 also takes other exempt supplies (Kz 237), but Faktura only puts exports there
+			'43' => 'Kz 752 Ausfuhrlieferungen',
+			// Several fields, depending on the paragraph of the exemption
+			'48' => 'Kz 286, 287 oder 240 Steuerfreie Umsätze ohne Vorsteuerabzug (je nach Befreiung)',
+			'236' => 'Kz 236 Steuerfreie Umsätze der Kleinunternehmer (§ 19 UStG)',
+			'21' => 'Kz 721 Nicht steuerbare sonstige Leistungen (EU, § 18b UStG)',
+			'45' => 'Kz 205 Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)',
+			'60' => 'Kz 209 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
+			'66' => 'Kz 320 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
+			'64' => 'Kz 357 Berichtigung des Vorsteuerabzugs (§ 15a UStG): nachträglich abziehbar',
+			'359' => 'Kz 359 Berichtigung des Vorsteuerabzugs (§ 15a UStG): zurückzuzahlen',
+			'83' => 'Kz 816 Verbleibende Umsatzsteuer (+) / Überschuss (−)',
+			'50' => 'Kz 650 Ergänzende Angabe: Minderung der Bemessungsgrundlage durch uneinbringliche Forderungen (oben schon abgezogen)',
+		];
+		foreach ($lines as $key => $line) {
+			$fields[$key] = (str_contains($line, ' ') ? 'Zeilen ' : 'Zeile ') . $line . ', ' . $fields[$key];
+		}
+		return [
+			'form' => 'USt 2 A',
+			'fields' => $fields,
+			'smallBusinessField' => '236',
+			'earlierYearsField' => null,
+			'inputTaxRepaidField' => '359',
+		] + $this->getVatReturnForm();
 	}
 
 	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string {
@@ -100,6 +148,31 @@ final class DeCountryModule extends AbstractCountryModule {
 			'E' => '48',
 			default => null,
 		};
+	}
+
+	public function getDownPaymentTiming(string $category, string $buyerCountry): string {
+		return match (true) {
+			// Fields 41 and 21: § 18b S. 2 and 3 UStG; guide to the UStVA 2026, lines 19 and 35: the total when performed
+			$category === 'K' => 'final',
+			// Field 43: same guide, line 22, "Anzahlungen zu steuerfreien Umsätzen". Line 23 (field 48) says the same,
+			// but the only exempt invoices (E) are those of small businesses, which do not belong there
+			$category === 'G' => 'final',
+			// Field 45: the general part of the guide asks for down payments only for taxable turnover
+			$category === 'AE' && $buyerCountry !== 'DE' => 'final',
+			// § 13 Abs. 1 Nr. 1 lit. a S. 4 UStG, for field 60 § 13b Abs. 4 S. 2 UStG
+			default => 'payment',
+		};
+	}
+
+	public function correctsVatWhenRefunded(): bool {
+		// UStAE 17.1 Abs. 2 S. 3 (13 Nov 2026), BFH V R 56/06 and XI R 5/23. §§ 18a and 18b UStG
+		// refer to § 17 UStG for supplies and services to other EU countries.
+		return true;
+	}
+
+	public function taxesOpenInvoicesOnChange(): bool {
+		// § 20 S. 3 UStG, UStAE 13.6 Abs. 3
+		return false;
 	}
 
 	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
@@ -131,7 +204,22 @@ final class DeCountryModule extends AbstractCountryModule {
 			'vatIncomeField' => $smallBusiness ? '' : 'Vereinnahmte Umsatzsteuer',
 			'inputTaxField' => $smallBusiness ? '' : 'Gezahlte Vorsteuerbeträge',
 			'taxFreeField' => $smallBusiness ? '' : 'Umsatzsteuerfreie und nicht umsatzsteuerbare Betriebseinnahmen',
+			// Paid after the change to VAT, or before it in the same year
+			'smallBusinessField' => $smallBusiness ? '' : 'Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer',
+			// Small businesses too: they owe VAT as recipients (§ 13b UStG)
+			'vatPaidField' => 'An das Finanzamt gezahlte und ggf. verrechnete Umsatzsteuer (Kz 186)',
+			'vatRefundField' => 'Vom Finanzamt erstattete und ggf. verrechnete Umsatzsteuer (Kz 141)',
+			'vatNetted' => false,
+			'vatTenDays' => true,
+			// § 11 Abs. 2 S. 2 EStG, H 11 EStH; due and paid in these days (BFH X R 2/21)
+			'turnOfYearDays' => 10,
+			'turnOfYearByDueDate' => false,
 		];
+	}
+
+	/** § 15 Abs. 1 S. 1 Nr. 1 UStG: service and invoice are enough, also with taxation on payment */
+	public function inputTaxNeedsPayment(): bool {
+		return false;
 	}
 
 	public function getExpenseFormFields(): array {
@@ -183,6 +271,20 @@ final class DeCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	public function hasProfitAllowances(): bool {
+		return false;
+	}
+
+	/** Anlage EÜR 2026: lines 19 and 39 */
+	public function getAssetFormFields(): array {
+		return [
+			'declining' => null,
+			'bookValue' => 'Restbuchwerte der ausgeschiedenen Anlagegüter',
+			'proceeds' => 'Veräußerung oder Entnahme von Anlagevermögen',
+			'destroyedIsDepreciation' => false,
+		];
+	}
+
 	/**
 	 * Low-value assets up to EUR 800 net (§ 6 Abs. 2 EStG), first year by
 	 * months (§ 7 Abs. 1 Satz 4 EStG). Declining balance (§ 7 Abs. 2 EStG)
@@ -191,6 +293,10 @@ final class DeCountryModule extends AbstractCountryModule {
 	 * max 20 %) and July 2025 – December 2027 (3 times, max 30 %).
 	 * The pool for assets of EUR 250–1,000 (Sammelposten) is not modelled.
 	 */
+	public function getInputTaxCorrection(): InputTaxCorrection {
+		return new DeInputTaxCorrection();
+	}
+
 	public function getDepreciationRules(): DepreciationRules {
 		return new DepreciationRules(
 			80000,
@@ -204,6 +310,7 @@ final class DeCountryModule extends AbstractCountryModule {
 			'§ 7 Abs. 1 EStG',
 			// Without the VAT even if it cannot be deducted (R 9b Abs. 2 EStR)
 			true,
+			electric: ['from' => '2025-07-01', 'to' => '2027-12-31', 'law' => '§ 7 Abs. 2a EStG'],
 		);
 	}
 

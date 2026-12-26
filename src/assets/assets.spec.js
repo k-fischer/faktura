@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { inputDecimal } from '../format.js'
-import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate } from './assets.js'
+import { allowanceRates, applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, nextPrivateShare } from './assets.js'
 
 const de = { declining: [{ from: '2025-07-01', to: '2027-12-31', maxPercent: 30, maxFactor: 3 }] }
 
@@ -32,5 +32,35 @@ describe('assets', () => {
 		expect(form.cost).toBe(inputDecimal('1234.56'))
 		expect(form.inServiceOn).toBe('')
 		expect(form.decliningRate).toBe('')
+	})
+
+	it('finds the rate of the investment allowance by the purchase date', () => {
+		const at = { allowances: [{ from: '2027-01-01', to: null, standard: 10, eco: 15 }, { from: '2025-11-01', to: '2026-12-31', standard: 20, eco: 22 }] }
+		expect(allowanceRates(at, '2026-12-31').standard).toBe(20)
+		expect(allowanceRates(at, '2027-01-01').eco).toBe(15)
+		expect(allowanceRates(at, '2022-01-01')).toBeNull()
+		expect(allowanceRates({ allowances: null }, '2026-01-01')).toBeNull()
+	})
+
+	it('offers the shares for electric vehicles only where the country has them', () => {
+		const ids = (rules) => methodOptions(rules).map((m) => m.id)
+		expect(ids({ electric: null })).not.toContain('electric')
+		expect(ids({ electric: { from: '2025-07-01' } })).toContain('electric')
+	})
+
+	it('starts a later private share with the one of the year before', () => {
+		const form = { ...emptyAsset(), acquiredOn: '2026-03-01', privatePercent: '20' }
+		expect(nextPrivateShare(form, 2026)).toEqual({ year: '2027', percent: '20' })
+		expect(nextPrivateShare(form, 2029).year).toBe('2029')
+		form.privateByYear = [{ year: '2027', percent: '35' }]
+		expect(nextPrivateShare(form, 2030)).toEqual({ year: '2028', percent: '35' })
+	})
+
+	it('knows the shortest useful life of a car like the server', () => {
+		expect(minCarLife(8, '2026-04-10', '')).toBe(8)
+		expect(minCarLife(8, '2026-04-10', '2023-08-15')).toBe(5)
+		expect(minCarLife(8, '2026-04-10', '2019-01-15')).toBe(1)
+		expect(needsNewPrice('2026-04-10', '2021-04-10')).toBe(true)
+		expect(needsNewPrice('2026-04-11', '2021-04-10')).toBe(false)
 	})
 })

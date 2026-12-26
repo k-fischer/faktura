@@ -12,7 +12,8 @@ use OCA\Faktura\Db;
 /**
  * Tables in a backup, in an order that a restore can insert them (master
  * data before the rows that point to it). Every table of the app belongs
- * here; BackupTablesTest fails when a migration adds one that is missing.
+ * here, except those in NOT_DATA; BackupTablesTest fails when a migration
+ * adds one that is missing.
  */
 final class BackupTables {
 	/** table => entity class (for the column types) */
@@ -41,7 +42,10 @@ final class BackupTables {
 		// after the expenses: fee_expense_id of return debits
 		'faktura_bank_imports' => Db\BankImport::class,
 		'faktura_bank_entries' => Db\BankEntry::class,
+		// after the expenses and the bank transactions that paid them
+		'faktura_expense_parts' => Db\ExpensePart::class,
 		'faktura_assets' => Db\Asset::class,
+		'faktura_vat_payments' => Db\VatPayment::class,
 		// after the documents, payments and expenses they were made from
 		'faktura_cash_books' => Db\CashBook::class,
 		'faktura_cash_entries' => Db\CashEntry::class,
@@ -53,6 +57,9 @@ final class BackupTables {
 		'faktura_inbox_items' => Db\InboxItem::class,
 		'faktura_audit_log' => Db\AuditLogEntry::class,
 	];
+
+	/** Locks of work that is running right now */
+	public const NOT_DATA = ['faktura_locks'];
 
 	/**
 	 * Passwords, encrypted with the secret of this Nextcloud. Useless
@@ -69,6 +76,7 @@ final class BackupTables {
 	public const FILE_COLUMNS = [
 		'faktura_documents' => ['pdf_file_id', 'xml_file_id'],
 		'faktura_dunnings' => ['pdf_file_id'],
+		'faktura_fixed_costs' => ['contract_file_id'],
 		'faktura_expenses' => ['file_id', 'source_file_id'],
 		'faktura_cash_entries' => ['file_id'],
 		'faktura_cash_closings' => ['pdf_file_id'],
@@ -87,15 +95,16 @@ final class BackupTables {
 		'faktura_document_lines' => ['document_id' => 'faktura_documents', 'article_id' => 'faktura_articles', 'deducts_document_id' => 'faktura_documents'],
 		'faktura_document_taxes' => ['document_id' => 'faktura_documents'],
 		'faktura_recurring' => ['template_id' => 'faktura_documents', 'last_document_id' => 'faktura_documents'],
-		'faktura_payments' => ['document_id' => 'faktura_documents', 'bank_account_id' => 'faktura_bank_accounts', 'reverses_id' => 'faktura_payments', 'discount_of' => 'faktura_payments'],
+		'faktura_payments' => ['document_id' => 'faktura_documents', 'bank_account_id' => 'faktura_bank_accounts', 'reverses_id' => 'faktura_payments', 'discount_of' => 'faktura_payments', 'offset_of' => 'faktura_payments'],
 		'faktura_dunnings' => ['document_id' => 'faktura_documents'],
 		'faktura_sepa_mandates' => ['customer_id' => 'faktura_customers'],
 		'faktura_sepa_runs' => ['bank_account_id' => 'faktura_bank_accounts'],
 		'faktura_sepa_run_items' => ['run_id' => 'faktura_sepa_runs', 'document_id' => 'faktura_documents', 'mandate_id' => 'faktura_sepa_mandates'],
 		'faktura_bank_imports' => ['bank_account_id' => 'faktura_bank_accounts'],
 		'faktura_bank_entries' => ['import_id' => 'faktura_bank_imports', 'bank_account_id' => 'faktura_bank_accounts', 'customer_id' => 'faktura_customers', 'fee_expense_id' => 'faktura_expenses', 'expense_id' => 'faktura_expenses'],
-		'faktura_expenses' => ['reverses_id' => 'faktura_expenses', 'fixed_cost_id' => 'faktura_fixed_costs'],
+		'faktura_expenses' => ['reverses_id' => 'faktura_expenses', 'discount_of_id' => 'faktura_expenses', 'fixed_cost_id' => 'faktura_fixed_costs'],
 		'faktura_expense_lines' => ['expense_id' => 'faktura_expenses'],
+		'faktura_expense_parts' => ['expense_id' => 'faktura_expenses', 'bank_entry_id' => 'faktura_bank_entries'],
 		'faktura_inbox_items' => ['source_id' => 'faktura_inbox_sources', 'expense_id' => 'faktura_expenses'],
 		'faktura_assets' => ['expense_id' => 'faktura_expenses', 'expense_line_id' => 'faktura_expense_lines'],
 		'faktura_cash_entries' => ['document_id' => 'faktura_documents', 'payment_id' => 'faktura_payments', 'expense_id' => 'faktura_expenses', 'reverses_id' => 'faktura_cash_entries'],
@@ -106,7 +115,7 @@ final class BackupTables {
 	public const NOT_REFERENCES = [
 		'id', 'company_id', 'user_id', 'archive_user_id', 'vat_id', 'peppol_id', 'supplier_vat_id', 'sepa_creditor_id',
 		'end_to_end_id', 'message_id', 'session_id', 'amended_from_creditor_id', 'entity_id', 'orig_company_id', 'orig_entity_id',
-		'pdf_file_id', 'xml_file_id', 'file_id', 'source_file_id',
+		'pdf_file_id', 'xml_file_id', 'file_id', 'source_file_id', 'contract_file_id',
 	];
 
 	/** Audit log entity_type => table, to point restored entries to the new rows. */
@@ -127,6 +136,7 @@ final class BackupTables {
 		'sepa_run' => 'faktura_sepa_runs',
 		'inbox_source' => 'faktura_inbox_sources',
 		'asset' => 'faktura_assets',
+		'vat_payment' => 'faktura_vat_payments',
 		'cash_book' => 'faktura_cash_books',
 		'cash_entry' => 'faktura_cash_entries',
 		'cash_count' => 'faktura_cash_counts',

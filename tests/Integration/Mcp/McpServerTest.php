@@ -208,6 +208,71 @@ final class McpServerTest extends TestCase {
 		self::assertSame(12000, $second['overpaidAmount']);
 	}
 
+	public function testImpossibleYearsAreRefused(): void {
+		$this->settings->save(true, ['read', 'drafts', 'payments']);
+		[$companyId, $customerId] = $this->company();
+		$lines = [['name' => 'Arbeit', 'quantity' => 1, 'unitPrice' => '100']];
+		$message = 'The year must be between 1900 and 2100';
+		[$error, $refused] = $this->call('mcp-alice', 'create_document_draft', ['companyId' => $companyId, 'type' => 'invoice', 'customerId' => $customerId, 'issueDate' => '0026-12-24', 'lines' => $lines]);
+		self::assertSame([true, ['issueDate' => $message]], [$error, $refused['fields']]);
+		$id = $this->draft($companyId, $customerId)['id'];
+		Server::get(DocumentService::class)->finalize('mcp-alice', $companyId, $id);
+		[$error, $refused] = $this->call('mcp-alice', 'record_payment', ['companyId' => $companyId, 'id' => $id, 'amount' => '120', 'paidOn' => '0026-12-24']);
+		self::assertSame([true, ['paidOn' => $message]], [$error, $refused['fields']]);
+	}
+
+	/** An assistant changes or deletes only the draft it has read, not what a person made of it since */
+	public function testRevisionWhenChangingAndDeleting(): void {
+		$this->settings->save(true, ['read', 'drafts', 'documents', 'expenses']);
+		[$companyId, $customerId] = $this->company();
+		$draft = $this->draft($companyId, $customerId);
+		$expense = $this->call('mcp-alice', 'create_expense', ['companyId' => $companyId, 'supplierName' => 'Papier', 'lines' => [['category' => 'office', 'amount' => '12']]])[1];
+		// A draft saved in the second it was created counts as untouched
+		sleep(1);
+		foreach ([
+			['get_document', 'update_document_draft', 'delete_draft', 'title', $draft['id'], $draft['revision']],
+			['get_expense', 'update_expense', 'delete_expense', 'note', $expense['expense']['id'], $expense['revision']],
+		] as [$get, $update, $delete, $field, $id, $old]) {
+			$of = ['companyId' => $companyId, 'id' => $id];
+			// Without a revision, and with an empty one, as before
+			self::assertFalse($this->call('mcp-alice', $update, $of + [$field => 'Person'])[0]);
+			self::assertFalse($this->call('mcp-alice', $update, $of + [$field => 'Mensch', 'revision' => ''])[0]);
+			foreach ([[$update, [$field => 'Alt']], [$delete, []]] as [$tool, $more]) {
+				[$error, $refused] = $this->call('mcp-alice', $tool, $of + $more + ['revision' => $old]);
+				self::assertSame([true, 'changed'], [$error, $refused['error'] ?? null], $tool);
+			}
+			$read = $this->call('mcp-alice', $get, $of)[1];
+			self::assertSame('Mensch', ($read['expense'] ?? $read)[$field]);
+			[$error, $changed] = $this->call('mcp-alice', $update, $of + [$field => 'Neu', 'revision' => $read['revision']]);
+			self::assertFalse($error, json_encode($changed));
+			self::assertSame('Neu', ($changed['expense'] ?? $changed)[$field]);
+			self::assertSame([false, ['deleted' => true]], $this->call('mcp-alice', $delete, $of + ['revision' => $changed['revision']]));
+		}
+	}
+
+	/** An assistant issues or books only what it has shown to the user */
+	public function testRevisionWhenFinalizingAndBooking(): void {
+		$this->settings->save(true, ['read', 'drafts', 'documents', 'expenses']);
+		[$companyId, $customerId] = $this->company();
+		$draft = $this->draft($companyId, $customerId);
+		$of = ['companyId' => $companyId, 'id' => $draft['id']];
+		$this->call('mcp-alice', 'update_document_draft', $of + ['title' => 'Neu']);
+		[$error, $refused] = $this->call('mcp-alice', 'finalize_document', $of + ['revision' => $draft['revision']]);
+		self::assertSame([true, 'changed'], [$error, $refused['error']]);
+		$current = $this->call('mcp-alice', 'get_document', $of)[1]['revision'];
+		[$error, $final] = $this->call('mcp-alice', 'finalize_document', $of + ['revision' => $current]);
+		self::assertFalse($error, json_encode($final));
+		self::assertSame($final['number'], $this->call('mcp-alice', 'finalize_document', $of + ['revision' => $current])[1]['number']);
+
+		$expense = $this->call('mcp-alice', 'create_expense', ['companyId' => $companyId, 'supplierName' => 'Papier', 'receiptDate' => '2026-12-01', 'paidOn' => '2026-12-01', 'lines' => [['category' => 'office', 'amount' => '12']]])[1];
+		$of = ['companyId' => $companyId, 'id' => $expense['expense']['id']];
+		$this->call('mcp-alice', 'update_expense', $of + ['note' => 'Neu']);
+		self::assertSame('changed', $this->call('mcp-alice', 'book_expense', $of + ['revision' => $expense['revision']])[1]['error']);
+		[$error, $booked] = $this->call('mcp-alice', 'book_expense', $of + ['revision' => $this->call('mcp-alice', 'get_expense', $of)[1]['revision']]);
+		self::assertFalse($error, json_encode($booked));
+		self::assertSame('booked', $booked['expense']['status']);
+	}
+
 	public function testDownPaymentAndCashDiscount(): void {
 		$this->settings->save(true, ['read', 'drafts', 'payments']);
 		[$companyId, $customerId] = $this->company();

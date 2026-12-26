@@ -10,8 +10,10 @@ namespace OCA\Faktura\Service;
 use DateTimeImmutable;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Country\VatRate;
+use OCA\Faktura\Db\ArticleMapper;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\Customer;
 use OCA\Faktura\Db\CustomerMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentLine;
@@ -29,6 +31,7 @@ use OCA\Faktura\Money\LineAmount;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Money\VatBreakdown;
+use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Validation\Validator;
 use OCA\Faktura\Vendor\Brick\Math\Exception\MathException;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -77,6 +80,9 @@ class DocumentService {
 		private CiiXmlBuilder $xmlBuilder,
 		private ITimeFactory $time,
 		private DownPayments $downPayments,
+		private PaymentService $payments,
+		private DirectDebitTerms $directDebitTerms,
+		private ArticleMapper $articles,
 	) {
 	}
 
@@ -129,7 +135,6 @@ class DocumentService {
 		$document->setPrepayment($prepayment && $type === 'invoice');
 		$document->setCurrency($company->getCurrency() ?: 'EUR');
 		$document->setCountryCode($company->getCountryCode());
-		$document->setSmallBusiness((bool)$company->getSmallBusiness());
 		$document->setCreatedBy($userId);
 		$document->setCreatedAt($now);
 		$document->setUpdatedAt($now);
@@ -157,13 +162,19 @@ class DocumentService {
 		$this->access->requireEditor($userId, $companyId);
 		$company = $this->companies->find($companyId);
 		return $this->atomic(function () use ($company, $input, $companyId, $id): Document {
-			$document = $this->lockedDraft($companyId, $id, (new Validator($input))->string('revision'));
-			$input['lines'] ??= self::copyInput($document, $this->lines->findByDocument($companyId, $id))['lines'];
+			$document = $this->lockedDraft($companyId, $id);
+			$stored = $this->lines->findByDocument($companyId, $id);
+			$current = DocumentFinalizer::revision($document, $stored);
+			$revision = (new Validator($input))->string('revision') ?? $current;
+			$input['lines'] ??= self::copyInput($document, $stored)['lines'];
 			$document->setUpdatedAt($this->time->getTime());
-			// Drafts follow the current company settings until they are finalized
-			$document->setSmallBusiness((bool)$company->getSmallBusiness());
+			// Drafts follow the company settings until they are finalized, see applyDraft()
 			$document->setCountryCode($company->getCountryCode());
 			$this->applyDraft($company, $document, $input);
+			if ($revision !== $current) {
+				// Refused, unless it was stored like this already: the answer to the first try was lost
+				DocumentFinalizer::assertRevision($this->documents->findInCompany($companyId, $id), $this->lines->findByDocument($companyId, $id), $current);
+			}
 			return $document;
 		}, $this->db);
 	}
@@ -199,13 +210,55 @@ class DocumentService {
 	 * Runs the finalization checks without finalizing, so the UI can show
 	 * missing data before asking for confirmation.
 	 *
-	 * @return list<array{kind: string, date: string, number?: ?string, issued?: string}> see dateNotes()
+	 * @return array{dateNotes: list<array<string, mixed>>, hints: list<array<string, mixed>>} see dateNotes() and hints()
 	 * @throws FinalizationException like finalize()
 	 */
 	public function check(string $userId, int $companyId, int $id): array {
 		$this->access->requireEditor($userId, $companyId);
 		$this->preflight($companyId, $id);
-		return $this->dateNotes($companyId, $this->documents->findInCompany($companyId, $id));
+		$document = $this->documents->findInCompany($companyId, $id);
+		return ['dateNotes' => $this->dateNotes($companyId, $document), 'hints' => $this->hints($document)];
+	}
+
+	/**
+	 * What to know before finalizing, without a question:
+	 * - "discount": the customer has taken a cash discount on the invoice this
+	 *   credit note corrects; "refund" is what will be paid back
+	 * - "direct_debit": the agreed cash discount falls away, because the full
+	 *   amount is collected
+	 *
+	 * @return list<array{kind: string, discount: int, refund?: int}> amounts in cents
+	 */
+	private function hints(Document $document): array {
+		if ($document->getStatus() === 'draft' && $document->getType() === 'invoice' && $document->getDiscountPercentE6() !== null && $this->collectedByDirectDebit($document)) {
+			return [['kind' => 'direct_debit', 'discount' => CashDiscount::of($document->getGrossTotal(), $document->getDiscountPercentE6())]];
+		}
+		if ($document->getStatus() !== 'draft' || $document->getType() !== 'credit_note') {
+			return [];
+		}
+		$discount = $this->payments->discountOnCorrection($document);
+		return $discount === null ? [] : [['kind' => 'discount'] + $discount];
+	}
+
+	/** Whether the invoice made from this draft or template will be collected by direct debit, so that a cash discount falls away */
+	public function collectedByDirectDebit(Document $document): bool {
+		if (!in_array($document->getStatus(), ['draft', 'template'], true) || $document->getType() !== 'invoice' || $document->getCustomerId() === null) {
+			return false;
+		}
+		$company = $this->companies->find($document->getCompanyId());
+		try {
+			/** @var Customer $customer */
+			$customer = $this->customers->findInCompany($document->getCompanyId(), $document->getCustomerId());
+		} catch (DoesNotExistException) {
+			return false;
+		}
+		$issued = clone $document;
+		if ($issued->getDueDate() === null) {
+			// As the finalization will fill it in
+			$date = new DateTimeImmutable($issued->getIssueDate() ?? LocalDate::today($this->time));
+			$issued->setDueDate($date->modify('+' . DocumentFinalizer::paymentDays($company, $customer) . ' days')->format('Y-m-d'));
+		}
+		return $this->directDebitTerms->forDocument($company, $customer, $issued) !== null;
 	}
 
 	/**
@@ -276,14 +329,8 @@ class DocumentService {
 		}
 		$this->finalizer->assertConsistent($company, $document);
 		$this->downPayments->assertDeductible($document, $this->lines->findByDocument($companyId, $id));
-		if ($company->getSmallBusiness() && $document->getType() === 'invoice') {
-			// The turnover that crosses the limit is already taxable (DE § 19 UStG,
-			// AT § 6 Abs. 1 Z 27 UStG beyond the tolerance), so such an invoice
-			// must not be issued without VAT.
-			$year = (int)substr($document->getIssueDate() ?? LocalDate::today($this->time), 0, 4);
-			if ($this->smallBusiness->excess($company, $year, $document->getGrossTotal()) > 0) {
-				throw new FinalizationException('small_business_limit', 'With this invoice the turnover exceeds the small business limit. The invoice must show VAT: turn off the small business setting and charge VAT.');
-			}
+		if ($document->getSmallBusiness() && $document->getType() === 'invoice') {
+			$this->smallBusiness->assertWithinLimits($company, $document);
 		}
 	}
 
@@ -338,7 +385,7 @@ class DocumentService {
 		$source = $this->get($userId, $companyId, $sourceId);
 		$from = $source['document'];
 		if (!in_array($targetType, self::DERIVABLE[$from->getType()] ?? [], true) || ($from->getType() === 'invoice' && $from->getStatus() !== 'final')) {
-			throw new FinalizationException('derive', sprintf('A %s cannot be created from this document.', $targetType));
+			throw new FinalizationException('derive', 'A document of this type cannot be created from this one.');
 		}
 		$input = ['type' => $targetType] + self::copyInput($from, $source['lines']);
 		$input['title'] = $targetType === 'invoice' && $from->getType() === 'quote' ? $from->getTitle() : null;
@@ -486,14 +533,14 @@ class DocumentService {
 			}
 		}
 		$d->setCustomerId($customerId);
-		$d->setIssueDate(self::date($v, 'issueDate'));
-		$d->setServiceDateFrom(self::date($v, 'serviceDateFrom'));
-		$d->setServiceDateTo(self::date($v, 'serviceDateTo') ?? $d->getServiceDateFrom());
+		$d->setIssueDate($v->date('issueDate'));
+		$d->setServiceDateFrom($v->date('serviceDateFrom'));
+		$d->setServiceDateTo($v->date('serviceDateTo') ?? $d->getServiceDateFrom());
 		if ($d->getServiceDateFrom() !== null && $d->getServiceDateTo() < $d->getServiceDateFrom()) {
 			$v->addError('serviceDateTo', 'Must not be before the start date');
 		}
-		$d->setDueDate(self::date($v, 'dueDate'));
-		$d->setValidUntil($d->getType() === 'quote' ? self::date($v, 'validUntil') : null);
+		$d->setDueDate($v->date('dueDate', openEnd: true));
+		$d->setValidUntil($d->getType() === 'quote' ? $v->date('validUntil', openEnd: true) : null);
 		if ($d->getValidUntil() !== null && $d->getIssueDate() !== null && $d->getValidUntil() < $d->getIssueDate()) {
 			$v->addError('validUntil', 'Must not be before the issue date');
 		}
@@ -515,10 +562,8 @@ class DocumentService {
 		$d->setPaymentMeans($d->getType() === 'invoice' ? $v->oneOf('paymentMeans', self::PAYMENT_MEANS) : null);
 		$d->setReferencedDocumentId($d->getType() === 'credit_note' ? $v->int('referencedDocumentId', 1) : null);
 		$corrected = $this->correctedInvoice($d);
-		if ($corrected !== null) {
-			// A correction takes back what the invoice charged, whatever applies today
-			$d->setSmallBusiness((bool)$corrected->getSmallBusiness());
-		}
+		// A correction takes back what the invoice charged, whatever applies today
+		$d->setSmallBusiness($corrected !== null ? (bool)$corrected->getSmallBusiness() : $this->finalizer->isSmallBusiness($company, $d));
 
 		$rates = $this->ratesFor($company, $d, $corrected);
 		$rawLines = $input['lines'] ?? [];
@@ -533,14 +578,10 @@ class DocumentService {
 		$v->throwIfInvalid();
 
 		$this->lines->deleteByDocument($companyId, $d->getId());
-		$vat = new VatBreakdown($d->getCurrency());
 		foreach ($lines as $line) {
 			$this->lines->insert($line);
-			$vat->addLine($line->getVatCategory(), ScaledDecimal::toString($line->getVatRateE6()), Money::ofMinor($line->getNetAmount(), $d->getCurrency()));
 		}
-		$d->setNetTotal($vat->getNetTotal()->getMinor());
-		$d->setTaxTotal($vat->getTaxTotal()->getMinor());
-		$d->setGrossTotal($vat->getGrossTotal()->getMinor());
+		$this->setTotals($d, $lines);
 		$this->documents->update($d);
 	}
 
@@ -572,17 +613,8 @@ class DocumentService {
 		$line->setDeductsDocumentId($deducts);
 		$line->setOrderPosition($v->string('orderPosition', false, 32));
 
-		if ($d->getSmallBusiness()) {
-			$line->setVatRateKey(null);
-			$line->setVatCategory('E');
-			$line->setVatRateE6(0);
-		} else {
-			$key = (string)$v->oneOf('vatRateKey', array_keys($rates), 'standard');
-			$rate = $rates[$key] ?? null;
-			$line->setVatRateKey($key);
-			$line->setVatCategory($rate?->category ?? 'S');
-			$line->setVatRateE6($rate === null ? 0 : ScaledDecimal::toInt($rate->rate));
-		}
+		$key = $raw['vatRateKey'] ?? null;
+		$this->setTax($line, (bool)$d->getSmallBusiness(), $rates, $d->getSmallBusiness() ? (is_string($key) ? $key : null) : $v->oneOf('vatRateKey', array_keys($rates)));
 		try {
 			$net = LineAmount::net(
 				ScaledDecimal::toString($line->getQuantityE6()),
@@ -629,6 +661,77 @@ class DocumentService {
 		return $invoice->getPrepayment() && $invoice->getStatus() === 'final';
 	}
 
+	/**
+	 * @param array<string, VatRate> $rates
+	 * @param ?string $key null: the rate of the article, otherwise the standard rate
+	 */
+	private function setTax(DocumentLine $line, bool $smallBusiness, array $rates, ?string $key): void {
+		if ($key === null && $line->getArticleId() !== null) {
+			try {
+				$key = $this->articles->findInCompany($line->getCompanyId(), $line->getArticleId())->getVatRateKey();
+			} catch (DoesNotExistException) {
+			}
+		}
+		$key = isset($rates[$key ?? '']) ? $key : 'standard';
+		$rate = $rates[$key] ?? null;
+		// Kept without VAT as well: it applies as soon as the company is no longer a small business
+		$line->setVatRateKey($key);
+		$line->setVatCategory($smallBusiness ? 'E' : $rate?->category ?? 'S');
+		$line->setVatRateE6($smallBusiness || $rate === null ? 0 : ScaledDecimal::toInt($rate->rate));
+	}
+
+	/**
+	 * Drafts and the templates of recurring invoices follow the setting "Small
+	 * business" when it changes, so that the lists and the editor show what
+	 * will be invoiced. The day of the supply decides, so drafts for what was
+	 * supplied before the change stay as they are. Left out, and refused by the finalization until they
+	 * are saved again: drafts that take off a down payment, because its VAT
+	 * does not change. Credit notes follow their invoice.
+	 *
+	 * @return int number of documents changed
+	 */
+	public function followTaxSetting(int $companyId): int {
+		return $this->atomic(function () use ($companyId): int {
+			$this->audit->lock($companyId);
+			$company = $this->companies->find($companyId);
+			$changed = 0;
+			foreach (['draft', 'template'] as $status) {
+				foreach ($this->documents->search($companyId, ['invoice', ...Document::PAPERS], $status, null) as $document) {
+					$small = $this->finalizer->isSmallBusiness($company, $document);
+					if ((bool)$document->getSmallBusiness() === $small) {
+						continue;
+					}
+					$lines = $this->lines->findByDocument($companyId, (int)$document->getId());
+					if (count(self::ownLines($lines)) !== count($lines)) {
+						continue;
+					}
+					$document->setSmallBusiness($small);
+					$rates = $this->ratesFor($company, $document, null);
+					foreach ($lines as $line) {
+						$this->setTax($line, $small, $rates, $line->getVatRateKey());
+						$this->lines->update($line);
+					}
+					$this->setTotals($document, $lines);
+					$document->setUpdatedAt($this->time->getTime());
+					$this->documents->update($document);
+					$changed++;
+				}
+			}
+			return $changed;
+		}, $this->db);
+	}
+
+	/** @param list<DocumentLine> $lines */
+	private function setTotals(Document $d, array $lines): void {
+		$vat = new VatBreakdown($d->getCurrency());
+		foreach ($lines as $line) {
+			$vat->addLine($line->getVatCategory(), ScaledDecimal::toString($line->getVatRateE6()), Money::ofMinor($line->getNetAmount(), $d->getCurrency()));
+		}
+		$d->setNetTotal($vat->getNetTotal()->getMinor());
+		$d->setTaxTotal($vat->getTaxTotal()->getMinor());
+		$d->setGrossTotal($vat->getGrossTotal()->getMinor());
+	}
+
 	/** The issued invoice a credit note draft refers to; the finalization insists on one. */
 	private function correctedInvoice(Document $d): ?Document {
 		if ($d->getReferencedDocumentId() === null) {
@@ -640,18 +743,5 @@ class DocumentService {
 			return null;
 		}
 		return $invoice->getType() === 'invoice' && $invoice->getStatus() === 'final' ? $invoice : null;
-	}
-
-	private static function date(Validator $v, string $field): ?string {
-		$value = $v->string($field, false, 10);
-		if ($value === null) {
-			return null;
-		}
-		$parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-		if ($parsed === false || $parsed->format('Y-m-d') !== $value) {
-			$v->addError($field, 'Invalid date');
-			return null;
-		}
-		return $value;
 	}
 }

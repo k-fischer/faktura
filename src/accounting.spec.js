@@ -7,17 +7,17 @@ import { accountGroups, exportWarning } from './accounting.js'
 describe('accountGroups', () => {
 	it('groups the account keys of a chart', () => {
 		const groups = accountGroups(
-			{ debtors: '10000', bank: '1200', revenue_19: '8400', revenue_ic_supply: '8125', expense_office: '4930', bu_input_19: '9' },
+			{ debtors: '10000', bank: '1200', revenue_19: '8400', revenue_ic_supply: '8125', bad_debts_19: '2406', bad_debts_0: '2400', expense_office: '4930', bu_input_19: '9' },
 			[{ key: 'office', label: 'Office' }],
 		)
 		expect(groups.map((g) => g.items.map((i) => i.key))).toEqual([
 			['debtors', 'bank'],
 			['revenue_19', 'revenue_ic_supply'],
-			['expense_office'],
+			['bad_debts_19', 'bad_debts_0', 'expense_office'],
 			['bu_input_19'],
 		])
 		expect(groups[1].items[0].label).toBe('Revenue 19 %')
-		expect(groups[2].items[0].label).toBe('Office')
+		expect(groups[2].items.map((i) => i.label)).toEqual(['Uncollectible invoices 19 %', 'Uncollectible invoices without VAT', 'Office'])
 	})
 
 	it('leaves out empty groups', () => {
@@ -32,7 +32,9 @@ describe('accountGroups', () => {
 describe('warnings about VAT', () => {
 	it('names the document', () => {
 		expect(exportWarning({ code: 'no_tax_key', document: 'E-1 (20 %)' })).toContain('E-1 (20 %)')
+		expect(exportWarning({ code: 'vat_when_refunded', document: 'GS-1' })).toContain('GS-1: the customer had already paid')
 		expect(exportWarning({ code: 'overpaid', document: 'RE-1 (5,00 EUR)' })).toContain('RE-1 (5,00 EUR)')
+		expect(exportWarning({ code: 'overpaid_vat', document: 'RE-1 (119,00 EUR, 19,00 EUR)' })).toContain('RE-1 (119,00 EUR, 19,00 EUR)')
 		expect(exportWarning({ code: 'reverse_charge', document: 'E-3 (Cloud Ltd)' })).toContain('E-3 (Cloud Ltd)')
 		expect(exportWarning({ code: 'foreign_vat_rate', document: 'E-2 (19 %)' })).toContain('E-2 (19 %)')
 	})

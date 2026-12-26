@@ -26,7 +26,10 @@ use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Money\ScaledDecimal;
+use OCA\Faktura\Service\ExpenseParts;
+use OCA\Faktura\Service\InputTax;
 use OCA\Faktura\Service\PaidTaxes;
+use OCA\Faktura\Service\TaxHistory;
 
 /**
  * Turns the finalized documents, booked expenses and payments of a period
@@ -34,11 +37,13 @@ use OCA\Faktura\Service\PaidTaxes;
  *
  * - invoices and credit notes (by issue date): debtor account against the
  *   revenue account of the VAT case, one booking per VAT breakdown line
- * - expenses (by receipt date, reversals by their date): expense account
+ * - expenses (on the day their input tax counts, see InputTax): expense account
  *   against bank or cash; the private share goes to the private account.
  *   With personal creditor accounts the expense is booked against the
  *   supplier's creditor account, and the payment (by payment date) as
- *   creditor against bank or cash
+ *   creditor against bank or cash. Without them this is only done for
+ *   expenses that were booked before they were paid, on the collective
+ *   creditors account
  * - payments (by payment date): bank or cash against the debtor account,
  *   with the invoice number for matching open items
  * - cash income without an invoice: cash against the revenue account, one
@@ -56,12 +61,14 @@ class BookingCollector {
 		private DocumentTaxMapper $taxes,
 		private ExpenseMapper $expenses,
 		private ExpenseLineMapper $expenseLines,
+		private ExpenseParts $expenseParts,
 		private PaymentMapper $payments,
 		private BankAccountMapper $bankAccounts,
 		private CashBookMapper $cashBooks,
 		private CashEntryMapper $cashEntries,
 		private AssetMapper $assets,
 		private PaidTaxes $paidTaxes,
+		private InputTax $inputTax,
 	) {
 	}
 
@@ -83,9 +90,13 @@ class BookingCollector {
 
 		// A down payment becomes revenue when it is paid, as its VAT is due then
 		$paidDown = [];
-		foreach ($this->paidTaxes->between($companyId, $from, $to) as $t) {
-			if ($t['prepayment'] && $t['category'] !== PaidTaxes::EXCESS) {
-				$paidDown[] = ['type' => 'invoice', 'due_date' => null] + $t;
+		$paid = $this->paidTaxes->between($companyId, $from, $to);
+		foreach ($paid as $t) {
+			if ($t['prepayment'] && $t['category'] !== PaidTaxes::EXCESS && !$t['surplus']) {
+				// Paid back with a credit note: negative here, but an open item of its own in RZL
+				$credit = $t['document_id'] !== $t['invoice_id'];
+				$sign = $credit ? -1 : 1;
+				$paidDown[] = ['type' => $credit ? 'credit_note' : 'invoice', 'base' => $sign * $t['base'], 'tax' => $sign * $t['tax'], 'due_date' => null] + $t;
 			}
 		}
 		$issued = array_filter($this->taxes->findIssuedForExport($companyId, $from, $to), static fn (array $row): bool => !$row['prepayment']);
@@ -114,29 +125,32 @@ class BookingCollector {
 			);
 		}
 
-		// Cash discounts go back on the revenue account of the invoice, with their VAT
-		foreach ($this->taxes->findDiscounts($companyId, $from, $to) as $discount) {
-			foreach (PaidTaxes::discountTaxes($discount['taxes'], $discount['amount']) as $t) {
-				$case = $t['category'] === 'E' ? 'small_business' : self::revenueCase($t['category'], (string)($discount['customer']['country_code'] ?? ''), $company);
-				$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', ScaledDecimal::toString($t['rate_e6'])) : 'revenue_' . $case;
-				$gross = $t['base'] + $t['tax'];
-				if ($gross === 0 || !isset($accounts[$key])) {
-					continue; // a missing account is reported with the invoice
-				}
-				$bookings[] = new Booking(
-					kind: 'discount', date: $discount['date'], number: $discount['number'],
-					account: $debtor($discount['customer_id']), contraAccount: $accounts[$key],
-					debit: $gross < 0, amount: abs($gross), net: abs($t['base']), tax: abs($t['tax']),
-					rateE6: $t['rate_e6'], taxType: $t['tax'] !== 0 ? Booking::OUTPUT_TAX : Booking::NO_TAX, vatCase: $case,
-					text: 'Skonto ' . ($discount['customer']['name'] ?? ''),
-					vatId: in_array($case, ['ic_supply', 'rc_eu', 'rc_domestic'], true) ? self::vatId($discount['customer']['vat_id'] ?? null) : null,
-					reference: $discount['number'],
-				);
+		// Cash discounts go back on the revenue account of the invoice, with their VAT. So does what
+		// was written off without VAT, as the VAT return takes it off the same field.
+		foreach ($this->paidTaxes->discounts($companyId, $from, $to) as $t) {
+			$case = $t['category'] === 'E' ? 'small_business' : self::revenueCase($t['category'], $t['buyer_country'], $company);
+			$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', ScaledDecimal::toString($t['rate_e6'])) : 'revenue_' . $case;
+			if ($t['write_off']) {
+				$loss = $case === 'standard' ? str_replace('revenue_', 'bad_debts_', $key) : ($t['category'] === 'E' ? 'bad_debts_0' : $key);
+				$key = isset($accounts[$loss]) ? $loss : $key;
 			}
+			$gross = $t['base'] + $t['tax'];
+			if ($gross === 0 || !isset($accounts[$key])) {
+				continue; // a missing account is reported with the invoice
+			}
+			$bookings[] = new Booking(
+				kind: $t['write_off'] ? 'write_off' : 'discount', date: $t['date'], number: $t['number'],
+				account: $debtor($t['customer_id']), contraAccount: $accounts[$key],
+				debit: $gross < 0, amount: abs($gross), net: abs($t['base']), tax: abs($t['tax']),
+				rateE6: $t['rate_e6'], taxType: $t['tax'] !== 0 ? Booking::OUTPUT_TAX : Booking::NO_TAX, vatCase: $case,
+				text: ($t['write_off'] ? 'Forderungsausfall ' : 'Skonto ') . ($t['customer']['name'] ?? ''),
+				vatId: in_array($case, ['ic_supply', 'rc_eu', 'rc_domestic'], true) ? self::vatId($t['customer']['vat_id'] ?? null) : null,
+				reference: $t['number'], creditNote: $t['document_id'] !== $t['invoice_id'],
+			);
 		}
 
-		$expenses = $this->expenses->findForInputTax($companyId, $from, $to);
-		$byExpense = $this->expenseLines->findByExpenses($companyId, array_map(fn ($e) => (int)$e->getId(), $expenses));
+		$expenses = $this->inputTax->between($company, $from, $to);
+		$linesOf = $this->expenseParts->linesOf($companyId, $expenses);
 		// Assets bought are written off in the asset register, not on the day of the purchase
 		$assetLines = [];
 		foreach ($this->assets->findByCompany($companyId) as $asset) {
@@ -144,25 +158,46 @@ class BookingCollector {
 				$assetLines[$asset->getExpenseLineId()] = true;
 			}
 		}
+		// A cash discount lowers their cost
+		foreach (array_intersect_key($this->expenseLines->findDiscounts($companyId), $assetLines) as $discount) {
+			$assetLines[(int)$discount->getId()] = true;
+		}
 		$cashStart = $this->cashBooks->findOfCompany($companyId)?->getStartDate();
 		// Receipt and payment on different days, one of them since the cash book began
-		$viaTransit = static fn (Expense $e): bool => $cashStart !== null && $e->getPaymentMethod() === 'cash'
-			&& $e->getPaidOn() !== $e->taxDate() && max((string)$e->getPaidOn(), $e->taxDate()) >= $cashStart;
+		$viaTransit = function (Expense $e) use ($company, $cashStart): bool {
+			$day = (string)$this->inputTax->day($company, $e);
+			return $cashStart !== null && $e->getPaymentMethod() === 'cash' && $e->getPaidOn() !== $day && max((string)$e->getPaidOn(), $day) >= $cashStart;
+		};
 		// Reversal of a purchase from before the cash book: moves no cash, see CashLedger::recordExpense()
 		$outsideBook = fn (Expense $e): bool => $cashStart !== null && $e->getPaymentMethod() === 'cash' && $e->getReversesId() !== null
 			&& (string)$e->getPaidOn() >= $cashStart && $this->cashEntries->findByExpense($companyId, (int)$e->getId()) === null;
+		// Booked before it was paid: the debt stands on a creditors account until then
+		$creditorOf = static fn (Expense $e): ?string => $creditor !== null ? $creditor($e) : ($e->isPaidLater() ? $accounts['creditors'] : null);
+		// What clears another expense on the creditors account carries its number, so that the open item is closed
+		$numberOf = function (Expense $e) use ($companyId): string {
+			$other = match ($e->getPaymentMethod()) {
+				Payment::DISCOUNT => $e->getDiscountOfId() ?? $e->getReversesId(),
+				Payment::OFFSET => $e->getReversesId(),
+				default => null,
+			};
+			return (string)($other !== null ? $this->expenses->findInCompany($companyId, $other) : $e)->getNumber();
+		};
 		$unclear = [];
 		foreach ($expenses as $expense) {
-			$date = $expense->taxDate();
+			$date = (string)$this->inputTax->day($company, $expense);
 			$money = $expense->getPaymentMethod() === 'cash' ? $accounts[$viaTransit($expense) || $outsideBook($expense) ? 'cash_transit' : 'cash'] : $accounts['bank'];
-			$contra = $creditor !== null ? $creditor($expense) : $money;
-			foreach ($byExpense[$expense->getId()] ?? [] as $line) {
+			$account = $creditorOf($expense);
+			$contra = $account ?? $money;
+			$number = $numberOf($expense);
+			$lines = $linesOf($expense);
+			$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, (bool)$company->getSmallBusiness());
+			foreach ($lines as $line) {
 				if (self::mayBeReverseCharge($expense, $line, $company)) {
 					$unclear[$expense->getNumber() . ' (' . $expense->getSupplierName() . ')'] = true;
 				}
 				$net = $line->getNet();
 				$tax = $line->getTax();
-				$deductible = ExpenseCalculator::deductibleTax(abs($tax), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), $expense->getDeductibleTax() === 0);
+				$deductible = ExpenseCalculator::deductibleTax(abs($tax), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), $withoutInputTax);
 				if ($deductible > 0) {
 					$business = ExpenseCalculator::businessShare(abs($net), $line->getPrivatePercentE6()) + $deductible;
 					$taxType = Booking::INPUT_TAX;
@@ -177,9 +212,9 @@ class BookingCollector {
 				// Reversals and refunds of a supplier: money or debt goes the other way
 				$negative = $net + $tax < 0;
 				$common = [
-					'date' => $date, 'number' => (string)$expense->getNumber(), 'contraAccount' => $contra, 'debit' => !$negative,
+					'date' => $date, 'number' => $number, 'contraAccount' => $contra, 'debit' => !$negative,
 					'text' => $text, 'vatId' => self::vatId($expense->getSupplierVatId()),
-					'reference' => $expense->getReceiptNumber(), 'reversal' => $negative, 'openItem' => $creditor !== null,
+					'reference' => $expense->getReceiptNumber(), 'reversal' => $negative, 'openItem' => $account !== null,
 					'receipt' => 'expense:' . $expense->getId(),
 				];
 				if ($business !== 0) {
@@ -205,28 +240,26 @@ class BookingCollector {
 			$warnings[] = ['code' => 'reverse_charge', 'document' => $document];
 		}
 
-		if ($creditor !== null) {
-			// Payments clear the creditor; a reversal takes back the payment of the reversed expense
-			foreach ($this->expenses->findPaidForExport($companyId, $from, $to) as $expense) {
-				if ($expense->getGrossTotal() === 0) {
+		foreach ($this->expenseParts->paidBetween($companyId, $from, $to) as $expense) {
+			if ($expense->getGrossTotal() === 0) {
+				continue;
+			}
+			$account = $creditorOf($expense);
+			if ($account !== null) {
+				if (!$expense->movedMoney()) {
 					continue;
 				}
-				$reversal = $expense->getGrossTotal() < 0;
+				// Payments clear the creditor; a reversal takes back the payment of the reversed expense
+				$moved = $expense->getGrossTotal() + ($expense->isPaidLater() && !$expense->isPart ? $this->expenses->findDiscountOf($companyId, (int)$expense->getId())?->getGrossTotal() ?? 0 : 0);
+				$reversal = $moved < 0;
 				$bookings[] = new Booking(
 					kind: 'expense_payment', date: (string)$expense->getPaidOn(), number: (string)$expense->getNumber(),
-					account: $expense->getPaymentMethod() === 'cash' ? $accounts[$outsideBook($expense) ? 'cash_transit' : 'cash'] : $accounts['bank'], contraAccount: $creditor($expense),
-					debit: $reversal, amount: abs($expense->getGrossTotal()), net: abs($expense->getGrossTotal()), tax: 0, rateE6: 0,
+					account: $expense->getPaymentMethod() === 'cash' ? $accounts[$outsideBook($expense) ? 'cash_transit' : 'cash'] : $accounts['bank'], contraAccount: $account,
+					debit: $reversal, amount: abs($moved), net: abs($moved), tax: 0, rateE6: 0,
 					taxType: Booking::NO_TAX, vatCase: 'standard', text: $expense->getSupplierName(),
 					reference: $expense->getReceiptNumber(), reversal: $reversal,
 				);
-			}
-		}
-
-		if ($creditor === null) {
-			foreach ($this->expenses->findPaidForExport($companyId, $from, $to) as $expense) {
-				if ($expense->getGrossTotal() === 0 || !$viaTransit($expense) || $outsideBook($expense)) {
-					continue;
-				}
+			} elseif ($viaTransit($expense) && !$outsideBook($expense)) {
 				$bookings[] = new Booking(
 					kind: 'cash', date: (string)$expense->getPaidOn(), number: (string)$expense->getNumber(),
 					account: $accounts['cash'], contraAccount: $accounts['cash_transit'], debit: $expense->getGrossTotal() < 0,
@@ -241,7 +274,7 @@ class BookingCollector {
 			if ($entry->getType() === CashTypes::INCOME) {
 				foreach ($entry->taxRows() as $t) {
 					$rate = ScaledDecimal::toString($t['rate_e6']);
-					$case = $t['rate_e6'] > 0 ? 'standard' : self::revenueCase($t['category'] ?? 'E', '', $company);
+					$case = $t['rate_e6'] > 0 ? 'standard' : self::revenueCase($t['category'] ?? 'E', '', $company, $entry->getEntryDate());
 					$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', $rate) : 'revenue_' . $case;
 					$gross = $t['net'] + $t['tax'];
 					if ($gross === 0) {
@@ -288,36 +321,44 @@ class BookingCollector {
 			}
 		}
 		foreach ($this->payments->findForExport($companyId, $from, $to) as $p) {
-			if ($p['amount'] === 0 || $p['method'] === Payment::DISCOUNT) {
+			if ($p['amount'] === 0 || in_array($p['method'], Payment::NO_MONEY, true)) {
 				continue;
 			}
 			$bookings[] = new Booking(
-				kind: 'payment', date: $p['paid_on'], number: (string)$p['number'],
-				account: $p['method'] === 'cash' ? $accounts['cash'] : ($ledger[$p['bank_account_id'] ?? 0] ?? $accounts['bank']), contraAccount: $debtor($p['customer_id']),
+				kind: $p['method'] === Payment::OFFSET ? 'offset' : 'payment', date: $p['paid_on'], number: (string)$p['number'],
+				// Set off against another invoice: no money, both bookings cancel out on the transit account
+				account: $p['method'] === Payment::OFFSET ? $accounts['cash_transit'] : ($p['method'] === 'cash' ? $accounts['cash'] : ($ledger[$p['bank_account_id'] ?? 0] ?? $accounts['bank'])), contraAccount: $debtor($p['customer_id']),
 				// Return debits and reversed cash payments are negative: money out again
 				debit: ($p['type'] !== 'credit_note') === ($p['amount'] > 0), amount: abs($p['amount']), net: abs($p['amount']), tax: 0, rateE6: 0,
 				taxType: Booking::NO_TAX, vatCase: 'standard', text: (string)($p['customer']['name'] ?? ''),
-				reference: $p['number'],
+				reference: $p['number'], creditNote: $p['type'] === 'credit_note',
 			);
 		}
 
-		// Paid more than invoiced: no VAT, stays open on the debtor until the tax advisor clears it
-		$excess = [];
-		foreach ($this->paidTaxes->between($companyId, $from, $to) as $t) {
+		// Paid more than invoiced: stays open on the debtor until it is paid back or the tax advisor clears it
+		$excess = $surplus = $vat = [];
+		foreach ($paid as $t) {
 			if ($t['category'] === PaidTaxes::EXCESS) {
 				$excess[$t['number']] = ($excess[$t['number']] ?? 0) + $t['base'];
+			} elseif ($t['surplus']) {
+				$surplus[$t['number']] = ($surplus[$t['number']] ?? 0) + $t['base'] + $t['tax'];
+				$vat[$t['number']] = ($vat[$t['number']] ?? 0) + $t['tax'];
 			}
 		}
+		$euro = static fn (int $cents): string => number_format($cents / 100, 2, ',', '.') . ' EUR';
 		foreach (array_filter($excess) as $number => $amount) {
-			$warnings[] = ['code' => 'overpaid', 'document' => $number . ' (' . number_format($amount / 100, 2, ',', '.') . ' EUR)'];
+			$warnings[] = ['code' => 'overpaid', 'document' => $number . ' (' . $euro($amount) . ')'];
+		}
+		foreach (array_filter($surplus) as $number => $amount) {
+			$warnings[] = ['code' => 'overpaid_vat', 'document' => $number . ' (' . $euro($amount) . ', ' . $euro($vat[$number]) . ')'];
 		}
 
 		usort($bookings, static fn (Booking $a, Booking $b) => [$a->date, self::order($a->kind), $a->number] <=> [$b->date, self::order($b->kind), $b->number]);
 		return ['bookings' => $bookings, 'warnings' => $warnings];
 	}
 
-	/** VAT case of a revenue line (EN 16931 VAT category). */
-	public static function revenueCase(string $category, string $buyerCountry, Company $company): string {
+	/** VAT case of a revenue line (EN 16931 VAT category); $day: whether the company was a small business then, null: now. */
+	public static function revenueCase(string $category, string $buyerCountry, Company $company, ?string $day = null): string {
 		return match ($category) {
 			'S' => 'standard',
 			'K' => 'ic_supply',
@@ -328,7 +369,7 @@ class BookingCollector {
 				!AbstractCountryModule::isEuCountry($buyerCountry) => 'not_taxable',
 				default => 'rc_eu',
 			},
-			'E' => $company->getSmallBusiness() ? 'small_business' : 'exempt',
+			'E' => ($day === null ? $company->getSmallBusiness() : TaxHistory::smallBusinessOn($company, $day)) ? 'small_business' : 'exempt',
 			'O' => 'not_taxable',
 			'Z' => 'zero_rate',
 			default => 'exempt',
@@ -361,7 +402,8 @@ class BookingCollector {
 		return is_string($value) && $value !== '' ? strtoupper((string)preg_replace('/\s+/', '', $value)) : null;
 	}
 
+	/** A cash discount comes before its payment: RZL only clears the invoice in this order. */
 	private static function order(string $kind): int {
-		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'payment' => 4, 'discount' => 5, 'expense_payment' => 6, 'cash' => 7][$kind] ?? 9;
+		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'discount' => 4, 'write_off' => 4, 'payment' => 5, 'offset' => 5, 'expense_payment' => 6, 'cash' => 7][$kind] ?? 9;
 	}
 }

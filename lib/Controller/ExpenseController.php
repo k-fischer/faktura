@@ -11,6 +11,7 @@ use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\ReceiptScanService;
+use OCA\Faktura\Service\TurnOfYearService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -37,6 +38,7 @@ class ExpenseController extends Controller {
 		private ExpenseService $expenses,
 		private ReceiptScanService $scans,
 		private ExpenseImportService $imports,
+		private TurnOfYearService $turnOfYear,
 		private IUserSession $session,
 	) {
 		parent::__construct(Application::APP_ID, $request);
@@ -116,18 +118,44 @@ class ExpenseController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'DELETE', url: '/api/companies/{companyId}/expenses/{id}')]
-	public function destroy(int $companyId, int $id): Response {
-		return $this->handle(function () use ($companyId, $id): array {
-			$this->expenses->delete($this->userId(), $companyId, $id);
+	public function destroy(int $companyId, int $id, ?string $revision = null): Response {
+		return $this->handle(function () use ($companyId, $id, $revision): array {
+			$this->expenses->delete($this->userId(), $companyId, $id, $revision);
 			return [];
 		});
 	}
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/expenses/{id}/book')]
-	public function book(int $companyId, int $id): Response {
+	public function book(int $companyId, int $id, ?string $revision = null, bool $unpaid = false): Response {
+		return $this->handle(function () use ($companyId, $id, $revision, $unpaid): array {
+			$this->expenses->book($this->userId(), $companyId, $id, revision: $revision, unpaid: $unpaid);
+			return $this->expenses->get($this->userId(), $companyId, $id);
+		});
+	}
+
+	/** Booked expenses that are not paid yet. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/unpaid-expenses')]
+	public function unpaid(int $companyId): Response {
+		return $this->handle(fn () => $this->expenses->unpaid($this->userId(), $companyId));
+	}
+
+	/** Adds the payment of an expense that was booked unpaid: paidOn, paymentMethod, amount, discount. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/expenses/{id}/payment')]
+	public function pay(int $companyId, int $id): Response {
 		return $this->handle(function () use ($companyId, $id): array {
-			$this->expenses->book($this->userId(), $companyId, $id);
+			$this->expenses->pay($this->userId(), $companyId, $id, $this->request->getParams());
+			return $this->expenses->get($this->userId(), $companyId, $id);
+		});
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/companies/{companyId}/expenses/{id}/payment')]
+	public function unpay(int $companyId, int $id): Response {
+		return $this->handle(function () use ($companyId, $id): array {
+			$this->expenses->unpay($this->userId(), $companyId, $id);
 			return $this->expenses->get($this->userId(), $companyId, $id);
 		});
 	}
@@ -139,6 +167,16 @@ class ExpenseController extends Controller {
 			$reversal = $this->expenses->reverse($this->userId(), $companyId, $id, $date ?: null, $reason ?: null);
 			return $this->expenses->get($this->userId(), $companyId, (int)$reversal->getId());
 		}, Http::STATUS_CREATED);
+	}
+
+	/** Year in which a payment around the turn of the year counts; without "year" the year of the payment again. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/companies/{companyId}/expenses/{id}/count-year')]
+	public function countYear(int $companyId, int $id, ?int $year = null): Response {
+		return $this->handle(function () use ($companyId, $id, $year): array {
+			$this->turnOfYear->choose($this->userId(), $companyId, $id, $year);
+			return $this->expenses->get($this->userId(), $companyId, $id);
+		});
 	}
 
 	#[NoAdminRequired]

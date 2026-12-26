@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Db;
 
+use OCA\Faktura\Service\TaxHistory;
 use OCP\AppFramework\Db\Entity;
 
 /**
@@ -44,10 +45,18 @@ use OCP\AppFramework\Db\Entity;
  * @method void setSmallBusiness(?bool $smallBusiness)
  * @method ?bool getVatCashBasis() VAT due on payment (Ist) instead of invoice (Soll)
  * @method void setVatCashBasis(?bool $vatCashBasis)
+ * @method ?string getInputTaxYears() years with input tax by receipt date in spite of cash-basis VAT, "2026, 2027", see Service\InputTax
+ * @method void setInputTaxYears(?string $inputTaxYears)
  * @method ?bool getShowVatReturn() show the advance VAT return although the company is a small business
  * @method void setShowVatReturn(?bool $showVatReturn)
  * @method ?bool getCashBook() offer the cash book; a book already started goes on without it
  * @method void setCashBook(?bool $cashBook)
+ * @method ?string getBusinessStart() Y-m-d, first day of the business
+ * @method void setBusinessStart(?string $businessStart)
+ * @method ?string getSmallBusinessChecked() JSON, see SmallBusinessMonitor
+ * @method void setSmallBusinessChecked(?string $smallBusinessChecked)
+ * @method ?string getTaxChanges() JSON, see Service\TaxHistory
+ * @method void setTaxChanges(?string $taxChanges)
  * @method string getCurrency()
  * @method void setCurrency(string $currency)
  * @method ?string getIban()
@@ -114,8 +123,12 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $registerCourt = null;
 	protected ?bool $smallBusiness = false;
 	protected ?bool $vatCashBasis = false;
+	protected ?string $inputTaxYears = null;
 	protected ?bool $showVatReturn = false;
 	protected ?bool $cashBook = false;
+	protected ?string $businessStart = null;
+	protected ?string $smallBusinessChecked = null;
+	protected ?string $taxChanges = null;
 	protected string $currency = '';
 	protected ?string $iban = null;
 	protected ?string $bic = null;
@@ -158,8 +171,12 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('registerCourt', 'string');
 		$this->addType('smallBusiness', 'boolean');
 		$this->addType('vatCashBasis', 'boolean');
+		$this->addType('inputTaxYears', 'string');
 		$this->addType('showVatReturn', 'boolean');
 		$this->addType('cashBook', 'boolean');
+		$this->addType('businessStart', 'string');
+		$this->addType('smallBusinessChecked', 'string');
+		$this->addType('taxChanges', 'string');
 		$this->addType('currency', 'string');
 		$this->addType('iban', 'string');
 		$this->addType('bic', 'string');
@@ -190,10 +207,12 @@ class Company extends Entity implements \JsonSerializable {
 		$data = ['id' => $this->getId()];
 		foreach (array_keys($this->getFieldTypes()) as $field) {
 			// these have their own endpoints; the mail password never leaves the server
-			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState', 'bankSyncSettings', 'bankSyncSecret', 'documentTexts'], true)) {
+			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState', 'bankSyncSettings', 'bankSyncSecret', 'documentTexts', 'smallBusinessChecked', 'taxChanges'], true)) {
 				$data[$field] = $this->$field;
 			}
 		}
+		$data['smallBusinessSince'] = TaxHistory::since($this, TaxHistory::SMALL_BUSINESS);
+		$data['vatCashBasisSince'] = TaxHistory::since($this, TaxHistory::CASH_BASIS);
 		return $data;
 	}
 }

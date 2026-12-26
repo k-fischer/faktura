@@ -341,6 +341,33 @@ final class DirectDebitServiceTest extends TestCase {
 		self::assertSame('open', $this->reload($a)->getPaymentStatus(), 'rolled back');
 	}
 
+	public function testDraftSaysThatTheCashDiscountFallsAway(): void {
+		$create = fn (array $data = [], string $status = 'draft'): Document => $this->documents->create(self::USER, $this->companyId, $data + [
+			'type' => 'invoice', 'customerId' => $this->customerId, 'discountPercent' => '2', 'discountDays' => 10,
+			'lines' => [['name' => 'Wartung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '100', 'vatRateKey' => 'standard']],
+		], $status);
+		$hints = fn (Document $d): array => $this->documents->check(self::USER, $this->companyId, (int)$d->getId())['hints'];
+		$draft = $create();
+		self::assertFalse($this->documents->collectedByDirectDebit($draft));
+		self::assertSame([], $hints($draft));
+
+		$this->mandate();
+		self::assertTrue($this->documents->collectedByDirectDebit($draft));
+		self::assertTrue($this->documents->collectedByDirectDebit($create([], 'template')));
+		self::assertFalse($this->documents->collectedByDirectDebit($create(['type' => 'quote'])));
+		self::assertFalse($this->documents->collectedByDirectDebit($create(['customerId' => null])));
+		self::assertSame([['kind' => 'direct_debit', 'discount' => 240]], $hints($draft));
+		$final = $this->documents->finalize(self::USER, $this->companyId, $draft->getId());
+		self::assertNull($final->getDiscountPercentE6());
+		self::assertFalse($this->documents->collectedByDirectDebit($final), 'only for drafts');
+
+		// By transfer the discount stays, and nothing is to be said
+		$transfer = $create(['paymentMeans' => 'transfer']);
+		self::assertSame([], $hints($transfer));
+		self::assertNotNull($this->documents->finalize(self::USER, $this->companyId, $transfer->getId())->getDiscountPercentE6());
+		self::assertSame([], $hints($create(['discountPercent' => null, 'discountDays' => null])));
+	}
+
 	public function testPaymentMeansPerInvoice(): void {
 		// Direct debit asked for, but no mandate yet: finalizing fails
 		try {
@@ -563,6 +590,31 @@ final class DirectDebitServiceTest extends TestCase {
 		$bank->import(self::USER, $this->companyId, 'later.xml', self::statement(['2026-12-15', '120.00', 'CRDT', 'NOTPROVIDED', 'Beispiel GmbH ' . $a->getNumber()]));
 		self::assertCount(1, $bank->entries(self::USER, $this->companyId, 'open'), 'only the old credit is left');
 		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
+	}
+
+	/** Written off, collected after all and returned: the loss is back, and nothing in a pending file is written off. */
+	public function testWrittenOffInvoice(): void {
+		$payments = Server::get(PaymentService::class);
+		$input = ['writtenOffOn' => self::date('+0 days'), 'reason' => 'Insolvenz'];
+		$this->mandate();
+		$a = $this->invoice('100');
+		$run = $this->debits->create(self::USER, $this->companyId, ['documentIds' => [$a->getId()], 'collectionDate' => self::businessDay(3)]);
+		try {
+			$payments->writeOff(self::USER, $this->companyId, (int)$a->getId(), $input);
+			self::fail('The file may still bring the money');
+		} catch (FinalizationException $e) {
+			self::assertStringContainsString('direct debit', $e->getMessage());
+		}
+		$this->debits->cancel(self::USER, $this->companyId, $run['id']);
+		$payments->writeOff(self::USER, $this->companyId, (int)$a->getId(), $input);
+		self::assertSame([], $this->debits->candidates(self::USER, $this->companyId, self::businessDay(3))['items']);
+
+		// Transferred and returned by the bank
+		$paid = $payments->add(self::USER, $this->companyId, (int)$a->getId(), ['amount' => '50', 'paidOn' => self::date('+0 days')]);
+		self::assertSame(7000, $this->reload($a)->getWrittenOff());
+		$payments->record($this->companyId, (int)$a->getId(), -5000, self::date('+0 days'), 'transfer', 'SEPA return MD06', null, self::USER);
+		self::assertSame([12000, 'paid', 0], [$this->reload($a)->getWrittenOff(), $this->reload($a)->getPaymentStatus(), $this->reload($a)->getOverpaid()]);
+		self::assertNotNull($paid->getId());
 	}
 
 	public function testBookAsPaidLeavesReturnedInvoicesOpen(): void {

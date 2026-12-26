@@ -30,7 +30,17 @@ use OCP\AppFramework\Db\Entity;
  * @method void setReceiptDate(?string $receiptDate)
  * @method ?string getPaidOn() "Y-m-d", decides the year (cash basis)
  * @method void setPaidOn(?string $paidOn)
- * @method ?string getPaymentMethod()
+ * @method ?int getCountYear() year a payment around the turn of the year counts in, null: not chosen
+ * @method void setCountYear(?int $countYear)
+ * @method ?string getDueOn() "Y-m-d", last day to pay the supplier
+ * @method void setDueOn(?string $dueOn)
+ * @method ?int getPaidAt() time the payment was added to the booked expense, null: paid when it was booked, or not paid
+ * @method void setPaidAt(?int $paidAt)
+ * @method ?int getDiscountOfId() booked expense this one is the cash discount of
+ * @method void setDiscountOfId(?int $discountOfId)
+ * @method ?int getInputTaxRule() see InputTax; null: booked before version 0.13.0
+ * @method void setInputTaxRule(?int $inputTaxRule)
+ * @method ?string getPaymentMethod() Payment::METHODS; OFFSET: reversed without having been paid, DISCOUNT: cash discount
  * @method void setPaymentMethod(?string $paymentMethod)
  * @method string getCurrency()
  * @method void setCurrency(string $currency)
@@ -79,6 +89,11 @@ class Expense extends Entity implements \JsonSerializable {
 	protected ?string $receiptNumber = null;
 	protected ?string $receiptDate = null;
 	protected ?string $paidOn = null;
+	protected ?int $countYear = null;
+	protected ?string $dueOn = null;
+	protected ?int $paidAt = null;
+	protected ?int $discountOfId = null;
+	protected ?int $inputTaxRule = null;
 	protected ?string $paymentMethod = null;
 	protected string $currency = 'EUR';
 	protected int $netTotal = 0;
@@ -99,6 +114,13 @@ class Expense extends Entity implements \JsonSerializable {
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
 
+	/** Only set by Service\ExpenseParts, never stored: the share of one payment, and its lines */
+	public bool $isPart = false;
+	/** @var ?list<ExpenseLine> */
+	public ?array $lines = null;
+	/** Cents still to pay, set for lists of unpaid expenses */
+	public ?int $open = null;
+
 	public function __construct() {
 		$this->addType('companyId', 'integer');
 		$this->addType('number', 'string');
@@ -109,6 +131,11 @@ class Expense extends Entity implements \JsonSerializable {
 		$this->addType('receiptNumber', 'string');
 		$this->addType('receiptDate', 'string');
 		$this->addType('paidOn', 'string');
+		$this->addType('countYear', 'integer');
+		$this->addType('dueOn', 'string');
+		$this->addType('paidAt', 'integer');
+		$this->addType('discountOfId', 'integer');
+		$this->addType('inputTaxRule', 'integer');
 		$this->addType('paymentMethod', 'string');
 		$this->addType('currency', 'string');
 		$this->addType('netTotal', 'integer');
@@ -137,16 +164,27 @@ class Expense extends Entity implements \JsonSerializable {
 				$data[$field] = $this->$field;
 			}
 		}
-		foreach (['receiptDate', 'paidOn', 'fixedCostDue'] as $date) {
+		foreach (['receiptDate', 'paidOn', 'dueOn', 'fixedCostDue'] as $date) {
 			if (isset($data[$date]) && is_string($data[$date])) {
 				$data[$date] = substr($data[$date], 0, 10);
 			}
 		}
-		return $data;
+		return $this->open === null ? $data : $data + ['open' => $this->open];
+	}
+
+	/** Booked before it was paid: the payment is missing or was added later. */
+	public function isPaidLater(): bool {
+		return $this->status === 'booked' && ($this->paidOn === null || $this->paidAt !== null);
+	}
+
+	/** Whether its payment moved money: not when it was reversed unpaid, and not for a cash discount. */
+	public function movedMoney(): bool {
+		return $this->paidOn !== null && !in_array($this->paymentMethod, [Payment::OFFSET, Payment::DISCOUNT], true);
 	}
 
 	/**
-	 * Day on which the input tax counts: the receipt date, for a reversal its
+	 * Day on which the input tax counts, unless it depends on the payment (see
+	 * InputTax::day()): the receipt date, for a reversal its
 	 * own day. It never takes back input tax before the receipt counted.
 	 */
 	public function taxDate(): string {

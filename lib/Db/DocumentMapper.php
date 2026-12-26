@@ -30,6 +30,22 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $count;
 	}
 
+	/** Whether a document of any company has this file as its PDF or e-invoice. */
+	public function hasFile(int $fileId): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->orX(
+				$qb->expr()->eq('pdf_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)),
+				$qb->expr()->eq('xml_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)),
+			))
+			->setMaxResults(1);
+		$result = $qb->executeQuery();
+		$found = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $found;
+	}
+
 	/**
 	 * Newest first. $query matches the number, title and customer snapshot
 	 * (drafts have no snapshot yet; the service filters those by name).
@@ -69,6 +85,36 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** @return list<Document> down payment invoices issued before the given day, or reported before it */
+	public function findDownPayments(int $companyId, string $before): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('invoice')))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->eq('prepayment', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->lt('issue_date', $qb->createNamedParameter($before)),
+				$qb->expr()->lt('vat_month', $qb->createNamedParameter(substr($before, 0, 7))),
+			))
+			->orderBy('issue_date', 'ASC')->addOrderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/** @return list<int> down payment invoices with a chosen month of the VAT return */
+	public function findIdsWithVatMonth(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('vat_month'));
+		$result = $qb->executeQuery();
+		$ids = array_map(static fn (array $row): int => (int)$row['id'], $result->fetchAll());
+		$result->closeCursor();
+		return $ids;
+	}
+
 	/**
 	 * Finalized credit notes that correct the given invoice.
 	 *
@@ -82,7 +128,75 @@ class DocumentMapper extends CompanyScopedMapper {
 			->andWhere($qb->expr()->eq('referenced_document_id', $qb->createNamedParameter($invoiceId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('credit_note')))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
-			->orderBy('id', 'ASC');
+			// As in DocumentTaxMapper::findSettlements(): the last one takes a cash discount back
+			->orderBy('issue_date', 'ASC')->addOrderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Invoices with a cash discount and a finalized credit note.
+	 *
+	 * @param ?int $companyId null: of all companies
+	 * @return list<array{company_id: int, id: int}>
+	 */
+	public function findCorrectedWithDiscount(?int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct(['p.company_id', 'p.document_id'])
+			->from('faktura_payments', 'p')
+			->innerJoin('p', $this->getTableName(), 'c', $qb->expr()->andX(
+				$qb->expr()->eq('c.company_id', 'p.company_id'),
+				$qb->expr()->eq('c.referenced_document_id', 'p.document_id'),
+			))
+			->where($qb->expr()->eq('p.method', $qb->createNamedParameter(Payment::DISCOUNT)))
+			->andWhere($qb->expr()->eq('c.type', $qb->createNamedParameter('credit_note')))
+			->andWhere($qb->expr()->eq('c.status', $qb->createNamedParameter('final')));
+		if ($companyId !== null) {
+			$qb->andWhere($qb->expr()->eq('p.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		}
+		$result = $qb->executeQuery();
+		$rows = [];
+		while ($row = $result->fetch()) {
+			$rows[] = ['company_id' => (int)$row['company_id'], 'id' => (int)$row['document_id']];
+		}
+		$result->closeCursor();
+		return $rows;
+	}
+
+	/** @return list<array{company_id: int, id: int}> invoices with more payments and cash discounts than their total */
+	public function findPaidBeyond(?int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('d.company_id', 'd.id')
+			->from($this->getTableName(), 'd')
+			->innerJoin('d', 'faktura_payments', 'p', $qb->expr()->andX(
+				$qb->expr()->eq('p.company_id', 'd.company_id'),
+				$qb->expr()->eq('p.document_id', 'd.id'),
+			))
+			->where($qb->expr()->eq('d.type', $qb->createNamedParameter('invoice')))
+			->andWhere($qb->expr()->eq('d.status', $qb->createNamedParameter('final')))
+			->groupBy('d.company_id', 'd.id', 'd.gross_total')
+			->having($qb->expr()->gt($qb->func()->sum('p.amount'), 'd.gross_total'));
+		if ($companyId !== null) {
+			$qb->andWhere($qb->expr()->eq('d.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		}
+		$result = $qb->executeQuery();
+		$rows = [];
+		while ($row = $result->fetch()) {
+			$rows[] = ['company_id' => (int)$row['company_id'], 'id' => (int)$row['id']];
+		}
+		$result->closeCursor();
+		return $rows;
+	}
+
+	/** @return list<Document> invoices on which the customer has paid too much */
+	public function findOverpaid(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('invoice')))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->gt('overpaid', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->orderBy('issue_date', 'ASC')->addOrderBy('id', 'ASC');
 		return $this->findEntities($qb);
 	}
 
@@ -106,27 +220,58 @@ class DocumentMapper extends CompanyScopedMapper {
 	}
 
 	/**
-	 * Sum of finalized invoices minus finalized credit notes issued in the
-	 * given year, in cents.
+	 * Net sum of finalized invoices minus finalized credit notes for supplies
+	 * made in the given year, in cents. Without a date of supply on the
+	 * document, its own date counts.
 	 */
-	public function sumFinalForYear(int $companyId, int $year): int {
+	public function sumSuppliedInYear(int $companyId, int $year): int {
+		return array_sum($this->sumSuppliedByDay($companyId, $year));
+	}
+
+	/** @return array<string, int> net amount by day of the supply (Y-m-d) in cents, ascending, see sumSuppliedInYear() */
+	public function sumSuppliedByDay(int $companyId, int $year): array {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('type')
-			->selectAlias($qb->func()->sum('gross_total'), 'total')
+		$supplied = $qb->createFunction('COALESCE(' . $qb->getColumnName('service_date_to') . ', ' . $qb->getColumnName('service_date_from') . ', ' . $qb->getColumnName('issue_date') . ')');
+		$qb->select('type', 'net_total')
+			->selectAlias($supplied, 'supplied')
 			->from($this->getTableName())
 			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
 			->andWhere($qb->expr()->in('type', $qb->createNamedParameter(['invoice', 'credit_note'], IQueryBuilder::PARAM_STR_ARRAY)))
-			->andWhere($qb->expr()->gte('issue_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
-			->andWhere($qb->expr()->lt('issue_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))))
-			->groupBy('type');
+			->andWhere($qb->expr()->gte($supplied, $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
+			->andWhere($qb->expr()->lt($supplied, $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))));
 		$result = $qb->executeQuery();
-		$sum = 0;
+		$days = [];
 		while ($row = $result->fetch()) {
-			$sum += ($row['type'] === 'credit_note' ? -1 : 1) * (int)$row['total'];
+			$day = substr((string)$row['supplied'], 0, 10);
+			$days[$day] = ($days[$day] ?? 0) + ($row['type'] === 'credit_note' ? -1 : 1) * (int)$row['net_total'];
 		}
 		$result->closeCursor();
-		return $sum;
+		ksort($days);
+		return $days;
+	}
+
+	/**
+	 * Day of the supply of each issued invoice, or of the invoice if that is
+	 * earlier or no other day is known.
+	 *
+	 * @return array<int, string> by document id, Y-m-d
+	 */
+	public function findSupplyDays(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id', 'issue_date', 'service_date_from', 'service_date_to')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('invoice')));
+		$result = $qb->executeQuery();
+		$days = [];
+		while ($row = $result->fetch()) {
+			$issued = substr((string)$row['issue_date'], 0, 10);
+			$days[(int)$row['id']] = min($issued, substr((string)($row['service_date_to'] ?? $row['service_date_from'] ?? $issued), 0, 10));
+		}
+		$result->closeCursor();
+		return $days;
 	}
 
 	/** The issued document of a type with the latest date, of one year or of all. */
@@ -165,8 +310,26 @@ class DocumentMapper extends CompanyScopedMapper {
 	}
 
 	/**
+	 * Invoices with nothing left to pay because the rest was written off: the
+	 * customer may still pay.
+	 *
+	 * @return list<Document>
+	 */
+	public function findWrittenOff(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->eq('payment_status', $qb->createNamedParameter('paid')))
+			->andWhere($qb->expr()->gt('written_off', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->orderBy('issue_date', 'ASC')->addOrderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/**
 	 * Issued invoices and credit notes with nothing left to pay, only with
-	 * the columns the bank matching needs.
+	 * the columns the bank matching needs. Without what was written off.
 	 *
 	 * @return list<Document>
 	 */
@@ -178,6 +341,7 @@ class DocumentMapper extends CompanyScopedMapper {
 			->andWhere($qb->expr()->in('type', $qb->createNamedParameter(['invoice', 'credit_note'], IQueryBuilder::PARAM_STR_ARRAY)))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
 			->andWhere($qb->expr()->eq('payment_status', $qb->createNamedParameter('paid')))
+			->andWhere($qb->expr()->eq('written_off', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
 			->orderBy('id', 'ASC');
 		return $this->findEntities($qb);
 	}

@@ -40,6 +40,16 @@ use OCP\AppFramework\Db\Entity;
  * @method void setDiscountDays(?int $discountDays)
  * @method ?bool getPrepayment() down payment invoice
  * @method void setPrepayment(?bool $prepayment)
+ * @method ?string getVatMonth() "Y-m", chosen month of the VAT return of a down payment
+ * @method void setVatMonth(?string $vatMonth)
+ * @method int getOverpaid() cents paid beyond the total, without fees and interest
+ * @method void setOverpaid(int $overpaid)
+ * @method int getOverpaidKept() cents of it that are kept: up to this amount the invoice is not shown as overpaid
+ * @method void setOverpaidKept(int $overpaidKept)
+ * @method int getWrittenOff() cents written off as uncollectible and not paid after all; part of paidTotal
+ * @method void setWrittenOff(int $writtenOff)
+ * @method ?int getPaidCharges() cents of the money paid beyond the total that are reminder fees and default interest, as chosen by the user; null: what the reminders asked for
+ * @method void setPaidCharges(?int $paidCharges)
  * @method ?int getSourceDocumentId() quote or order confirmation this document was made from
  * @method void setSourceDocumentId(?int $sourceDocumentId)
  * @method string getCurrency()
@@ -117,6 +127,11 @@ class Document extends Entity implements \JsonSerializable {
 	protected ?int $discountPercentE6 = null;
 	protected ?int $discountDays = null;
 	protected ?bool $prepayment = false;
+	protected ?string $vatMonth = null;
+	protected int $overpaid = 0;
+	protected int $overpaidKept = 0;
+	protected int $writtenOff = 0;
+	protected ?int $paidCharges = null;
 	protected ?int $sourceDocumentId = null;
 	protected string $currency = '';
 	protected string $countryCode = '';
@@ -162,6 +177,11 @@ class Document extends Entity implements \JsonSerializable {
 		$this->addType('discountPercentE6', 'integer');
 		$this->addType('discountDays', 'integer');
 		$this->addType('prepayment', 'boolean');
+		$this->addType('vatMonth', 'string');
+		$this->addType('overpaid', 'integer');
+		$this->addType('overpaidKept', 'integer');
+		$this->addType('writtenOff', 'integer');
+		$this->addType('paidCharges', 'integer');
 		$this->addType('sourceDocumentId', 'integer');
 		$this->addType('currency', 'string');
 		$this->addType('countryCode', 'string');

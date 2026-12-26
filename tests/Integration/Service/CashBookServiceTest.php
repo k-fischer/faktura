@@ -194,7 +194,10 @@ final class CashBookServiceTest extends TestCase {
 		$this->pay($invoice, '19', $this->m2 . '-20'); // before the start: part of the opening balance
 		$this->expense('30', $this->m1 . '-05');
 		$this->pay($invoice, '50', $this->m1 . '-05');
+		$payments = Server::get(PaymentService::class);
+		self::assertNull($payments->cashBookStart(self::USER, $this->companyId));
 		$this->start('10', $this->m1 . '-01');
+		self::assertSame($this->m1 . '-01', $payments->cashBookStart(self::USER, $this->companyId));
 
 		$month = $this->month($this->m1);
 		self::assertSame([5000, -3000], array_column($month['entries'], 'amount'));
@@ -254,6 +257,21 @@ final class CashBookServiceTest extends TestCase {
 		self::assertSame([true, false], array_column($month['entries'], 'reversed'));
 		self::assertSame([0, 0, []], [$month['income'], $month['expenses'], array_filter($month['taxes'], static fn ($t) => $t['net'] !== 0)]);
 		$this->assertRefused('payment', fn () => $payments->reverse(self::USER, $this->companyId, (int)$invoice->getId(), $id, null, 'Tippfehler'));
+	}
+
+	public function testCashRefundOfAnInvoicePaidTooMuch(): void {
+		$this->start();
+		$payments = Server::get(PaymentService::class);
+		$invoice = $this->invoice('100');
+		$this->pay($invoice, '129', $this->m1 . '-10');
+		$refund = $payments->add(self::USER, $this->companyId, (int)$invoice->getId(), ['amount' => '10', 'paidOn' => $this->m1 . '-12', 'method' => 'cash', 'refund' => true]);
+		$entry = $this->month($this->m1)['entries'][1];
+		self::assertSame(-1000, $entry['amount']);
+		self::assertStringStartsWith('Rückzahlung Rechnung ', $entry['text']);
+		$overpaid = fn (): int => Server::get(DocumentService::class)->get(self::USER, $this->companyId, (int)$invoice->getId())['document']->getOverpaid();
+		self::assertSame(0, $overpaid());
+		$payments->reverse(self::USER, $this->companyId, (int)$invoice->getId(), (int)$refund->getId(), null, 'Tippfehler');
+		self::assertSame(1000, $overpaid());
 	}
 
 	public function testReversalsFromTheBook(): void {
@@ -739,6 +757,83 @@ final class CashBookServiceTest extends TestCase {
 	}
 
 	/** Each count comes with the balance its day has now. */
+	/** @return array<string, string> amounts of the daily cash report by label */
+	private function dayReport(): array {
+		$month = $this->month();
+		$entries = array_values(array_filter($month['entries'], fn (array $e): bool => $e['date'] === $this->today));
+		$model = Server::get(CashBookPdf::class)->dayModel(Server::get(CompanyMapper::class)->find($this->companyId), $this->today, [
+			'opening' => $entries[0]['balance'] - $entries[0]['amount'], 'closingBalance' => end($entries)['balance'], 'entries' => $entries,
+		], end($month['counts']));
+		self::assertStringStartsWith('%PDF', $this->book->dayPdf(self::USER, $this->companyId, $this->today)['content']);
+		return array_map(static fn (string $a): string => (string)preg_replace('/[^\d,\-]/', '', $a), array_column([...$model['rows'], ...$model['later'] ?? []], 'amount', 'label'));
+	}
+
+	public function testMoneyTakenToTheBankAfterTheCountIsNoDifference(): void {
+		$this->start('100');
+		$this->income('95', $this->today);
+		$this->book->count(self::USER, $this->companyId, ['counted' => '195']);
+		$this->add('to_bank', '95', $this->today);
+		$report = $this->dayReport();
+		self::assertSame(['95,00', '0,00'], [$report['= Tageseinnahme (ohne Rechnungen)'], $report['Differenz']]);
+		self::assertSame(['195,00', '100,00'], [$report['Kassenbestand laut Kassensturz (gezählt)'], $report['= Kassenbestand laut Kassenbuch am Ende des Tages']]);
+		self::assertSame([1, 0], [count($this->month()['counts'][0]['movedAfter']), $this->month()['counts'][0]['open']]);
+
+		// Counted again: now it is before the count
+		$this->book->count(self::USER, $this->companyId, ['counted' => '100']);
+		$report = $this->dayReport();
+		self::assertSame(['95,00', '0,00'], [$report['= Tageseinnahme (ohne Rechnungen)'], $report['Differenz']]);
+		self::assertArrayNotHasKey('= Kassenbestand laut Kassenbuch am Ende des Tages', $report);
+	}
+
+	public function testForgottenReceiptExplainsTheDifferenceOfTheCount(): void {
+		$this->start('100');
+		$this->book->count(self::USER, $this->companyId, ['counted' => '80']);
+		$this->add('to_bank', '50', $this->today);
+		self::assertSame(['-20,00', '20,00'], [$this->dayReport()['Differenz'], $this->dayReport()['Ausgleich der nicht gebuchten Differenz']]);
+		$this->expense('20', $this->today);
+		$report = $this->dayReport();
+		self::assertSame(['0,00', '30,00'], [$report['Differenz'], $report['= Kassenbestand laut Kassenbuch am Ende des Tages']]);
+		self::assertSame(0, $this->month()['counts'][0]['open']);
+	}
+
+	public function testBookedDifferenceIsReversedWhenTheReceiptIsFound(): void {
+		$this->start('100');
+		$count = $this->book->count(self::USER, $this->companyId, ['counted' => '80', 'bookAs' => 'difference']);
+		$this->add('to_bank', '50', $this->today);
+		$report = $this->dayReport();
+		self::assertSame(['-20,00', '-20,00', '30,00'], [$report['Differenz'], $report['Davon als Kassendifferenz gebucht'], $report['= Kassenbestand laut Kassenbuch am Ende des Tages']]);
+		$this->book->reverse(self::USER, $this->companyId, $count['entryId'], reason: 'Beleg gefunden');
+		$report = $this->dayReport();
+		self::assertSame(['-20,00', '0,00'], [$report['Differenz'], $report['Davon als Kassendifferenz gebucht']]);
+		self::assertSame(-2000, $this->month()['counts'][0]['open']);
+		$this->expense('20', $this->today);
+		self::assertSame('0,00', $this->dayReport()['Differenz']);
+		self::assertSame(0, $this->month()['counts'][0]['open']);
+	}
+
+	public function testEntryOfAnEarlierDayWasMissingAtTheCount(): void {
+		$this->start('100');
+		$this->book->count(self::USER, $this->companyId, ['counted' => '80']);
+		$this->add('private_withdrawal', '20', (new DateTimeImmutable($this->today))->modify('-1 day')->format('Y-m-d'));
+		$count = $this->month()['counts'][0];
+		self::assertSame([0, []], [$count['open'], $count['movedAfter']]);
+	}
+
+	/** The time is stored in seconds; the balance at the count tells the order within one. */
+	public function testOrderWithinTheSecondOfTheCount(): void {
+		$this->start('100');
+		$this->add('to_bank', '30', $this->today);
+		$this->book->count(self::USER, $this->companyId, ['counted' => '70']);
+		$this->add('to_bank', '50', $this->today);
+		$db = Server::get(IDBConnection::class);
+		foreach (['faktura_cash_entries', 'faktura_cash_counts'] as $table) {
+			$qb = $db->getQueryBuilder();
+			$qb->update($table)->set('created_at', $qb->createNamedParameter(1797000000))->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		}
+		self::assertSame([$this->month()['entries'][1]['id']], $this->month()['counts'][0]['movedAfter']);
+		self::assertSame('0,00', $this->dayReport()['Differenz']);
+	}
+
 	public function testCountIsComparedWithTheBookAsItIsNow(): void {
 		$this->start('100');
 		$this->book->count(self::USER, $this->companyId, ['counted' => '100', 'date' => $this->m1 . '-10']);
@@ -811,7 +906,7 @@ final class CashBookServiceTest extends TestCase {
 		$count = $this->book->count(self::USER, $this->companyId, ['counted' => '104', 'expected' => '105', 'bookAs' => 'difference']);
 		self::assertSame([-100, false], [$count['difference'], $count['reversed']]);
 		$this->book->reverse(self::USER, $this->companyId, $this->month()['entries'][1]['id'], reason: 'Doch gefunden');
-		self::assertTrue($this->month()['counts'][0]['reversed']);
+		self::assertSame([true, -100], [$this->month()['counts'][0]['reversed'], $this->month()['counts'][0]['open']]);
 	}
 
 	/** "1.200" could mean 1.20 or 1,200: it is refused instead of guessed. */

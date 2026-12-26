@@ -10,7 +10,6 @@ namespace OCA\Faktura\Mcp\Tools;
 use OCA\Faktura\Controller\DocumentController;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\Db\CustomerMapper;
-use OCA\Faktura\Db\Payment;
 use OCA\Faktura\EInvoice\PdfTexts;
 use OCA\Faktura\EInvoice\UblXmlBuilder;
 use OCA\Faktura\Exception\EInvoiceException;
@@ -161,15 +160,15 @@ class DocumentTools implements ToolProvider {
 					return $report;
 				}, readOnly: true, idempotent: true),
 			new Tool('get_vat_report', 'read', 'Get VAT report',
-				'VAT return figures (UVA / UStVA) of a month or quarter. Amounts in cents.',
+				'VAT return figures (UVA / UStVA) of a month or quarter, or of a whole year for the annual return (AT U 1, DE USt 2 A). Amounts in cents. For a year, annual.open is what is left after the payments to the tax office recorded in Faktura; earlierYears are reductions of what was taxed in earlier years. downPayments.waiting are reported with their final invoice; for downPayments.choices without a month the user has to choose it in the app. pendingRefunds (Germany): credit notes of the period for paid invoices, not included as far as the money was not paid back until its end. changed: null, or invoices for which an update of Faktura (since, Unix time) changed the figures of this past period: they should be compared with what was filed.',
 				Schema::company([
 					'year' => Schema::int('Year'),
-					'period' => Schema::string('Month "01".."12" or quarter "Q1".."Q4"'),
+					'period' => Schema::string('Month "01".."12", quarter "Q1".."Q4" or "year"'),
 				], ['year', 'period']),
 				fn (Args $a, string $u) => $this->vatReturns->report($u, $a->companyId(), $a->int('year'), $a->string('period')),
 				readOnly: true, idempotent: true),
 			new Tool('get_small_business_status', 'read', 'Get small business status',
-				'Turnover against the small business (Kleinunternehmer) limits; null for companies charging VAT.',
+				'Turnover against the small business (Kleinunternehmer) limits, in cents; null for companies charging VAT. Germany counts what was received in the year (countsWhenPaid), Austria what was supplied. exceeded: "previous" (last year was above previousLimit, so VAT is due since 1 January), "current" or null.',
 				Schema::company(),
 				fn (Args $a, string $u) => ['status' => $this->smallBusiness->status($u, $a->companyId())],
 				readOnly: true, idempotent: true),
@@ -198,20 +197,20 @@ class DocumentTools implements ToolProvider {
 						'validUntil' => $doc->getValidUntil() !== null ? substr($doc->getValidUntil(), 0, 10) : null,
 						'referencedDocumentId' => $doc->getReferencedDocumentId(),
 						// Do not write back old values over a change made meanwhile
-						'revision' => DocumentFinalizer::revision($doc, $current['lines']),
+						'revision' => $a->optString('revision') ?? DocumentFinalizer::revision($doc, $current['lines']),
 					];
 					// The end was filled in from a single service date: it moves with it
 					if (array_key_exists('serviceDateFrom', $a->input()) && $doc->getServiceDateTo() === $doc->getServiceDateFrom()) {
 						$input['serviceDateTo'] = null;
 					}
-					$this->documents->update($u, $companyId, $id, array_merge($input, $a->input(['companyId', 'id', 'type'])));
+					$this->documents->update($u, $companyId, $id, array_merge($input, $a->input(['companyId', 'id', 'type', 'revision'])));
 					return DocumentController::presentFull($this->documents->get($u, $companyId, $id));
 				}, idempotent: true),
 			new Tool('check_document', 'drafts', 'Check draft',
-				'Checks whether a draft invoice or credit note could be finalized (complete e-invoice data, small business limit) without finalizing it. Returns ok or the missing fields. "dateNotes" says when the date is unusual (in the future, in another year, or before the date of an issued document with the same number range): ask the user whether it is right before finalizing.',
+				'Checks whether a draft invoice or credit note could be finalized (complete e-invoice data, small business limit) without finalizing it. Returns ok or the missing fields. "dateNotes" says when the date is unusual (in the future, in another year, or before the date of an issued document with the same number range): ask the user whether it is right before finalizing. "hints" are facts to tell the user (amounts in cents): "discount" (the customer took a cash discount on the corrected invoice; refund = what will be paid back), "direct_debit" (the customer has a SEPA mandate, so the full amount is collected and the agreed cash discount falls away).',
 				Schema::company($id, ['id']),
 				function (Args $a, string $u): array {
-					return ['ok' => true, 'dateNotes' => $this->documents->check($u, $a->companyId(), $a->int('id'))];
+					return ['ok' => true] + $this->documents->check($u, $a->companyId(), $a->int('id'));
 				}, readOnly: true, idempotent: true),
 			new Tool('create_invoice_from_quote', 'drafts', 'Create invoice draft from quote',
 				'Copies a quote, order confirmation or delivery note into a new invoice draft; paid down payments are deducted. A quote is marked accepted (and gets its number if it had none).',
@@ -225,8 +224,8 @@ class DocumentTools implements ToolProvider {
 			// --- documents ---
 			new Tool('finalize_document', 'documents', 'Finalize document',
 				'Finalizes (issues) a draft invoice or credit note: assigns the next number, freezes it and archives PDF and e-invoice XML in Nextcloud Files. Cannot be undone. Call check_document first and tell the user about its "dateNotes", then ask before calling.',
-				Schema::company($id, ['id']),
-				fn (Args $a, string $u) => $this->finalize($u, $a->companyId(), $a->int('id')),
+				Schema::company($id + ['revision' => Schema::string('"revision" of get_document: finalizes only if the draft was not changed since')], ['id']),
+				fn (Args $a, string $u) => $this->finalize($u, $a->companyId(), $a->int('id'), $a->optString('revision')),
 				destructive: true),
 			new Tool('create_credit_note', 'documents', 'Create credit note draft (cancellation)',
 				'Creates a credit note draft for a finalized invoice, copying its lines (full cancellation). Edit the lines for a partial correction, then finalize it.',
@@ -246,9 +245,9 @@ class DocumentTools implements ToolProvider {
 				}, idempotent: true),
 			new Tool('delete_draft', 'documents', 'Delete draft',
 				'Deletes a draft document. Finalized documents cannot be deleted.',
-				Schema::company($id, ['id']),
+				Schema::company($id + ['revision' => Schema::string('"revision" of get_document: deletes only if the draft was not changed since')], ['id']),
 				function (Args $a, string $u): array {
-					$this->documents->delete($u, $a->companyId(), $a->int('id'));
+					$this->documents->delete($u, $a->companyId(), $a->int('id'), $a->optString('revision'));
 					return ['deleted' => true];
 				}, destructive: true, idempotent: true),
 
@@ -319,7 +318,7 @@ class DocumentTools implements ToolProvider {
 		if ($create) {
 			return Schema::company(['type' => Schema::string('Document type', ['quote', 'order_confirmation', 'delivery_note', 'invoice'])] + $properties, ['type', 'customerId', 'lines']);
 		}
-		return Schema::company(['id' => Schema::int('ID of the draft')] + $properties, ['id']);
+		return Schema::company(['id' => Schema::int('ID of the draft'), 'revision' => Schema::string('"revision" of get_document: changes only if the draft was not changed since')] + $properties, ['id']);
 	}
 
 	/** @return array{total: int, documents: list<array<string, mixed>>} */
@@ -351,7 +350,7 @@ class DocumentTools implements ToolProvider {
 				'customerId' => $d->getCustomerId(), 'customerName' => $customerName, 'title' => $d->getTitle(),
 				'issueDate' => $issueDate, 'dueDate' => $d->getDueDate() !== null ? substr($d->getDueDate(), 0, 10) : null,
 				'currency' => $d->getCurrency(), 'netTotal' => $d->getNetTotal(), 'grossTotal' => $d->getGrossTotal(),
-				'paidTotal' => $d->getPaidTotal(), 'paymentStatus' => $d->getPaymentStatus(), 'sentAt' => $d->getSentAt(),
+				'paidTotal' => $d->getPaidTotal(), 'paymentStatus' => $d->getPaymentStatus(), 'writtenOff' => $d->getWrittenOff(), 'sentAt' => $d->getSentAt(),
 			];
 		}
 		return ['total' => count($result), 'documents' => array_slice($result, max(0, $a->optInt('offset') ?? 0), max(1, $a->optInt('limit') ?? 100))];
@@ -397,10 +396,12 @@ class DocumentTools implements ToolProvider {
 	}
 
 	/** @return array<string, mixed> */
-	private function finalize(string $userId, int $companyId, int $id): array {
+	private function finalize(string $userId, int $companyId, int $id, ?string $revision): array {
 		$document = $this->documents->get($userId, $companyId, $id)['document'];
 		if ($document->getStatus() === 'draft') {
-			$this->documents->finalize($userId, $companyId, $id);
+			$this->documents->finalize($userId, $companyId, $id, $revision);
+		} else {
+			$this->documents->assertFinalizedFrom($userId, $companyId, $id, $revision);
 		}
 		$warning = null;
 		try {
@@ -418,16 +419,18 @@ class DocumentTools implements ToolProvider {
 	public function paymentState(string $userId, int $companyId, int $id): array {
 		$document = $this->documents->get($userId, $companyId, $id)['document'];
 		$payments = $this->payments->list($userId, $companyId, $id);
-		// Not from paidTotal: that contains credit notes, whose refund is open on the credit note
-		$overpaid = array_sum(array_map(static fn (Payment $p): int => $p->getAmount(), $payments)) - $document->getGrossTotal();
+		$overpaid = $this->payments->overpaid($document);
 		return [
 			'payments' => $payments,
 			// Payments in the cash book are reversed, not deleted
 			'cashBookIds' => $this->payments->cashBookIds($userId, $companyId, $id),
+			'cashBookStart' => $this->payments->cashBookStart($userId, $companyId),
 			'paidTotal' => $document->getPaidTotal(),
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),
-		] + ($overpaid > 0 ? ['overpaidAmount' => $overpaid] : []);
+		] + ($overpaid['surplus'] > 0 ? ['overpaidAmount' => $overpaid['surplus'], 'overpaidKept' => $document->getOverpaidKept() >= $overpaid['surplus']] : [])
+			+ ($document->getWrittenOff() > 0 ? ['writtenOff' => $document->getWrittenOff()] : [])
+			+ ($overpaid['charges'] > 0 ? ['paidCharges' => $overpaid['charges']] : []);
 	}
 
 	/** @return array<string, mixed> */

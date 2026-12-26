@@ -16,6 +16,7 @@ use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Creditor;
 use OCA\Faktura\Db\CreditorMapper;
 use OCA\Faktura\Db\CustomerMapper;
+use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\LateRecordMapper;
@@ -63,6 +64,11 @@ class AccountingExportService {
 		private ITempManager $temp,
 		private LateRecordMapper $late,
 		private CountryRegistry $countries,
+		private DocumentMapper $documents,
+		private ChangedFigures $changed,
+		private PaidTaxes $paidTaxes,
+		private DownPaymentPeriods $downPayments,
+		private InputTax $inputTax,
 	) {
 	}
 
@@ -99,12 +105,14 @@ class AccountingExportService {
 	/**
 	 * Counts and warnings of an export without producing or logging the file.
 	 *
-	 * @return array{count: int, warnings: list<array{code: string, document: string}>, from: string, until: string, late: ?array{since: int, records: list<array{kind: string, number: string, date: string, amount: int}>}}
+	 * @return array{count: int, warnings: list<array{code: string, document: string}>, from: string, until: string, late: ?array{since: int, records: list<array{kind: string, number: string, date: string, amount: int}>}, changed: ?array{since: int, documents: list<array{invoice: string, creditNotes: list<string>}>}}
 	 */
 	public function preview(string $userId, int $companyId, string $format, int $year, string $period): array {
 		$built = $this->build($userId, $companyId, $format, $year, $period, false);
+		$company = $this->companies->find($companyId);
 		return ['count' => count($built['bookings']), 'warnings' => $built['warnings'], 'from' => $built['from'], 'until' => $built['until'],
-			'late' => $this->late->find($companyId, $built['from'], $built['until'])];
+			'late' => $this->late->find($companyId, $built['from'], $built['until'], inputTaxDay: fn (Expense $e): ?string => $this->inputTax->day($company, $e)),
+			'changed' => $this->changed->find($companyId, $built['from'], $built['until'], static fn (): bool => true)];
 	}
 
 	/**
@@ -278,6 +286,18 @@ class AccountingExportService {
 						$this->audit->record($companyId, $userId, 'creditor', (int)$new->getId(), 'create', ['name' => $new->getName(), 'account' => $new->getAccount()]);
 					}
 				}, $this->db);
+			}
+		}
+		$changes = TaxHistory::cashBasisChanges($company);
+		if (!$company->getVatCashBasis() || $changes !== []) {
+			// Booked on its own date, but the VAT return has it when the money is paid back. Not for
+			// small businesses (E), whose advance return does not have it at all.
+			$whenRefunded = $this->downPayments->countsWhenRefunded($this->countries->get($company->getCountryCode()), $companyId);
+			$whenPaid = TaxHistory::countsWhenPaid($company, $changes === [] ? [] : $this->documents->findSupplyDays($companyId), $this->countries->get($company->getCountryCode())->taxesOpenInvoicesOnChange());
+			$corrections = $this->paidTaxes->corrections($companyId, $from, $to, static fn (array $r): bool => $r['category'] !== 'E' && !$whenPaid($r) && $whenRefunded($r));
+			$refundedLater = array_filter($corrections['rows'], static fn (array $r): bool => $r['type'] === 'credit_note' && $r['issued'] < $from);
+			foreach (array_unique([...array_column($corrections['pending'], 'number'), ...array_column($refundedLater, 'number')]) as $number) {
+				$warnings[] = ['code' => 'vat_when_refunded', 'document' => $number];
 			}
 		}
 		return ['bookings' => $result['bookings'], 'warnings' => [...$warnings, ...$result['warnings']], 'settings' => $settings, 'from' => $from, 'until' => $until];

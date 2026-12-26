@@ -22,7 +22,9 @@ the expense of each period.
 - **Schedule**: monthly, quarterly, half-yearly or yearly from the first due
   date (the day the amount is debited), optionally a last due date.
 - **How the receipt comes**: by mail (receipt inbox), from a portal (an info
-  mail announces it), or on paper / otherwise.
+  mail announces it), on paper / otherwise, or not at all: then one document,
+  the contract or a standing invoice, is the receipt of every period (see
+  [below](#one-document-for-all-periods)).
 - **Contract**: end of the current term, notice period, automatic renewal.
 
 ## What happens
@@ -91,16 +93,35 @@ from bank debits not assigned to anything. "Set up" opens the dialog
 prefilled; "Hide" removes a suggestion for good. In the expense editor,
 "Set up as fixed cost" takes over an existing expense.
 
+## One document for all periods
+
+For rent there is often no invoice per month. With "No invoice per period" the
+rental contract or a standing invoice (Dauerrechnung) is chosen once. Faktura
+copies it into the archive (`Verträge/<year>`) and books each period on its
+due day with this file, without asking. The receipt number is the number of the
+contract and the month ("M-17 01/2027"), the receipt date the due day, or the
+day of the debit if that is later and the expense is not booked yet.
+
+- The document has to contain everything an invoice needs, with the VAT
+  amount per period; together with the proof of payment it is then the invoice
+  (AT: UFS RV/0152-G/09; DE: § 31 Abs. 1 UStDV, UStAE 14.1 and 14.5, BFH V R
+  11/08). Faktura says so but cannot check it.
+- "Amount varies" is not possible: the document has to show the amount. If the
+  amount is changed without a new document, the dialog warns.
+- DE: a supplier who has to issue e-invoices issues one for the first period;
+  standing invoices from before 2027 stay valid until something changes (BMF
+  letter of 15 October 2024, no. 45 and 46).
+- Receipts that arrive from this supplier, such as a yearly statement of
+  running costs, become ordinary drafts.
+
 ## Tax notes
 
 - The payment date of a booked expense is the due date from the template,
   or the debit's booking day when the debit arrived before the receipt. A
   debit that comes a few days after the expense was booked does not change
   it any more (booked expenses are immutable). Around the turn of the year
-  this decides the year in the cash-basis accounts; for regularly recurring
-  expenses both countries attribute payments shortly before or after the
-  turn of the year to the year they belong to (AT § 19 Abs. 2 with Abs. 1 EStG: 15 days,
-  DE § 11 Abs. 2 EStG: "a short time", 10 days by case law), which Faktura does not apply on its own.
+  the cash-basis summary asks in which year it counts, see
+  [Payments around the turn of the year](phase2-expenses.md#payments-around-the-turn-of-the-year).
 - Input tax needs an invoice with the required details; Faktura books only
   with a receipt.
 

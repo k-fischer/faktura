@@ -77,6 +77,79 @@ export function answerLost(e) {
 	return e instanceof ApiError && (e.status === 0 || [502, 503, 504].includes(e.status))
 }
 
+/**
+ * Saves a draft with the revision it was read with. When the answer to a save
+ * was lost, nobody knows whether it arrived. The next one then first sends the
+ * same again: the server accepts that from whoever has stored it already, but
+ * still refuses it when somebody else changed the draft since.
+ *
+ * @param {function(object): Promise<{revision: string}>} update sends the data, including "revision"
+ * @return {function(object, string): Promise<object>} saves data that is based on a revision;
+ * its "settle" returns the revision to delete the draft with
+ */
+export function draftSaver(update) {
+	let lost = null
+	const settle = async (revision) => {
+		if (!lost || lost.revision !== revision) {
+			return revision
+		}
+		try {
+			return (await update(lost.sent)).revision
+		} catch (e) {
+			// It was never stored if something in it is wrong
+			if (!hasFieldErrors(e)) {
+				throw e
+			}
+			return lost.sent.revision
+		}
+	}
+	const save = async (data, revision) => {
+		const sent = { ...data, revision: await settle(revision) }
+		try {
+			const saved = await update(sent)
+			lost = null
+			return saved
+		} catch (e) {
+			if (answerLost(e)) {
+				lost = { revision, sent }
+			}
+			throw e
+		}
+	}
+	return Object.assign(save, { settle })
+}
+
+/**
+ * Messages of the server are translated by their text. One with a number or a
+ * name in it ("At most 35 characters") is looked up as "At most {1} characters",
+ * one with details at the end as "Not listed in the manifest: {1}". So this has
+ * to happen before anything shows it.
+ *
+ * @param {string} text message of the server
+ * @return {string} translated, or the same text if there is nothing to insert
+ */
+export function withValues(text) {
+	if (typeof text !== 'string' || t('faktura', text) !== text) {
+		return text
+	}
+	const values = {}
+	const pattern = text.replace(/"(.+)"|\d+/g, (found, quoted) => {
+		const key = Object.keys(values).length + 1
+		values[key] = quoted ?? found
+		return quoted === undefined ? `{${key}}` : `"{${key}}"`
+	})
+	if (t('faktura', pattern) !== pattern) {
+		return t('faktura', pattern, values, undefined, { escape: false })
+	}
+	const [, start, end] = text.match(/^(.+?): (.+)$/s) ?? []
+	if (!start) {
+		return text
+	}
+	// The details may be messages themselves: "RE-7: Already paid"
+	const details = end.split('; ').map((part) => t('faktura', withValues(part))).join('; ')
+	return t('faktura', start + ': {1}', { 1: details }, undefined, { escape: false })
+}
+
 const url = (path) => generateUrl('/apps/faktura/api' + path)
 
 /**
@@ -92,7 +165,8 @@ async function request(method, path, data, params) {
 		return response.data
 	} catch (error) {
 		const body = error.response?.data ?? {}
-		throw new ApiError(body.message ?? error.message, error.response?.status ?? 0, body.error ?? 'network', body.fields ?? {}, body.missing ?? [], body)
+		const fields = Object.fromEntries(Object.entries(body.fields ?? {}).map(([field, text]) => [field, withValues(text)]))
+		throw new ApiError(withValues(body.message) ?? error.message, error.response?.status ?? 0, body.error ?? 'network', fields, body.missing ?? [], body)
 	}
 }
 
@@ -137,6 +211,7 @@ export const api = {
 		documentSettings: (id) => request('get', `/companies/${id}/document-settings`),
 		updateDocumentSettings: (id, data) => request('put', `/companies/${id}/document-settings`, data),
 		smallBusiness: (id) => request('get', `/companies/${id}/small-business`),
+		firstVatDay: (id) => request('get', `/companies/${id}/first-vat-day`),
 		options: (id, language) => request('get', `/companies/${id}/options`, undefined, { language }),
 	},
 	customers: {
@@ -155,6 +230,7 @@ export const api = {
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/documents/${id}`, data),
 		remove: (companyId, id, revision) => request('delete', `/companies/${companyId}/documents/${id}`, undefined, { revision }),
 		finalize: (companyId, id, revision) => request('post', `/companies/${companyId}/documents/${id}/finalize`, { revision }),
+		smallBusinessChecked: (companyId, id) => request('post', `/companies/${companyId}/documents/${id}/small-business-checked`),
 		check: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/check`),
 		setStatus: (companyId, id, status) => request('post', `/companies/${companyId}/documents/${id}/status`, { status }),
 		copy: (companyId, id) => request('post', `/companies/${companyId}/documents/${id}/copy`),
@@ -236,6 +312,11 @@ export const api = {
 		list: (companyId, documentId) => request('get', `/companies/${companyId}/documents/${documentId}/payments`),
 		create: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/payments`, data),
 		remove: (companyId, documentId, id) => request('delete', `/companies/${companyId}/documents/${documentId}/payments/${id}`),
+		setYear: (companyId, documentId, id, year) => request('put', `/companies/${companyId}/documents/${documentId}/payments/${id}/count-year`, { year }),
+		charges: (companyId, documentId, amount) => request('put', `/companies/${companyId}/documents/${documentId}/paid-charges`, { amount }),
+		keepOverpaid: (companyId, documentId, keep) => request('put', `/companies/${companyId}/documents/${documentId}/overpaid-kept`, { keep }),
+		writeOff: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/write-off`, data),
+		setOff: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/set-off`, data),
 		reverse: (companyId, documentId, paymentId, reason) => request('post', `/companies/${companyId}/documents/${documentId}/payments/${paymentId}/reverse`, { reason }),
 	},
 	dunning: {
@@ -346,10 +427,15 @@ export const api = {
 		categories: (companyId) => request('get', `/companies/${companyId}/expense-categories`),
 		get: (companyId, id) => request('get', `/companies/${companyId}/expenses/${id}`),
 		create: (companyId, data) => request('post', `/companies/${companyId}/expenses`, data),
+		// "revision" as read, see documents
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/expenses/${id}`, data),
-		remove: (companyId, id) => request('delete', `/companies/${companyId}/expenses/${id}`),
-		book: (companyId, id) => request('post', `/companies/${companyId}/expenses/${id}/book`),
+		remove: (companyId, id, revision) => request('delete', `/companies/${companyId}/expenses/${id}`, undefined, { revision }),
+		book: (companyId, id, revision, unpaid = false) => request('post', `/companies/${companyId}/expenses/${id}/book`, { revision, unpaid }),
+		unpaid: (companyId) => request('get', `/companies/${companyId}/unpaid-expenses`),
+		pay: (companyId, id, data) => request('post', `/companies/${companyId}/expenses/${id}/payment`, data),
+		unpay: (companyId, id) => request('delete', `/companies/${companyId}/expenses/${id}/payment`),
 		reverse: (companyId, id, date, reason) => request('post', `/companies/${companyId}/expenses/${id}/reverse`, { date, reason }),
+		setYear: (companyId, id, year) => request('put', `/companies/${companyId}/expenses/${id}/count-year`, { year }),
 		fileUrl: (companyId, id) => url(`/companies/${companyId}/expenses/${id}/file`),
 		travelAllowance: (companyId, data) => request('post', `/companies/${companyId}/travel-allowance`, data),
 		importPaths: (companyId, paths) => request('post', `/companies/${companyId}/expense-import`, { paths }),
@@ -366,6 +452,13 @@ export const api = {
 		scanResult: (companyId, taskId) => request('get', `/companies/${companyId}/receipt-scan/${taskId}`),
 	},
 	vatReturn: (companyId, year, period) => request('get', `/companies/${companyId}/vat-return/${year}/${period}`),
+	chooseVatMonth: (companyId, documentId, month) => request('put', `/companies/${companyId}/documents/${documentId}/vat-month`, { month }),
+	vatPayments: {
+		list: (companyId, year) => request('get', `/companies/${companyId}/vat-payments/${year}`),
+		create: (companyId, data) => request('post', `/companies/${companyId}/vat-payments`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/vat-payments/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/vat-payments/${id}`),
+	},
 	cashBasis: {
 		year: (companyId, year) => request('get', `/companies/${companyId}/cash-basis/${year}`),
 		csvUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/csv`),

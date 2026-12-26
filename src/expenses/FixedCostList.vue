@@ -46,7 +46,6 @@
 				<thead>
 					<tr>
 						<th>{{ t('faktura', 'Contract') }}</th>
-						<th>{{ t('faktura', 'Frequency') }}</th>
 						<th class="num">
 							{{ t('faktura', 'Amount') }}
 						</th>
@@ -67,11 +66,12 @@
 								{{ row.supplierName }}
 							</div>
 						</td>
-						<td>{{ frequencyLabel(row.frequency) }}</td>
 						<td class="num">
 							{{ formatMoney(row.grossTotal, currency) }}
-							<div v-if="row.variableAmount" class="fixed-costs__muted">
-								{{ t('faktura', 'varies') }}
+							<div class="fixed-costs__muted">
+								{{ frequencyLabel(row.frequency) }}<template v-if="row.variableAmount">
+									, {{ t('faktura', 'varies') }}
+								</template>
 							</div>
 						</td>
 						<td class="num">
@@ -99,7 +99,7 @@
 								{{ receiptViaLabel(row.receiptVia) }}
 							</div>
 							<div v-if="row.lastError" class="fixed-costs__error">
-								{{ t('faktura', row.lastError) }}
+								{{ t('faktura', withValues(row.lastError)) }}
 							</div>
 						</td>
 						<td class="fixed-costs__actions">
@@ -125,7 +125,7 @@
 				</tbody>
 				<tfoot>
 					<tr>
-						<td colspan="3">
+						<td colspan="2">
 							{{ t('faktura', 'Active contracts') }}
 						</td>
 						<td class="num">
@@ -193,7 +193,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import FixedCostDialog from './FixedCostDialog.vue'
-import { api, errorText } from '../api.js'
+import { api, errorText, withValues } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney } from '../dunning.js'
@@ -409,6 +409,11 @@ onMounted(() => {
 	padding: 8px;
 	border-bottom: 1px solid var(--color-border);
 	vertical-align: top;
+}
+
+.fixed-costs__table th,
+.fixed-costs__table td:not(.num) {
+	white-space: normal;
 }
 
 .fixed-costs__inactive {

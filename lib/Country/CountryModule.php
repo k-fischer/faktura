@@ -47,10 +47,14 @@ interface CountryModule {
 	 * Turnover limits of the small business scheme in EUR (decimal strings):
 	 * "previous" for the previous calendar year, "current" for the current
 	 * one. Above "current" the scheme ends with the turnover that crosses it.
+	 * "founding" is the limit of the year the business starts, null: "current".
 	 *
-	 * @return array{previous: string, current: string, note: string}
+	 * @return array{previous: string, current: string, founding: ?string, note: string}
 	 */
 	public function getSmallBusinessLimits(): array;
+
+	/** Whether the turnover for these limits is what was received in the year, instead of what was supplied. */
+	public function countsSmallBusinessTurnoverWhenPaid(): bool;
 
 	/**
 	 * Tax form field for each expense category of the cash-basis summary
@@ -60,8 +64,24 @@ interface CountryModule {
 	 */
 	public function getExpenseFormFields(): array;
 
+	/**
+	 * Tax form fields for what happens to fixed assets, besides the category
+	 * "depreciation" of getExpenseFormFields().
+	 *
+	 * @return array{declining: ?string, bookValue: string, proceeds: string, destroyedIsDepreciation: bool}
+	 *                                                                                                       declining: field of its own for declining balance; destroyedIsDepreciation:
+	 *                                                                                                       the book value of a destroyed or stolen asset is depreciation, not a disposal
+	 */
+	public function getAssetFormFields(): array;
+
+	/** Whether Asset\ProfitAllowances (Investitionsfreibetrag, Grundfreibetrag) apply. */
+	public function hasProfitAllowances(): bool;
+
 	/** Depreciation of fixed assets: low-value limit, first-year rule, declining-balance periods. */
 	public function getDepreciationRules(): \OCA\Faktura\Asset\DepreciationRules;
+
+	/** Input tax of assets when the company changes between small business and VAT. */
+	public function getInputTaxCorrection(): \OCA\Faktura\Asset\InputTaxCorrection;
 
 	/**
 	 * Expense categories that are only partly deductible for income tax,
@@ -85,9 +105,12 @@ interface CountryModule {
 	 * treated ("net": VAT is neither income nor expense, AT net method;
 	 * "gross": received VAT is income and paid input tax is an expense, DE EÜR).
 	 *
-	 * @return array{incomeField: string, vatMethod: 'net'|'gross', vatIncomeField: string, inputTaxField: string, taxFreeField: string} taxFreeField: own field for income without VAT, empty = none
+	 * @return array{incomeField: string, vatMethod: 'net'|'gross', vatIncomeField: string, inputTaxField: string, taxFreeField: string, smallBusinessField: string, vatPaidField: string, vatRefundField: string, vatNetted: bool, vatTenDays: bool, turnOfYearDays: int, turnOfYearByDueDate: bool} taxFreeField: own field for income without VAT, empty = none; smallBusinessField: own field for income from the time as a small business in a year that also has other income, empty = none; vatPaidField, vatRefundField: VAT paid to and refunded by the tax office, empty = does not count; vatNetted: only the balance of the year is entered; vatTenDays: a payment by 10 January may count in the year before; turnOfYearDays: how far from 1 January a recurring payment may count in the other year; turnOfYearByDueDate: the year in which it was due decides, otherwise the year it is for
 	 */
 	public function getCashBasisRules(bool $smallBusiness): array;
+
+	/** Whether a company whose own VAT is due on payment deducts input tax only once it has paid, too. */
+	public function inputTaxNeedsPayment(): bool;
 
 	/** @return list<string> domestic VAT rates in percent, today's and recent former ones */
 	public function getKnownVatRates(): array;
@@ -95,17 +118,57 @@ interface CountryModule {
 	/**
 	 * Advance VAT return form (AT: U 30, DE: UStVA): fields in form order
 	 * and the special fields. Labels carry the field number. The
-	 * invoiceDateFields follow the invoice date also with cash basis.
+	 * invoiceDateFields follow the invoice date also with cash basis. The
+	 * writeOffField repeats what uncollectible invoices took off the fields.
+	 * The inputTaxCorrectionField takes corrections of input tax of earlier
+	 * years, less than zero if it is paid back.
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, payableField: string, writeOffField?: string}
 	 */
 	public function getVatReturnForm(): array;
+
+	/**
+	 * VAT return for the whole year (AT: U 1, DE: USt 2 A), in the shape and
+	 * with the field keys of getVatReturnForm(); only the labels carry the
+	 * numbers of the annual form. In addition:
+	 * - smallBusinessField: exempt turnover of a small business
+	 * - earlierYearsField: VAT of reductions (credit notes, cash discounts) of
+	 *   what was taxed in earlier years; null if they lower the turnover
+	 * - inputTaxRepaidField: own field for corrections of input tax that are paid back
+	 *
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, payableField: string, smallBusinessField: string, earlierYearsField: ?string, inputTaxRepaidField?: string, writeOffField?: string}
+	 */
+	public function getVatAnnualForm(int $year): array;
 
 	/**
 	 * Field of the VAT return a document tax line belongs to, or null when
 	 * it is not reported there (e.g. EU services, only in the EC sales list).
 	 */
 	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string;
+
+	/**
+	 * When a down payment is reported in the VAT return: "payment" (when it is
+	 * paid), "final" (in full with the final invoice) or "ask" (the official
+	 * sources do not name the case: when it is paid, unless the user chooses
+	 * another month).
+	 *
+	 * @return 'payment'|'final'|'ask'
+	 */
+	public function getDownPaymentTiming(string $category, string $buyerCountry): string;
+
+	/**
+	 * Whether a credit note for an invoice that was already paid lowers turnover
+	 * and VAT only when the money is paid back, for everything that is reported
+	 * by the invoice. What was still open is lowered with the credit note.
+	 */
+	public function correctsVatWhenRefunded(): bool;
+
+	/**
+	 * Whether invoices that are still unpaid when the company changes from VAT
+	 * on payments received to VAT on invoices issued are taxed in the first
+	 * period after the change. Otherwise they are still taxed when paid.
+	 */
+	public function taxesOpenInvoicesOnChange(): bool;
 
 	/**
 	 * Flat travel allowances for business trips of the owner, valid on the

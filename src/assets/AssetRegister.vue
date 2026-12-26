@@ -35,17 +35,23 @@
 				<table v-stack-table class="assets__table">
 					<thead>
 						<tr>
-							<th>{{ t('faktura', 'Asset') }}</th>
-							<th>{{ t('faktura', 'In service') }}</th>
-							<th>{{ t('faktura', 'Depreciation method') }}</th>
+							<th class="assets__what">
+								{{ t('faktura', 'Asset') }}
+							</th>
 							<th class="num">
-								{{ t('faktura', 'Cost') }}
+								{{ t('faktura', 'Purchase') }}
 							</th>
 							<th class="num">
 								{{ t('faktura', 'Book value 1 Jan') }}
 							</th>
 							<th class="num">
+								{{ t('faktura', 'Additions') }}
+							</th>
+							<th class="num">
 								{{ t('faktura', 'Depreciation {year}', { year: register.year }) }}
+							</th>
+							<th class="num">
+								{{ t('faktura', 'Disposals') }}
 							</th>
 							<th class="num">
 								{{ t('faktura', 'Book value 31 Dec') }}
@@ -56,63 +62,78 @@
 						<tr
 							v-for="a in register.assets"
 							:key="a.id"
-							:class="{ 'assets__row--done': a.opening === 0 && a.amount === 0 }"
+							:class="{ 'assets__row--done': a.opening === 0 && a.additions === 0 }"
 							tabindex="0"
 							@click="!viewer && (editing = { asset: a })"
 							@keydown.enter="!viewer && (editing = { asset: a })">
 							<td>
 								<span class="assets__name">{{ a.name }}</span>
-								<span v-if="a.disposedOn" class="muted"> · {{ t('faktura', 'disposed of {date}', { date: formatDate(a.disposedOn) }) }}</span>
-								<span v-if="Number(a.privatePercent) > 0" class="muted"> · {{ t('faktura', '{percent} % private', { percent: a.privatePercent }) }}</span>
-							</td>
-							<td>{{ formatDate(a.inServiceOn) }}</td>
-							<td>{{ methodLabel(a.method) }}<span v-if="a.method !== 'immediate'" class="muted">, {{ n('faktura', '%n year', '%n years', a.usefulLifeYears) }}</span></td>
-							<td class="num">
-								{{ money(a.cost) }}
+								<div class="muted">
+									{{ details(a) }}
+								</div>
 							</td>
 							<td class="num">
-								{{ money(a.opening) }}
+								{{ plain(a.cost) }}
 							</td>
 							<td class="num">
-								{{ money(a.amount) }}
+								{{ plain(a.opening) }}
 							</td>
 							<td class="num">
-								{{ money(a.closing) }}
+								{{ plain(a.additions) }}
+							</td>
+							<td class="num">
+								{{ plain(a.amount) }}
+							</td>
+							<td class="num">
+								{{ plain(a.disposals) }}
+							</td>
+							<td class="num">
+								{{ plain(a.closing) }}
 							</td>
 						</tr>
 					</tbody>
 					<tfoot>
 						<tr>
-							<td colspan="3">
+							<td>
 								{{ t('faktura', 'Total') }}
 							</td>
 							<td class="num">
-								{{ money(register.totals.cost) }}
+								{{ plain(register.totals.cost) }}
 							</td>
 							<td class="num">
-								{{ money(register.totals.opening) }}
+								{{ plain(register.totals.opening) }}
 							</td>
 							<td class="num">
-								{{ money(register.totals.amount) }}
+								{{ plain(register.totals.additions) }}
 							</td>
 							<td class="num">
-								{{ money(register.totals.closing) }}
+								{{ plain(register.totals.amount) }}
+							</td>
+							<td class="num">
+								{{ plain(register.totals.disposals) }}
+							</td>
+							<td class="num">
+								{{ plain(register.totals.closing) }}
 							</td>
 						</tr>
 					</tfoot>
 				</table>
 			</div>
+			<p v-if="register.assets.length" class="muted">
+				{{ t('faktura', 'All amounts in EUR.') }}
+			</p>
 			<p v-if="register.totals.deductible !== register.totals.amount" class="muted">
-				{{ t('faktura', 'Business share of the depreciation (counts in the cash-basis summary): {amount}', { amount: money(register.totals.deductible) }) }}
+				{{ t('faktura', 'Deductible part of the depreciation (counts in the cash-basis summary): {amount}', { amount: money(register.totals.deductible) }) }}
 			</p>
 		</template>
 		<AssetDialog
 			v-if="editing"
 			:companyId="companyId"
 			:asset="editing.asset"
+			:receiptLine="editing.receiptLine"
 			:rules="register?.rules ?? {}"
 			:smallBusiness="smallBusiness"
-			@close="editing = null"
+			@close="closed"
 			@saved="saved" />
 	</div>
 </template>
@@ -129,14 +150,19 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import AssetDialog from './AssetDialog.vue'
 import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'
-import { methodLabel } from './assets.js'
+import { disposalOptions, methodLabel } from './assets.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
 	viewer: { type: Boolean, default: false },
 	smallBusiness: { type: Boolean, default: false },
+	/** booked receipt line to take over right away */
+	receiptLine: { type: Number, default: null },
 })
 
+const emit = defineEmits(['receiptDone'])
+
+const disposals = disposalOptions()
 const thisYear = new Date().getFullYear()
 const years = Array.from({ length: 10 }, (_, i) => thisYear + 1 - i)
 const year = ref(thisYear)
@@ -148,6 +174,22 @@ const editing = ref(null)
 /** @param {number} cents amount */
 function money(cents) {
 	return formatMoney(cents, 'EUR')
+}
+
+/** @param {number} cents amount without the currency, so that all columns fit */
+function plain(cents) {
+	return cents === 0 ? '–' : money(cents).replace(/\s*EUR$/, '')
+}
+
+/** @param {object} a asset */
+function details(a) {
+	return [
+		methodLabel(a.method) + (['immediate', 'electric'].includes(a.method) ? '' : ', ' + n('faktura', '%n year', '%n years', a.usefulLifeYears)),
+		t('faktura', 'from {date}', { date: formatDate(a.inServiceOn) }),
+		a.disposedOn && (disposals.find((d) => d.id === a.disposalKind)?.label ?? t('faktura', 'Left the business')) + ' ' + formatDate(a.disposedOn),
+		a.recognizedCost < a.cost && t('faktura', 'only {amount} of the cost count', { amount: money(a.recognizedCost) }),
+		Number(a.privateShare) > 0 && t('faktura', '{percent} % private', { percent: a.privateShare }),
+	].filter(Boolean).join(' · ')
 }
 
 /** @param {string} ymd date */
@@ -177,13 +219,26 @@ async function load() {
 	}
 }
 
+/** The dialog is closed; a receipt taken over is not offered again */
+function closed() {
+	editing.value = null
+	if (props.receiptLine) {
+		emit('receiptDone')
+	}
+}
+
 /** After saving or deleting in the dialog */
 async function saved() {
-	editing.value = null
+	closed()
 	await load()
 }
 
-onMounted(load)
+onMounted(async () => {
+	await load()
+	if (props.receiptLine && register.value && !props.viewer) {
+		editing.value = { asset: null, receiptLine: props.receiptLine }
+	}
+})
 </script>
 
 <style scoped>
@@ -234,6 +289,12 @@ onMounted(load)
 .assets__table td {
 	padding: 8px;
 	border-bottom: 1px solid var(--color-border);
+	vertical-align: top;
+}
+
+.assets__table th,
+.assets__table td:not(.num) {
+	white-space: normal;
 }
 
 .assets__table tbody tr {
@@ -247,6 +308,14 @@ onMounted(load)
 .assets__table tfoot td {
 	font-weight: bold;
 	border-bottom: none;
+}
+
+.assets__table .num {
+	text-align: end;
+}
+
+.assets__what {
+	min-width: 220px;
 }
 
 .assets__row--done {

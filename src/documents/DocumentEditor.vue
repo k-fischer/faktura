@@ -91,8 +91,16 @@
 					<NcButton v-if="message.fix.company" @click="fixCompany">
 						{{ t('faktura', 'Complete company data') }}
 					</NcButton>
+					<NcButton v-if="message.fix.smallBusiness" @click="keepWithoutVat">
+						{{ t('faktura', 'May still be without VAT') }}
+					</NcButton>
 					<NcButton v-if="message.fix.customer && form.customerId" @click="openCustomerEdit">
 						{{ t('faktura', 'Complete customer data') }}
+					</NcButton>
+				</div>
+				<div v-if="message.retry" class="editor__fix">
+					<NcButton :disabled="busy" @click="message.retry">
+						{{ t('faktura', 'Try again') }}
 					</NcButton>
 				</div>
 			</NcNoteCard>
@@ -109,7 +117,9 @@
 			</NcNoteCard>
 			<div v-if="viewMode" class="docview">
 				<div class="docview__paper">
+					<!-- key: loads the PDF once it is stored -->
 					<iframe
+						:key="doc.pdfFileId"
 						:src="api.documents.pdfUrl(companyId, doc.id) + '#view=FitH&navpanes=0'"
 						:title="t('faktura', 'PDF of {number}', { number: doc.number ?? '' })"
 						class="docview__pdf" />
@@ -390,14 +400,19 @@
 						<p v-if="doc.type === 'delivery_note'" class="muted">
 							{{ t('faktura', 'Prices are not printed on the delivery note. They are kept for the invoice.') }}
 						</p>
+						<p v-if="!taxFree && props.smallBusiness && doc.type !== 'credit_note'" class="muted">
+							{{ t('faktura', 'With VAT, because the supply was made before the company became a small business.') }}
+						</p>
 						<p v-if="taxFree" class="muted">
-							{{ t('faktura', 'Small business: no VAT is charged.') }}
+							{{ props.smallBusiness || doc.type === 'credit_note'
+								? t('faktura', 'Small business: no VAT is charged.')
+								: t('faktura', 'No VAT, because the supply was made while the company was still a small business.') }}
 						</p>
 						<p v-else-if="doc.type === 'invoice' && !isTemplate" class="muted">
 							{{ t('faktura', 'Due {date}', { date: dueDateText }) }}
 						</p>
-						<p v-if="discountText" class="muted">
-							{{ discountText }}
+						<p v-if="discountText || discountDropped" class="muted">
+							{{ discountText || t('faktura', 'No cash discount: collected by direct debit') }}
 						</p>
 					</section>
 
@@ -448,6 +463,9 @@
 								<NcButton v-if="check.fix.company" size="small" @click="fixCompany">
 									{{ t('faktura', 'Complete company data') }}
 								</NcButton>
+								<NcButton v-if="check.fix.smallBusiness" size="small" @click="keepWithoutVat">
+									{{ t('faktura', 'May still be without VAT') }}
+								</NcButton>
 								<NcButton v-if="check.fix.customer && form.customerId" size="small" @click="openCustomerEdit">
 									{{ t('faktura', 'Complete customer data') }}
 								</NcButton>
@@ -497,8 +515,8 @@
 									:error="!!errors.discountDays"
 									:helperText="errText('discountDays')" />
 							</div>
-							<p v-if="form.paymentMeans === 'direct_debit' && form.discountPercent" class="muted">
-								{{ t('faktura', 'With direct debit there is no cash discount: the full amount is collected.') }}
+							<p v-if="discountDropped" class="muted">
+								{{ discountDropped }}
 							</p>
 							<NcSelect
 								:inputLabel="t('faktura', 'Document language')"
@@ -529,6 +547,7 @@
 				:key="note.kind"
 				type="warning"
 				:text="dateNoteText(note)" />
+			<NcNoteCard v-if="discountHint" type="info" :text="discountHint" />
 			<ul class="fk-dialog__facts">
 				<li>{{ t('faktura', 'The document gets the next number.') }}</li>
 				<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
@@ -624,7 +643,7 @@ import RecurringDialog from '../recurring/RecurringDialog.vue'
 import LineGrid from './LineGrid.vue'
 import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
-import { api, errorText } from '../api.js'
+import { answerLost, api, draftSaver, errorText, withValues } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { dateNoteText, isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
@@ -632,6 +651,7 @@ import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPrese
 import { centsToDecimal, parseDecimal, percentOf, sendDecimal, totals, typedLineNet } from '../money.js'
 import { frequencyLabel, modeLabel, warnSkipped } from '../recurring.js'
 import { vReveal } from '../reveal.js'
+import { smallBusinessFor } from '../smallBusiness.js'
 import { currentCompany, isViewer, returnTo, setLeaveGuard } from '../store.js'
 
 const props = defineProps({
@@ -661,6 +681,21 @@ const busy = ref(false)
 const confirmFinalize = ref(false)
 /** what is unusual about the date, asked in the same dialog */
 const dateNotes = ref([])
+/** what to know before finalizing, see DocumentService::hints() */
+const hints = ref([])
+const discountHint = computed(() => {
+	if (hints.value.some((h) => h.kind === 'direct_debit')) {
+		return t('faktura', 'The invoice is collected by direct debit, so the agreed cash discount falls away: the full amount of {total} is collected.', { total: money(doc.value.grossTotal) }, undefined, { escape: false })
+	}
+	const hint = hints.value.find((h) => h.kind === 'discount')
+	if (!hint) {
+		return ''
+	}
+	const values = { discount: money(hint.discount), refund: money(hint.refund), total: money(doc.value.grossTotal) }
+	return hint.refund < doc.value.grossTotal
+		? t('faktura', 'The customer has taken a cash discount of {discount} on the invoice. So only {refund} are to be paid back, not {total}: that is what was received.', values, undefined, { escape: false })
+		: t('faktura', 'The customer has taken a cash discount of {discount} on the invoice. This correction still pays back its full amount of {refund}. If the discount is to be deducted for the corrected items as well, please lower their prices first.', values, undefined, { escape: false })
+})
 const showMore = ref(false)
 const customerBox = ref(null)
 const changingCustomer = ref(false)
@@ -696,8 +731,8 @@ const paymentMeansOptions = [
 
 const isTemplate = computed(() => doc.value?.status === 'template')
 const editable = computed(() => !isViewer.value && (doc.value?.status === 'draft' || isTemplate.value))
-/** A correction follows the tax setting of its invoice, everything else that of the company */
-const taxFree = computed(() => (doc.value?.type === 'credit_note' ? !!doc.value.smallBusiness : props.smallBusiness))
+/** A correction follows the tax setting of its invoice, everything else that of the company on the day of the supply */
+const taxFree = computed(() => (doc.value?.type === 'credit_note' ? !!doc.value.smallBusiness : smallBusinessFor(currentCompany.value ?? { smallBusiness: props.smallBusiness }, doc.value ?? {}, form.value ?? {}, localToday())))
 const dirty = computed(() => editable.value && JSON.stringify(payload()) !== savedJson.value)
 const hasItems = computed(() => payload().lines.length > 0)
 const selectedCustomer = computed(() => customers.value.find((c) => c.id === form.value.customerId) ?? null)
@@ -767,7 +802,7 @@ const timeline = computed(() => {
 	steps.push({ key: 'final', label: t('faktura', 'Finalized'), at: when(d.finalizedAt) })
 	steps.push({ key: 'sent', label: t('faktura', 'Sent'), at: when(d.sentAt), detail: d.sentTo ?? '' })
 	if (d.type === 'invoice') {
-		steps.push({ key: 'paid', label: t('faktura', 'Paid'), at: d.paymentStatus === 'paid' ? '✓' : null })
+		steps.push({ key: 'paid', label: d.paymentStatus === 'paid' && d.writtenOff > 0 ? t('faktura', 'Written off') : t('faktura', 'Paid'), at: d.paymentStatus === 'paid' ? '✓' : null })
 	}
 	return steps
 })
@@ -805,6 +840,8 @@ function toForm(d) {
 		lines: d.lines.map((l) => ({
 			...l,
 			key: ++keySeq,
+			// A line from the time as a small business may have none
+			vatRateKey: l.vatRateKey ?? 'standard',
 			quantity: inputDecimal(l.quantity),
 			unitPrice: inputDecimal(l.unitPrice),
 			discountPercent: l.discountPercent === '0' ? '' : inputDecimal(l.discountPercent),
@@ -897,11 +934,25 @@ const summary = computed(() => {
 	})))
 })
 
+/** The invoice will be collected by direct debit: chosen, or because the customer has a mandate */
+const byDirectDebit = computed(() => form.value.paymentMeans === 'direct_debit'
+	|| (!form.value.paymentMeans && !!doc.value?.directDebit && form.value.customerId === doc.value.customerId))
+
+/** Why the cash discount of the form does not count */
+const discountDropped = computed(() => {
+	if (doc.value?.type !== 'invoice' || !(Number(parseDecimal(form.value.discountPercent)) > 0) || !byDirectDebit.value) {
+		return ''
+	}
+	return form.value.paymentMeans === 'direct_debit'
+		? t('faktura', 'With direct debit there is no cash discount: the full amount is collected.')
+		: t('faktura', 'The customer has a SEPA mandate. The full amount is collected by direct debit, so there is no cash discount. To grant it, choose "Bank transfer" as payment.')
+})
+
 /** Amount and last day of the cash discount, as the finalization will compute them */
 const discountText = computed(() => {
 	const percent = parseDecimal(form.value.discountPercent)
 	const days = parseInt(form.value.discountDays, 10)
-	if (doc.value?.type !== 'invoice' || !(Number(percent) > 0) || Number.isNaN(days) || form.value.paymentMeans === 'direct_debit') {
+	if (doc.value?.type !== 'invoice' || !(Number(percent) > 0) || Number.isNaN(days) || byDirectDebit.value) {
 		return ''
 	}
 	const params = { percent: formatDecimal(percent, 0), amount: money(summary.value.gross - percentOf(summary.value.gross, percent)) }
@@ -1035,6 +1086,7 @@ function addLine(data = {}) {
 }
 
 let inFlight = Promise.resolve(true)
+const update = draftSaver((data) => api.documents.update(props.companyId, props.id, data))
 let autosaveTimer = null
 let saveError = ''
 
@@ -1109,7 +1161,7 @@ async function persist(quiet, background) {
 	const sentKeys = form.value.lines.filter((l) => !isBlankLine(l)).map((l) => l.key)
 	saving.value = true
 	try {
-		doc.value = await api.documents.update(props.companyId, props.id, { ...data, revision: doc.value.revision })
+		doc.value = await update(data, doc.value.revision)
 		savedJson.value = JSON.stringify(data)
 		errors.value = {}
 		saveFailed.value = false
@@ -1124,6 +1176,10 @@ async function persist(quiet, background) {
 	} catch (e) {
 		errors.value = gridErrors(e.fields ?? {}, sentKeys)
 		saveFailed.value = true
+		if (answerLost(e)) {
+			// It may be stored: also going back to the text before has to be saved
+			savedJson.value = ''
+		}
 		if (isConflict(e)) {
 			return false
 		}
@@ -1276,10 +1332,12 @@ async function finalize(next = '') {
 	}
 	busy.value = true
 	try {
-		const result = await api.documents.finalize(props.companyId, props.id, doc.value.revision)
+		// Only the files are missing once it is final, and opening the PDF may have stored them meanwhile
+		const revision = doc.value.status === 'draft' ? doc.value.revision : undefined
+		const result = await api.documents.finalize(props.companyId, props.id, revision)
 		apply(result)
 		message.value = result.warning
-			? { type: 'warning', text: result.warning }
+			? { type: 'warning', text: t('faktura', withValues(result.warning)), retry: () => finalize(next) }
 			: { type: 'success', text: t('faktura', 'Finalized as {number}. PDF and e-invoice are stored in your files.', { number: result.number }) }
 		if (next === 'mail' && !result.warning) {
 			sendMail.value = true
@@ -1290,6 +1348,38 @@ async function finalize(next = '') {
 		if (!isConflict(e)) {
 			message.value = finalizeError(e)
 		}
+	} finally {
+		busy.value = false
+	}
+}
+
+/** The turnover is above a limit, see SmallBusinessMonitor */
+const SMALL_BUSINESS_ERRORS = {
+	small_business_previous: t('faktura', 'The turnover of the year before was above the small business limit, so this invoice must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply. If the supply was still made before 1 January, enter its date here: then no VAT is due.'),
+	small_business_limit: t('faktura', 'With this invoice the turnover exceeds the small business limit, so it must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply again.'),
+	small_business_when_paid: t('faktura', 'If this invoice is paid this year, the turnover exceeds the small business limit, and the invoice must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply.'),
+}
+
+/** The user knows better than the turnover counted by Faktura */
+async function keepWithoutVat() {
+	if (!await confirmAction({
+		title: t('faktura', 'Invoice without VAT all the same?'),
+		lines: [
+			t('faktura', 'Faktura cannot tell what does not count for the limit, for example the sale of assets or services taxable in another country.')
+			+ (currentCompany.value?.countryCode === 'DE' ? ' ' + t('faktura', 'What is only paid next year does not count this year either.') : ''),
+			t('faktura', 'If you confirm, Faktura no longer blocks invoices because of this limit in this year, also recurring ones. If the turnover counts after all, you owe the VAT yourself.'),
+		],
+		action: t('faktura', 'I have checked it'),
+	})) {
+		return
+	}
+	busy.value = true
+	try {
+		await api.documents.smallBusinessChecked(props.companyId, props.id)
+		message.value = null
+		await runCheck()
+	} catch (e) {
+		message.value = { type: 'error', text: errorText(e) }
 	} finally {
 		busy.value = false
 	}
@@ -1308,13 +1398,13 @@ function finalizeError(e) {
 	const missing = e.missing ?? []
 	return {
 		type: 'error',
-		text: e.code === 'small_business_limit'
-			? t('faktura', 'With this invoice the turnover exceeds the small business limit, so it must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply again.')
-			: e.code === 'direct_debit'
+		text: (e.code in SMALL_BUSINESS_ERRORS && !props.smallBusiness ? t('faktura', 'By the turnover, the company was no longer a small business on the day of this supply, so the invoice must show VAT. In the company settings, enter an earlier day from which the change of "Small business" counts.') : SMALL_BUSINESS_ERRORS[e.code])
+			?? (e.code === 'direct_debit'
 				? t('faktura', 'The invoice is to be paid by direct debit, but the customer has no usable SEPA mandate (or the creditor identifier or IBAN of the company is missing).')
-				: (missing.length ? missingDataText(missing) : errorText(e)),
+				: (missing.length ? missingDataText(missing) : errorText(e))),
 		fix: {
-			company: missing.some((k) => k.startsWith('seller.')) || e.code === 'small_business_limit',
+			company: missing.some((k) => k.startsWith('seller.')) || e.code in SMALL_BUSINESS_ERRORS,
+			smallBusiness: e.code in SMALL_BUSINESS_ERRORS,
 			customer: missing.some((k) => k.startsWith('buyer.')),
 		},
 	}
@@ -1334,7 +1424,9 @@ async function checkAndConfirm() {
 	busy.value = true
 	message.value = null
 	try {
-		dateNotes.value = (await api.documents.check(props.companyId, props.id))?.dateNotes ?? []
+		const result = await api.documents.check(props.companyId, props.id)
+		dateNotes.value = result?.dateNotes ?? []
+		hints.value = result?.hints ?? []
 		confirmFinalize.value = true
 	} catch (e) {
 		message.value = finalizeError(e)
@@ -1509,7 +1601,7 @@ async function remove() {
 	try {
 		clearTimeout(autosaveTimer)
 		await inFlight
-		await api.documents.remove(props.companyId, props.id, doc.value.revision)
+		await api.documents.remove(props.companyId, props.id, await update.settle(doc.value.revision))
 		deleted = true
 		emit('close')
 	} catch (e) {
@@ -1542,7 +1634,7 @@ async function beforeLeave() {
 	await inFlight
 	if (isEmptyDraft()) {
 		try {
-			await api.documents.remove(props.companyId, props.id, doc.value.revision)
+			await api.documents.remove(props.companyId, props.id, await update.settle(doc.value.revision))
 			deleted = true
 		} catch {
 			// keeping an empty draft is harmless
@@ -1597,9 +1689,9 @@ onBeforeUnmount(() => {
 		const data = payload()
 		// A save under way changes the revision, so wait for it
 		if (isEmptyDraft()) {
-			inFlight.then(() => api.documents.remove(companyId, id, doc.value.revision)).catch(() => {})
+			inFlight.then(() => update.settle(doc.value.revision)).then((revision) => api.documents.remove(companyId, id, revision)).catch(() => {})
 		} else if (dirty.value || saving.value) {
-			inFlight.then(() => JSON.stringify(data) !== savedJson.value && api.documents.update(companyId, id, { ...data, revision: doc.value.revision }))
+			inFlight.then(() => JSON.stringify(data) !== savedJson.value && update(data, doc.value.revision))
 				.catch((e) => showError(t('faktura', 'Your changes to the draft could not be saved: {error}', { error: errorText(e) })))
 		}
 	}

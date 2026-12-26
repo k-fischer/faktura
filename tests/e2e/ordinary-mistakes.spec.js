@@ -637,6 +637,82 @@ test('an invoice dated in another year asks before it is finalized', async ({ pa
 	}
 })
 
+test('a payment with a mistyped year is asked about before it is recorded', async ({ page }) => {
+	const customer = await api(page, 'POST', `/${companyId}/customers`, { name: 'Zahlung GmbH', street: 'Weg 1', postalCode: '1010', city: 'Wien', countryCode: 'AT' })
+	const draft = await api(page, 'POST', `/${companyId}/documents`, { type: 'invoice', customerId: customer.id, lines: [{ name: 'Arbeit', quantity: '1', unitCode: 'C62', unitPrice: '100', vatRateKey: 'standard' }] })
+	await api(page, 'POST', `/${companyId}/documents/${draft.id}/finalize`)
+	const paid = async () => (await api(page, 'GET', `/${companyId}/documents/${draft.id}/payments`)).payments.length
+	await page.goto(app + '#/invoices/' + draft.id)
+	const date = page.getByLabel('Bezahlt am')
+	const question = dialog(page, 'Stimmt diese Zahlung?')
+	for (const [day, text] of [['2062-12-24', 'liegt in der Zukunft'], ['2006-12-24', 'liegt lange vor dem Belegdatum']]) {
+		await date.fill(day)
+		await page.getByRole('button', { name: 'Zahlung erfassen' }).click()
+		await expect(question.getByText(text)).toBeVisible()
+		await question.getByRole('button', { name: 'Abbrechen' }).click()
+		await expect(question).toBeHidden()
+	}
+	expect(await paid()).toBe(0)
+	await date.fill(today)
+	await page.getByRole('button', { name: 'Zahlung erfassen' }).click()
+	await expect.poll(paid).toBe(1)
+})
+
+test('two windows with the same expense draft do not overwrite each other', async ({ page }) => {
+	const input = { supplierName: 'Papier Huber', receiptDate: today, paidOn: today, paymentMethod: 'transfer', lines: [{ category: 'office', amount: '119', vatRate: '19' }] }
+	const { expense } = await api(page, 'POST', `/${companyId}/expenses`, input)
+	await page.goto(app + '#/expenses/' + expense.id)
+	const amount = page.locator('.eline__amount input')
+	await amount.fill('999')
+	// The other window; the draft counts as changed by a person from the next second on
+	await page.waitForTimeout(1100)
+	await api(page, 'PUT', `/${companyId}/expenses/${expense.id}`, { ...input, lines: [{ category: 'office', amount: '888', vatRate: '19' }] })
+	await page.getByRole('button', { name: 'Entwurf speichern' }).click()
+	await expect(page.getByText('Dieser Entwurf wurde inzwischen geändert')).toBeVisible()
+	expect((await api(page, 'GET', `/${companyId}/expenses/${expense.id}`)).expense.grossTotal).toBe(88800)
+	await page.getByRole('button', { name: 'Aktuelle Version laden' }).click()
+	await expect(amount).toHaveValue(/^888/)
+	await amount.fill('777')
+	await page.getByRole('button', { name: 'Entwurf speichern' }).click()
+	await expect.poll(async () => (await api(page, 'GET', `/${companyId}/expenses/${expense.id}`)).expense.grossTotal).toBe(77700)
+})
+
+test('a draft whose saving was not confirmed can be edited and saved on', async ({ page }) => {
+	const { expense } = await api(page, 'POST', `/${companyId}/expenses`, { supplierName: 'Papier', receiptDate: today, paidOn: today, lines: [{ category: 'office', amount: '10', vatRate: '0' }] })
+	const invoice = await api(page, 'POST', `/${companyId}/documents`, { type: 'invoice', title: 'Alt', lines: [] })
+	const expenses = `/${companyId}/expenses/${expense.id}`
+	const documents = `/${companyId}/documents/${invoice.id}`
+	// The draft counts as changed by a person from the next second on
+	await page.waitForTimeout(1100)
+	const save = page.getByRole('button', { name: /^(Entwurf speichern|Speichern)$/ })
+	for (const [view, path, field, stored] of [
+		['#/expenses/' + expense.id, expenses, page.locator('.expense__wide input').first(), (d) => d.expense.supplierName],
+		['#/invoices/' + invoice.id, documents, page.locator('input.doc__title'), (d) => d.title],
+	]) {
+		await page.goto(app + view)
+		let lost = 0
+		const url = '**/api/companies' + path
+		await page.route(url, async (route) => {
+			if (route.request().method() !== 'PUT' || lost) {
+				return route.fallback()
+			}
+			lost++
+			await route.fetch()
+			return route.fulfill({ status: 502, body: 'Bad gateway' })
+		})
+		await field.fill('Erste')
+		await save.click()
+		await expect(page.getByText('Fehler 502')).toBeVisible()
+		expect(stored(await api(page, 'GET', path))).toBe('Erste')
+		await field.fill('Zweite')
+		await save.click()
+		await expect.poll(async () => stored(await api(page, 'GET', path))).toBe('Zweite')
+		await expect(field).toHaveValue('Zweite')
+		await expect(page.getByText('Dieser Entwurf wurde inzwischen geändert')).toBeHidden()
+		await page.unroute(url)
+	}
+})
+
 test('switching the company saves the open draft where it belongs and shows the list of the other company', async ({ page }, testInfo) => {
 	const otherName = 'Zweite Firma' + (testInfo.retry ? ' ' + testInfo.retry : '')
 	const other = await api(page, 'POST', '', { name: otherName, countryCode: 'DE', street: 'Weg 2', postalCode: '10115', city: 'Berlin' })

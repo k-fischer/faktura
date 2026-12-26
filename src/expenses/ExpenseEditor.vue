@@ -21,7 +21,14 @@
 				</NcButton>
 			</template>
 			<NcButton
-				v-else-if="canEdit && reversibleFrom"
+				v-if="canEdit && payable"
+				variant="primary"
+				:disabled="busy"
+				@click="paying = true">
+				{{ t('faktura', 'Record payment') }}
+			</NcButton>
+			<NcButton
+				v-if="readonly && canEdit && reversibleFrom && !expense?.discountOfId"
 				:disabled="busy"
 				@click="reverse">
 				{{ t('faktura', 'Reverse') }}
@@ -29,6 +36,9 @@
 			<NcActions v-if="(!readonly || canEdit) && !isNew && !loading && !missing" forceMenu>
 				<NcActionButton v-if="canEdit && !expense?.fixedCostId && !expense?.reversesId" :disabled="busy" @click="toFixedCost">
 					{{ t('faktura', 'Set up as fixed cost') }}
+				</NcActionButton>
+				<NcActionButton v-if="canEdit && unpayable" :disabled="busy" @click="unpay">
+					{{ t('faktura', 'Take back the payment') }}
 				</NcActionButton>
 				<NcActionButton v-if="!readonly" :disabled="busy" @click="remove">
 					{{ t('faktura', 'Delete draft') }}
@@ -42,6 +52,14 @@
 				v-if="duplicate"
 				type="warning"
 				:text="t('faktura', 'Another expense with this supplier and receipt number exists. Please check before booking whether this receipt was entered twice.')" />
+			<span v-if="conflict" ref="conflictNote" />
+			<NcNoteCard v-if="conflict === 'gone'" type="warning" :text="t('faktura', 'This draft does not exist any more. It may have been deleted by someone else or in another window.')" />
+			<NcNoteCard v-else-if="conflict" type="warning">
+				<p>{{ t('faktura', 'This draft was changed in the meantime, by someone else or in another window. So that those changes are not overwritten, nothing is saved here any more. Loading the current version discards what was entered here since the last save.') }}</p>
+				<NcButton class="expense-editor__reload" :disabled="busy" @click="loadCurrent">
+					{{ t('faktura', 'Load the current version') }}
+				</NcButton>
+			</NcNoteCard>
 			<!-- What was read from the receipt arrives by itself, it must not scroll while something is typed -->
 			<NcNoteCard
 				v-if="message"
@@ -65,9 +83,59 @@
 					{{ t('faktura', 'This expense has been reversed.') }}
 					<a href="#" class="expense-editor__link" @click.prevent="$emit('open', reversedBy.id)">{{ t('faktura', 'Open reversal {number}', { number: reversedBy.number }) }}</a>
 				</template>
+				<template v-else-if="expense.discountOfId">
+					{{ t('faktura', 'This is the cash discount of another expense. To correct it, take back the payment of that expense.') }}
+					<a href="#" class="expense-editor__link" @click.prevent="$emit('open', expense.discountOfId)">{{ t('faktura', 'Open the expense') }}</a>
+				</template>
+				<template v-else-if="payable">
+					{{ expense.dueOn
+						? t('faktura', 'Booked, but not paid yet. Due on {date}.', { date: formatDate(expense.dueOn) })
+						: t('faktura', 'Booked, but not paid yet.') }}
+					{{ parts.length
+						? t('faktura', 'Each payment counts in the cash-basis summary on its day.')
+						: t('faktura', 'It counts in the cash-basis summary once the payment is recorded.') }}
+				</template>
 				<template v-else>
 					{{ t('faktura', 'Booked expenses cannot be changed. Reverse the expense and enter it again to correct it.') }}
 				</template>
+			</NcNoteCard>
+
+			<NcNoteCard v-if="discount" type="info">
+				{{ t('faktura', 'Paid less {amount} cash discount.', { amount: formatMoney(discount.amount, currency) }) }}
+				<a href="#" class="expense-editor__link" @click.prevent="$emit('open', discount.id)">{{ t('faktura', 'Open the cash discount {number}', { number: discount.number }) }}</a>
+			</NcNoteCard>
+
+			<NcNoteCard v-if="parts.length" type="info">
+				<p>{{ payable ? t('faktura', 'Paid in part, {amount} still to pay.', { amount: formatMoney(open, currency) }) : t('faktura', 'Paid in parts:') }}</p>
+				<ul>
+					<li v-for="p in parts" :key="p.id">
+						{{ formatDate(p.paidOn) }} · {{ formatMoney(p.amount, currency) }} · {{ paymentMethodLabel(p.method) }}
+					</li>
+					<li v-if="!payable">
+						{{ formatDate(expense.paidOn) }} · {{ formatMoney(open, currency) }} · {{ paymentMethodLabel(expense.paymentMethod) }}
+					</li>
+				</ul>
+			</NcNoteCard>
+
+			<section v-if="turnOfYear" class="sidecard expense-editor__turn">
+				<h3>{{ t('faktura', 'Paid around the turn of the year') }}</h3>
+				<p>{{ turnOfYearText(turnOfYear) }}</p>
+				<p v-if="turnOfYear.due">
+					{{ t('faktura', 'Due on {date}', { date: formatDate(turnOfYear.due) }) }}
+				</p>
+				<YearChoice
+					:companyId="companyId"
+					:expenseId="expense.id"
+					:choice="turnOfYear"
+					:disabled="!canEdit"
+					@saved="fill" />
+			</section>
+
+			<NcNoteCard v-for="line in assetLines" :key="line.expenseLineId" type="warning">
+				{{ t('faktura', '{name} ({amount}) is not in the asset register and counts in full at once. Purchases above the limit for low-value assets are written off over their useful life.', { name: line.description || line.supplierName, amount: formatMoney(line.cost, currency) }) }}
+				<NcButton v-if="canEdit" class="expense-editor__asset" @click="$emit('asset', line.expenseLineId)">
+					{{ t('faktura', 'Take over into the asset register') }}
+				</NcButton>
 			</NcNoteCard>
 
 			<!-- Not to be changed while it is being saved: the answer replaces the form -->
@@ -135,12 +203,19 @@
 							type="date"
 							:label="t('faktura', 'Paid on')"
 							:error="!!errors.paidOn"
-							:helperText="t('faktura', 'Decides the year of the cash-basis accounts')" />
+							:helperText="form.paidOn ? t('faktura', 'Decides the year of the cash-basis accounts') : t('faktura', 'Leave empty if it is not paid yet')" />
+						<NcTextField
+							v-if="!form.paidOn || form.dueOn"
+							v-model="form.dueOn"
+							type="date"
+							:label="t('faktura', 'To be paid by')"
+							:error="!!errors.dueOn" />
 						<NcSelect
+							v-if="form.paidOn"
 							v-model="form.paymentMethod"
 							class="expense__wide"
 							:inputLabel="t('faktura', 'Payment method')"
-							:options="paymentMethodOptions()"
+							:options="methodOptions"
 							:reduce="(o) => o.value"
 							:disabled="readonly" />
 					</fieldset>
@@ -275,8 +350,12 @@
 				]"
 				@update:open="(open) => { if (!open) confirm = null }">
 				<template v-if="confirm.kind === 'book'">
-					<NcNoteCard v-if="isFuture(form.receiptDate)" type="warning" :text="t('faktura', 'The receipt date {date} is in the future. Is that right?', { date: formatDate(form.receiptDate) })" />
-					<NcNoteCard v-if="isFuture(form.paidOn)" type="warning" :text="t('faktura', 'The payment date {date} is in the future. Is that right?', { date: formatDate(form.paidOn) })" />
+					<NcNoteCard
+						v-for="note in expenseDateNotes(form, cashBookStart)"
+						:key="note"
+						type="warning"
+						:text="note" />
+					<NcNoteCard v-if="!form.paidOn" type="info" :text="t('faktura', 'There is no payment date, so the expense is booked as not paid yet. The payment is recorded later, here or in the bank view.')" />
 					<ul class="fk-dialog__facts">
 						<li>{{ t('faktura', 'The expense gets the next receipt number.') }}</li>
 						<li>{{ t('faktura', 'The receipt file is copied to the archive.') }}</li>
@@ -307,6 +386,14 @@
 						:text="confirm.message" />
 				</template>
 			</ConfirmDialog>
+			<PayDialog
+				v-if="paying"
+				:companyId="companyId"
+				:expense="expense"
+				:unpaid="open"
+				:currency="currency"
+				@close="paying = false"
+				@saved="onPaid" />
 			<TripDialog
 				v-if="trip"
 				:companyId="companyId"
@@ -345,13 +432,15 @@ import CategorySelect from '../components/CategorySelect.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
+import PayDialog from './PayDialog.vue'
 import TripDialog from './TripDialog.vue'
-import { api, errorText, hasFieldErrors } from '../api.js'
+import YearChoice from './YearChoice.vue'
+import { answerLost, api, draftSaver, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
 import { confirmAction } from '../confirm.js'
-import { formatDate, localToday } from '../documents.js'
-import { formatMoney, paymentMethodOptions } from '../dunning.js'
-import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, usualVatRate } from '../expenses.js'
+import { expenseDateNotes, formatDate, localToday } from '../documents.js'
+import { formatMoney, paymentMethodLabel, paymentMethodOptions } from '../dunning.js'
+import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, turnOfYearText, usualVatRate } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { formatDecimal, inputDecimal } from '../format.js'
 import { centsToDecimal, parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
@@ -370,7 +459,7 @@ const props = defineProps({
 	/** where the back button leads to, if not to the list */
 	backLabel: { type: String, default: '' },
 })
-const emit = defineEmits(['close', 'open', 'fixedCost'])
+const emit = defineEmits(['close', 'open', 'asset', 'fixedCost'])
 
 const isNew = computed(() => props.id === 'new')
 const expense = ref(null)
@@ -431,6 +520,7 @@ function blankForm() {
 		receiptNumber: '',
 		receiptDate: '',
 		paidOn: '',
+		dueOn: '',
 		paymentMethod: 'transfer',
 		note: '',
 		amountsAreGross: true,
@@ -452,13 +542,77 @@ const cashEntry = ref(null)
 const reversedBy = ref(null)
 /** first day a reversal may have, null if it cannot be reversed */
 const reversibleFrom = ref(null)
+/** years to choose from for a payment around the turn of the year, null if there is no choice */
+const turnOfYear = ref(null)
+/** booked and not paid yet */
+const payable = ref(false)
+/** whether the payment was added later and can be taken back */
+const unpayable = ref(false)
+/** cash discount taken with the payment: { id, number, amount } */
+const discount = ref(null)
+/** payments that left something open: { id, paidOn, method, amount } */
+const parts = ref([])
+/** cents still to pay, or what the last payment was over */
+const open = ref(0)
+const paying = ref(false)
+/** The methods to choose from, and the one of a cash discount or an unpaid expense that was reversed */
+const methodOptions = computed(() => {
+	const { paymentMethod } = form.value
+	const options = paymentMethodOptions()
+	return !paymentMethod || options.some((o) => o.value === paymentMethod) ? options : [...options, { value: paymentMethod, label: paymentMethodLabel(paymentMethod) }]
+})
 const status = computed(() => {
 	if (!expense.value) {
 		return ''
 	}
-	return expense.value.reversesId ? t('faktura', 'Reversal') : (reversedBy.value ? t('faktura', 'Reversed') : expenseStatusLabel(expense.value.status))
+	return expense.value.reversesId ? t('faktura', 'Reversal') : (reversedBy.value ? t('faktura', 'Reversed') : (payable.value ? t('faktura', 'Unpaid') : expenseStatusLabel(expense.value.status)))
 })
 const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10), taxDate: expense.value?.receiptDate?.slice(0, 10) }, confirm.value?.date ?? ''))
+
+/** first day of the cash book, null if none is kept */
+const cashBookStart = ref(null)
+/** state of the draft as read, see api.expenses.update */
+let revision
+const update = draftSaver((data) => api.expenses.update(props.companyId, expense.value.id, data))
+
+/** 'changed' or 'gone' when somebody else did something with the draft: saving again would overwrite that */
+const conflict = ref('')
+const conflictNote = ref(null)
+
+/** @param {Error} e API error */
+function isConflict(e) {
+	if (e.status === 404) {
+		conflict.value = 'gone'
+	} else if (e.status === 409 && ['changed', 'booked'].includes(e.code)) {
+		conflict.value = 'changed'
+	} else {
+		return false
+	}
+	message.value = null
+	showConflict()
+	return true
+}
+
+/** The note is at the top, the user may be far below */
+async function showConflict() {
+	await nextTick()
+	conflictNote.value?.scrollIntoView?.({ block: 'center' })
+}
+
+async function loadCurrent() {
+	busy.value = true
+	try {
+		fill(await api.expenses.get(props.companyId, expense.value.id))
+		message.value = null
+		errors.value = {}
+	} catch (e) {
+		if (!isConflict(e)) {
+			message.value = { type: 'error', text: errorText(e) }
+		}
+	} finally {
+		busy.value = false
+	}
+}
 
 /** the server found another expense with the same receipt number */
 const duplicate = ref(false)
@@ -484,6 +638,15 @@ function fill(data) {
 	cashEntry.value = data.cashEntry ?? null
 	reversedBy.value = data.reversedBy ?? null
 	reversibleFrom.value = data.reversibleFrom ?? null
+	cashBookStart.value = data.cashBookStart ?? null
+	turnOfYear.value = data.turnOfYear ?? null
+	payable.value = !!data.payable
+	unpayable.value = !!data.unpayable
+	discount.value = data.discount ?? null
+	parts.value = data.parts ?? []
+	open.value = data.open ?? data.expense.grossTotal
+	revision = data.revision
+	conflict.value = ''
 	const e = data.expense
 	form.value = {
 		supplierName: e.supplierName ?? '',
@@ -492,6 +655,7 @@ function fill(data) {
 		receiptNumber: e.receiptNumber ?? '',
 		receiptDate: e.receiptDate ?? '',
 		paidOn: e.paidOn ?? '',
+		dueOn: e.dueOn ?? '',
 		paymentMethod: e.paymentMethod ?? 'transfer',
 		note: e.note ?? '',
 		amountsAreGross: true,
@@ -535,6 +699,7 @@ function payload() {
 		receiptNumber: f.receiptNumber || null,
 		receiptDate: f.receiptDate || null,
 		paidOn: f.paidOn || null,
+		dueOn: f.dueOn || null,
 		paymentMethod: f.paymentMethod || null,
 		note: f.note || null,
 		amountsAreGross: f.amountsAreGross,
@@ -562,6 +727,10 @@ function payload() {
  * @return {Promise<number|null>} id of the saved draft
  */
 async function save(quiet = false, thenBook = false) {
+	if (conflict.value) {
+		showConflict()
+		return null
+	}
 	const { companyId } = props
 	const { lines } = form.value
 	message.value = null
@@ -585,7 +754,7 @@ async function save(quiet = false, thenBook = false) {
 	try {
 		// Also with the address of a new expense it may have been saved already
 		const data = expense.value?.id
-			? await api.expenses.update(props.companyId, expense.value.id, payload())
+			? await update(payload(), revision)
 			: await api.expenses.create(props.companyId, payload())
 		fill(data)
 		if (!quiet) {
@@ -602,6 +771,13 @@ async function save(quiet = false, thenBook = false) {
 		}
 		return data.expense.id
 	} catch (e) {
+		if (answerLost(e)) {
+			// It may be stored: also going back to the text before has to be saved
+			savedJson.value = ''
+		}
+		if (expense.value?.id && isConflict(e)) {
+			return null
+		}
 		errors.value = Object.fromEntries(Object.entries(e.fields ?? {}).map(([field, text]) => [field.replace(/^lines\.(\d+)/, (_, i) => 'lines.' + (sent[i] ?? i)), text]))
 		message.value = { type: 'error', text: errorText(e) }
 		return null
@@ -628,20 +804,48 @@ async function doBook() {
 	confirm.value = null
 	busy.value = true
 	try {
-		fill(await api.expenses.book(props.companyId, expense.value.id))
+		fill(await api.expenses.book(props.companyId, expense.value.id, revision, !form.value.paidOn))
 		showSuccess(cashEntry.value
 			? t('faktura', 'Expense booked and entered in the cash book as {number}', { number: cashEntry.value.number })
 			: t('faktura', 'Expense booked'))
 	} catch (e) {
+		if (isConflict(e)) {
+			return
+		}
 		message.value = { type: 'error', text: e.missing?.length ? missingExpenseText(e.missing) : errorText(e) }
 	} finally {
 		busy.value = false
 	}
 }
 
-/** @param {string} date "YYYY-MM-DD" or empty */
-function isFuture(date) {
-	return !!date && date > localToday()
+/** @param {object} data the paid expense */
+function onPaid(data) {
+	paying.value = false
+	fill(data)
+	showSuccess(t('faktura', 'Payment recorded'))
+}
+
+async function unpay() {
+	if (!await confirmAction({
+		title: t('faktura', 'Take back the payment?'),
+		lines: [
+			parts.value.length
+				? t('faktura', 'Only the last payment is taken back. What it paid is open again.')
+				: t('faktura', 'The expense is unpaid again and does not count in the cash-basis summary until a payment is recorded.'),
+			...(discount.value ? [t('faktura', 'The cash discount is reversed.')] : []),
+		],
+		action: t('faktura', 'Take back the payment'),
+	})) {
+		return
+	}
+	busy.value = true
+	try {
+		fill(await api.expenses.unpay(props.companyId, expense.value.id))
+	} catch (e) {
+		showError(errorText(e))
+	} finally {
+		busy.value = false
+	}
 }
 
 function reverse() {
@@ -680,11 +884,13 @@ function remove() {
 async function doRemove() {
 	confirm.value = null
 	try {
-		await api.expenses.remove(props.companyId, expense.value.id)
+		await api.expenses.remove(props.companyId, expense.value.id, await update.settle(revision))
 		discarded = true
 		emit('close')
 	} catch (e) {
-		showError(errorText(e))
+		if (!isConflict(e)) {
+			showError(errorText(e))
+		}
 	}
 }
 
@@ -866,6 +1072,22 @@ onMounted(async () => {
 	}
 })
 
+/** Lines of a booked expense that should be in the asset register but are not */
+const assetLines = ref([])
+
+watch(() => booked.value && !expense.value.reversesId && serverLines.value.some((l) => ['depreciation', 'low_value_assets'].includes(l.category)), async (possible) => {
+	assetLines.value = []
+	if (!possible) {
+		return
+	}
+	try {
+		const list = await api.assets.candidates(props.companyId)
+		assetLines.value = list.filter((c) => c.expenseId === expense.value?.id && c.needsAsset)
+	} catch {
+		// Only a hint; the cash-basis summary shows it as well
+	}
+})
+
 /** Opens the fixed-cost dialog prefilled with this expense. */
 async function toFixedCost() {
 	if (!readonly.value && dirty.value && (await save(true)) === null) {
@@ -881,8 +1103,23 @@ async function toFixedCost() {
 	text-decoration: underline;
 }
 
+.expense-editor__asset {
+	margin-top: 8px;
+}
+
+.expense-editor__turn {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+}
+
 .expense-editor {
 	min-height: 100%;
+}
+
+.expense-editor__reload {
+	margin-top: 8px;
 }
 
 .expense-editor__loading {

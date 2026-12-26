@@ -9,7 +9,7 @@ import { state } from './store.js'
 
 vi.mock('./api.js', () => ({
 	api: {
-		companies: { list: vi.fn(), options: vi.fn() },
+		companies: { list: vi.fn(), options: vi.fn(), smallBusiness: vi.fn(() => Promise.resolve({ status: null })) },
 		customers: { list: vi.fn() },
 		articles: { list: vi.fn() },
 		documents: { list: vi.fn(), pdfUrl: () => '/pdf' },
@@ -18,6 +18,7 @@ vi.mock('./api.js', () => ({
 		cashBook: { income: vi.fn(() => Promise.resolve({})) },
 		cashBasis: { year: vi.fn(() => Promise.resolve({ entries: [], expenseTotal: 0, profit: 0 })) },
 		fixedCosts: { missing: vi.fn(() => Promise.resolve([])) },
+		expenses: { unpaid: vi.fn(() => Promise.resolve([])) },
 	},
 }))
 

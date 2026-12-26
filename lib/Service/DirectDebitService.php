@@ -78,7 +78,7 @@ class DirectDebitService {
 	 */
 	public function candidates(string $userId, int $companyId, ?string $collectionDate): array {
 		$this->access->requireMember($userId, $companyId);
-		$date = $collectionDate !== null && self::isDate($collectionDate) ? $collectionDate : $this->defaultCollectionDate();
+		$date = $collectionDate !== null && LocalDate::isDate($collectionDate) ? $collectionDate : $this->defaultCollectionDate();
 		$pending = $this->runItems->findByDocumentInRunStatus($companyId, [SepaRun::STATUS_CREATED]);
 		$byCustomer = [];
 		$items = [];
@@ -158,11 +158,9 @@ class DirectDebitService {
 	public function create(string $userId, int $companyId, array $input): array {
 		$this->access->requireEditor($userId, $companyId);
 		$v = new Validator($input);
-		$collectionDate = $v->string('collectionDate', true, 10);
+		$collectionDate = $v->date('collectionDate', true);
 		$today = $this->today();
-		if ($collectionDate !== null && !self::isDate($collectionDate)) {
-			$v->addError('collectionDate', 'Invalid date');
-		} elseif ($collectionDate !== null && $collectionDate < TargetCalendar::addBusinessDays($today, 1)) {
+		if ($collectionDate !== null && $collectionDate < TargetCalendar::addBusinessDays($today, 1)) {
 			$v->addError('collectionDate', 'Must be at least one bank business day after today');
 		} elseif ($collectionDate !== null && !TargetCalendar::isBusinessDay($collectionDate)) {
 			$v->addError('collectionDate', 'Not a bank business day (weekend or TARGET holiday)');
@@ -172,7 +170,7 @@ class DirectDebitService {
 		if (!is_array($ids) || $ids === []) {
 			$v->addError('documentIds', 'Choose at least one invoice');
 		} elseif (count($ids) > self::MAX_ITEMS) {
-			$v->addError('documentIds', 'At most ' . self::MAX_ITEMS . ' invoices per file');
+			$v->addError('documentIds', sprintf('At most %d invoices per file', self::MAX_ITEMS));
 		}
 		$bankAccountId = $v->int('bankAccountId', 1);
 		$v->throwIfInvalid();
@@ -214,7 +212,15 @@ class DirectDebitService {
 					$mandatesByCustomer[$customerId] ??= $this->mandates->findByCompany($companyId, $customerId);
 					[$mandate, $reason] = $this->pickMandate($mandatesByCustomer[$customerId], (string)$collectionDate);
 					if ($mandate === null) {
-						$error = $reason === null ? 'The customer has no mandate' : 'The customer has no usable mandate (' . $reason . ')';
+						// The same texts as in blockedReasonLabel() of src/sepa.js
+						$error = match ($reason) {
+							null => 'The customer has no mandate',
+							'revoked' => 'Mandate revoked',
+							'expired' => 'Mandate expired (not used for 36 months)',
+							'final' => 'One-off mandate already used',
+							'not_yet_signed' => 'Mandate signed after the collection date',
+							default => 'Mandate cannot be used',
+						};
 					}
 				}
 				if ($error !== null) {
@@ -273,7 +279,7 @@ class DirectDebitService {
 					(new DateTimeImmutable('@' . $this->time->getTime()))->setTimezone(new DateTimeZone('Europe/Vienna')),
 				);
 			} catch (SepaValidationException $e) {
-				throw new FinalizationException('sepa_invalid', $e->getMessage());
+				throw new FinalizationException('sepa_invalid', 'The direct debit file could not be created: ' . $e->getMessage());
 			}
 
 			$now = $this->time->getTime();
@@ -437,11 +443,9 @@ class DirectDebitService {
 				throw new FinalizationException('sepa_run_status', 'This file is already booked or cancelled.');
 			}
 			$v = new Validator($input);
-			$explicit = $v->string('paidOn', false, 10);
+			$explicit = $v->date('paidOn');
 			$paidOn = $explicit ?? substr($run->getCollectionDate(), 0, 10);
-			if (!self::isDate($paidOn)) {
-				$v->addError('paidOn', 'Invalid date');
-			} elseif ($explicit !== null && $paidOn > $this->today()) {
+			if ($explicit !== null && $paidOn > $this->today()) {
 				$v->addError('paidOn', 'Must not be in the future');
 			}
 			$v->throwIfInvalid();
@@ -623,10 +627,5 @@ class DirectDebitService {
 	 */
 	private function defaultCollectionDate(): string {
 		return TargetCalendar::addBusinessDays($this->today(), 2);
-	}
-
-	private static function isDate(string $value): bool {
-		$d = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-		return $d !== false && $d->format('Y-m-d') === $value;
 	}
 }

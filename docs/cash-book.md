@@ -84,7 +84,9 @@ in the settings.
 - **The balance is never negative**, not even in between: an entry that
   would make it so on its day or on any later day is refused. Entries of one
   day count in the order they were recorded.
-- No entry is dated in the future or before the start of the book.
+- No entry is dated in the future or before the start of the book. Cash
+  payments and cash expenses from before the start can be recorded, but get no
+  entry: the opening balance was counted afterwards. The app says so first.
 - Every entry is written to the audit log and carries a content hash.
 - The hash of an attached receipt is part of the entry. A receipt that was
   changed in the archive later is not served any more, and the PDF of a closed
@@ -126,6 +128,29 @@ has to be recorded on its own. For such an open cash box (offene Ladenkasse)
 each count offers the daily cash report (Kassenbericht) as PDF: counted cash
 plus expenses and withdrawals, minus the balance of the day before and
 deposits, is the takings of the day; with the notes and coins counted.
+
+**Entries made after the count.** The report uses the last count of the day.
+Money that moved after it, e.g. the takings taken to the bank, was still in the
+box when it was counted. Such entries are left out of the calculation and shown
+below it, from the counted cash to the closing balance of the book. An entry
+recorded after the count can also be one that was missing at the count, e.g. a
+forgotten receipt. Faktura decides like this, for entries dated on the day of
+the count:
+
+1. If all of them together are exactly the difference left open by the count,
+   or all except bank and private transfers are, these were missing. Nothing is
+   open if the count matched or its difference was booked; so a corrected entry
+   (reversal and new entry with the same amount) stays in the calculation.
+2. Otherwise each entry that brings the book nearer to the counted cash was
+   missing, except transfers. These then count as moved after the count.
+3. All others moved after the count, e.g. a sale in the evening when the count
+   had matched.
+
+An entry dated on an earlier day was missing in any case. Reversing the booked
+difference opens it again. "Recorded after the count" goes by the order of
+recording: a receipt added days later for that day is treated the same way. The
+amounts alone cannot always tell what happened. If a difference was left open
+and several things were recorded afterwards, check the report, or count again.
 
 ## Closing a month
 

@@ -45,6 +45,16 @@ export function defaultCompanyCountry() {
 }
 
 /**
+ * @param {object} form
+ * @param {object|null} stored company as it is saved, null for a new one
+ * @param {string} key of a tax setting
+ * @return {boolean} whether the setting changed, now or earlier
+ */
+function changed(form, stored, key) {
+	return !!stored && (!!form[key] !== !!stored[key] || !!stored[key + 'Since'])
+}
+
+/**
  *
  */
 export function companyFields() {
@@ -68,12 +78,39 @@ export function companyFields() {
 		{ key: 'registerCourt', label: t('faktura', 'Register court') },
 		{ key: 'smallBusiness', label: t('faktura', 'Small business (no VAT charged)'), type: 'switch' },
 		{
+			key: 'smallBusinessSince',
+			label: t('faktura', 'Counts from'),
+			type: 'date',
+			helper: t('faktura', 'First day with this setting. Reports of earlier days follow the setting from before. Empty: counts for all years'),
+			when: (form, stored) => changed(form, stored, 'smallBusiness'),
+		},
+		{
+			key: 'businessStart',
+			label: t('faktura', 'Start of the business'),
+			type: 'date',
+			helper: t('faktura', 'In the year a business starts, EUR 25,000 is the limit at once instead of EUR 100,000. Leave empty if it started earlier'),
+			when: (form) => !!form.smallBusiness && form.countryCode === 'DE',
+		},
+		{
 			key: 'showVatReturn',
 			label: t('faktura', 'Show advance VAT return for small businesses'),
 			type: 'switch',
 			helper: t('faktura', 'Small businesses usually file none, so the entry is hidden. Turn on if you still owe VAT, e.g. for services from other EU countries (reverse charge) or intra-Community acquisitions above the threshold'),
 		},
 		{ key: 'vatCashBasis', label: t('faktura', 'VAT on payments received (cash basis, Ist-Besteuerung)'), type: 'switch' },
+		{
+			key: 'vatCashBasisSince',
+			label: t('faktura', 'Method counts from (1 January)'),
+			type: 'date',
+			helper: t('faktura', 'The method can only change on 1 January. Invoices from before stay with the other method. Empty: counts for all years'),
+			when: (form, stored) => changed(form, stored, 'vatCashBasis'),
+		},
+		{
+			key: 'inputTaxYears',
+			label: t('faktura', 'Years with input tax by receipt date'),
+			helper: t('faktura', 'Only if the turnover of the year before was above EUR 2,000,000, or for utilities (§ 12 Abs. 1 Z 1 lit. a UStG): then input tax counts before the invoice is paid. For example: 2026, 2027'),
+			when: (form) => !!form.vatCashBasis && form.countryCode === 'AT',
+		},
 		{ key: 'section-bank', type: 'section', label: t('faktura', 'Bank account') },
 		{ key: 'iban', label: 'IBAN' },
 		{ key: 'bic', label: 'BIC' },
