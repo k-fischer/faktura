@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # On a version tag (v0.3.0, ...): build the installable tarball, install it
-# into fresh Nextcloud 35 and 34, update from the previous release, and
+# into fresh Nextcloud 35 and 34, update from previous releases, and
 # publish it as a GitHub release. Then appstore.yml signs it and puts it into
 # the Nextcloud App Store.
 name: Release
@@ -16,6 +16,9 @@ on:
     paths:
       - 'build-tools/release.sh'
       - 'build-tools/test-release.sh'
+      - 'build-tools/test-web-update.sh'
+      - 'appinfo/info.xml'
+      - 'lib/Migration/**'
       - '.github/workflows/release.yml'
       - '.github/workflows/appstore.yml'
       - 'build-tools/sign-release.sh'
@@ -72,6 +75,17 @@ jobs:
           mkdir -p /tmp/previous
           gh release download "$previous" --pattern 'faktura-*.tar.gz' --dir /tmp/previous
           NC_IMAGE=nextcloud:${{ matrix.nextcloud }}-apache build-tools/test-release.sh build/release/faktura-*.tar.gz /tmp/previous/faktura-*.tar.gz
+      # From the newest release of each of the last minor versions, as some skip versions
+      - name: Update on the apps page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous="$(gh release list --exclude-drafts --limit 50 --json tagName -q '.[].tagName' | grep -vx "${GITHUB_REF_NAME}" | sort -rV | awk -F. '!seen[$1 "." $2]++' | head -4)"
+          for tag in $previous; do
+            mkdir -p "/tmp/web/$tag"
+            gh release download "$tag" --pattern 'faktura-*.tar.gz' --dir "/tmp/web/$tag"
+            NC_IMAGE=nextcloud:${{ matrix.nextcloud }}-apache build-tools/test-web-update.sh build/release/faktura-*.tar.gz "/tmp/web/$tag"/faktura-*.tar.gz
+          done
 
   publish:
     needs: install-test
