@@ -52,6 +52,10 @@ final class AccountingWritersTest extends TestCase {
 
 		$row = str_getcsv(mb_convert_encoding($lines[2], 'UTF-8', 'Windows-1252'), ';', '"', '');
 		$this->assertCount(125, $row);
+		// Empty would mean: locked at once
+		foreach (array_slice($lines, 2) as $line) {
+			$this->assertSame('0', array_combine(DatevWriter::COLUMNS, str_getcsv(mb_convert_encoding($line, 'UTF-8', 'Windows-1252'), ';', '"', ''))['Festschreibung']);
+		}
 		$this->assertSame(['119,00', 'S', 'EUR'], array_slice($row, 0, 3));
 		$this->assertSame(['10000', '8400', '', '0503', 'RE-2026/0001'], array_slice($row, 6, 5));
 		$this->assertSame('Kunde "Groß"', $row[13]);
