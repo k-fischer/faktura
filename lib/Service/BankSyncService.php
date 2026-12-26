@@ -114,7 +114,7 @@ class BankSyncService {
 	 * @param array<string, mixed> $input enabled, applicationId, autoMatch, initialDays, privateKey (PEM), removeKey
 	 * @return array<string, mixed> view
 	 */
-	public function saveSettings(string $userId, int $companyId, array $input): array {
+	public function saveSettings(string $userId, int $companyId, #[\SensitiveParameter] array $input): array {
 		$this->access->requireOwner($userId, $companyId);
 		$company = $this->companies->find($companyId);
 		$current = BankSyncSettings::fromJson($company->getBankSyncSettings());

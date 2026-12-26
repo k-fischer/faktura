@@ -37,6 +37,9 @@ use Psr\Log\LoggerInterface;
  * by itself.
  */
 class MailboxImporter {
+	/** Less than InboxService::STALE_AFTER */
+	private const MAX_SECONDS = 900;
+
 	public function __construct(
 		private ImapConnector $connector,
 		private ExpenseImportService $imports,
@@ -54,7 +57,7 @@ class MailboxImporter {
 	 * @param RunResult $result filled along the way, so it is right even if the run ends with an exception
 	 * @return array<string, mixed> new state
 	 */
-	public function run(InboxSource $source, array $s, string $password, array $state, callable $note, RunResult $result): array {
+	public function run(InboxSource $source, array $s, #[\SensitiveParameter] string $password, array $state, callable $note, RunResult $result): array {
 		$client = $this->connector->connect($s, $password);
 		try {
 			return $this->runWith($client, $source, $s, $state, $note, $result);
@@ -91,7 +94,13 @@ class MailboxImporter {
 		}
 		$rules = new InboxRules($s['rules']);
 		$seen = $flagged = $move = [];
+		$started = $this->time->getTime();
 		foreach ($client->fetchHeaders($uids) as $uid => $meta) {
+			if ($this->time->getTime() - $started > self::MAX_SECONDS) {
+				// Other mailboxes are waiting; the next check goes on here
+				$result->more = true;
+				break;
+			}
 			$result->checked++;
 			$mail = MailHeaders::fromRaw($meta['headers'] . "\r\n\r\n");
 			$taken = false;

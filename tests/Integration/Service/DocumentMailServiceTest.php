@@ -156,6 +156,37 @@ final class DocumentMailServiceTest extends TestCase {
 		$own->logout();
 	}
 
+	/** Otherwise a co-owner could have the stored password sent to a server of their own. */
+	public function testStoredPasswordIsOnlyUsedForItsOwnServer(): void {
+		[$companyId] = $this->setUpCompany();
+		$accounts = Server::get(MailAccountService::class);
+		// Nothing listens there, so a login attempt ends in a failed connection
+		$settings = [
+			'enabled' => true, 'host' => '127.0.0.1', 'port' => 1, 'security' => 'none', 'verifyCertificate' => true, 'username' => 'office@muster.example',
+			'fromAddress' => 'office@muster.example', 'saveSent' => false, 'imapHost' => '127.0.0.1', 'imapPort' => 1, 'imapSecurity' => 'none',
+		];
+		$accounts->save(self::USER, $companyId, $settings + ['password' => 'secret']);
+		self::assertSame('connect', $accounts->test(self::USER, $companyId, $settings)['kind']);
+		self::assertTrue($accounts->save(self::USER, $companyId, ['fromName' => 'Office', 'saveSent' => true] + $settings)['hasPassword']);
+
+		foreach (['host' => 'localhost', 'port' => 2, 'security' => 'starttls', 'verifyCertificate' => false, 'username' => 'x',
+			'imapHost' => 'localhost', 'imapPort' => 2, 'imapSecurity' => 'ssl'] as $key => $value) {
+			foreach (['test', 'save'] as $method) {
+				// Also with the account switched off: it could be switched on in a second step
+				// A password that is no text does not count as entered
+				foreach ([['enabled' => true], ['enabled' => false], ['password' => 1], ['password' => ['x']]] as $more) {
+					try {
+						$accounts->$method(self::USER, $companyId, [$key => $value] + $more + $settings);
+						self::fail($method . ' used the stored password after a change of ' . $key);
+					} catch (ValidationException $e) {
+						self::assertSame(['password'], array_keys($e->errors));
+					}
+				}
+			}
+		}
+		self::assertSame('localhost', $accounts->save(self::USER, $companyId, ['host' => 'localhost', 'password' => 'new'] + $settings)['host']);
+	}
+
 	public function testDraftInvoicesCannotBeSent(): void {
 		[$companyId, $customerId] = $this->setUpCompany();
 		$id = $this->document($companyId, $customerId);

@@ -30,10 +30,11 @@ final class SmtpClient {
 	 * Connects, says hello, switches to TLS and logs in.
 	 *
 	 * @param 'ssl'|'starttls'|'none' $security
+	 * @param list<string> $addresses see SocketStream::addresses()
 	 */
-	public static function connect(string $host, int $port, string $security, bool $verifyCertificate, string $user, string $password, string $localName = 'localhost', int $timeout = 20): self {
+	public static function connect(string $host, int $port, string $security, bool $verifyCertificate, string $user, #[\SensitiveParameter] string $password, string $localName = 'localhost', int $timeout = 20, array $addresses = []): self {
 		try {
-			$stream = SocketStream::open($host, $port, $security, $verifyCertificate, $timeout);
+			$stream = SocketStream::open($host, $port, $security, $verifyCertificate, $timeout, $addresses);
 		} catch (ImapException $e) {
 			throw new SmtpException($e->getMessage(), $e->getCode() === ImapException::TLS ? SmtpException::TLS : SmtpException::CONNECT, $e);
 		}
@@ -87,7 +88,7 @@ final class SmtpClient {
 		$this->ehlo();
 	}
 
-	public function login(string $user, string $password): void {
+	public function login(string $user, #[\SensitiveParameter] string $password): void {
 		$methods = explode(' ', $this->extensions['AUTH'] ?? '');
 		if (in_array('PLAIN', $methods, true)) {
 			$this->expect('AUTH PLAIN ' . base64_encode("\0" . $user . "\0" . $password), 235, SmtpException::LOGIN, 'AUTH PLAIN ***');
@@ -145,7 +146,7 @@ final class SmtpClient {
 	}
 
 	/** @return array{0: int, 1: string, 2: list<string>} */
-	private function command(string $line): array {
+	private function command(#[\SensitiveParameter] string $line): array {
 		try {
 			$this->stream->write($line . "\r\n");
 		} catch (ImapException $e) {
@@ -154,7 +155,7 @@ final class SmtpClient {
 		return $this->reply();
 	}
 
-	private function expect(string $line, int $code, int $errorKind, ?string $logLine = null): void {
+	private function expect(#[\SensitiveParameter] string $line, int $code, int $errorKind, ?string $logLine = null): void {
 		[$got, $text] = $this->command($line);
 		if ($got !== $code) {
 			throw new SmtpException(sprintf('%s: %s', explode(' ', $logLine ?? $line)[0] . (str_starts_with($line, 'AUTH') ? ' (login)' : ''), $text), $errorKind);

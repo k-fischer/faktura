@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 **Please note when updating**
 - **Own PDF templates with their own fonts:** if several companies use the same Nextcloud, please look through the PDFs of the last weeks. The font of another company may have been used; the e-invoice data is right.
+- **Passwords in the log:** please look in `nextcloud.log` and its older copies for errors of Faktura about the receipt inbox, sending e-mails or the bank sync. If there are any, change the password of the mailbox, replace the key of the bank sync and delete the old log files.
+- **Mail server in the local network:** if it can no longer be reached, the administrator has to set `allow_local_remote_servers` in config.php.
 
 ### Fixed
 - VAT return (AT): show 0 in a field when credit notes exceed the turnover (#251)
@@ -22,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - PDF templates: only owners can preview changed templates, and a PDF may take two minutes at most
 - Receipts, e-invoices and mails that need too much memory no longer hold up other companies
 - E-invoices and CAMT files with a DOCTYPE are refused in every encoding
+
+### Security
+- Sender account: enter the password again when the server, port, encryption or user name changes
+- Mail accounts: server names that lead into the local network are refused unless allowed
+- Mail accounts: a slow or endless answer of a mail server no longer holds up the others
+- Passwords and keys no longer get into the Nextcloud log
 
 ## [0.13.0] - 2026-12-26
 

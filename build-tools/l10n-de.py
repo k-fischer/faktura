@@ -1097,6 +1097,12 @@ T = {
  "Enter the server name, e.g. imap.example.org": "Servernamen eingeben, z. B. imap.example.org",
  "Enter a port between 1 and 65535": "Einen Port zwischen 1 und 65535 eingeben",
  "The stored password cannot be decrypted (was the instance secret changed?). Enter it again.": "Das gespeicherte Passwort kann nicht entschlüsselt werden (wurde das Instanz-Secret geändert?). Bitte neu eingeben.",
+ "Enter the password again: server, encryption or user name have changed": "Bitte das Passwort erneut eingeben: Server, Verschlüsselung oder Benutzername wurden geändert",
+ "The server \"{1}\" is in a local network; the Nextcloud admin has to allow local servers first.":
+   "Der Server „{1}“ steht in einem lokalen Netzwerk. Der Nextcloud-Administrator muss lokale Server zuerst erlauben.",
+ "The server \"{1}\" was not found.": "Der Server „{1}“ wurde nicht gefunden.",
+ "Server did not answer in time": "Der Server hat nicht rechtzeitig geantwortet",
+ "The answer of the server is too long": "Die Antwort des Servers ist zu lang",
  "The password of the sender account cannot be read. Please enter it again under Company settings > E-mail.":
    "Das Passwort des Absenderkontos kann nicht gelesen werden. Bitte unter Firmeneinstellungen › E-Mail neu eingeben.",
  "The sender account of the company is not complete. Please check it under Company settings > E-mail.":

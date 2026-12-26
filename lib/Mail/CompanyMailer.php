@@ -9,6 +9,7 @@ namespace OCA\Faktura\Mail;
 
 use OCA\Faktura\Inbox\Imap\ImapClient;
 use OCA\Faktura\Inbox\Imap\ImapException;
+use OCA\Faktura\Inbox\Imap\SocketStream;
 use OCA\Faktura\Mail\Smtp\SmtpClient;
 use OCA\Faktura\Mail\Smtp\SmtpException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -44,7 +45,7 @@ class CompanyMailer {
 	 * @return array{refused: list<string>, sentFolderError: ?string}
 	 * @throws SmtpException
 	 */
-	public function send(array $settings, string $password, string $fromName, ?array $replyTo, array $to, array $cc, array $bcc, string $subject, string $body, array $attachments): array {
+	public function send(array $settings, #[\SensitiveParameter] string $password, string $fromName, ?array $replyTo, array $to, array $cc, array $bcc, string $subject, string $body, array $attachments): array {
 		$from = ['address' => (string)$settings['fromAddress'], 'name' => (string)$settings['fromName'] !== '' ? (string)$settings['fromName'] : $fromName];
 		$message = MimeMessage::build($from, $replyTo, $to, $cc, $subject, $body, $attachments, $this->time->getTime());
 
@@ -74,7 +75,7 @@ class CompanyMailer {
 	 * @return list<string> IMAP folders, empty without "save sent"
 	 * @throws SmtpException|ImapException
 	 */
-	public function check(array $settings, string $password): array {
+	public function check(array $settings, #[\SensitiveParameter] string $password): array {
 		$this->smtp($settings, $password)->quit();
 		if (!$settings['saveSent']) {
 			return [];
@@ -88,7 +89,7 @@ class CompanyMailer {
 	}
 
 	/** @param array<string, mixed> $settings */
-	private function storeSent(array $settings, string $password, string $message): void {
+	private function storeSent(array $settings, #[\SensitiveParameter] string $password, string $message): void {
 		$imap = $this->imap($settings, $password);
 		try {
 			$imap->append((string)$settings['sentFolder'], $message);
@@ -98,23 +99,23 @@ class CompanyMailer {
 	}
 
 	/** @param array<string, mixed> $settings */
-	private function smtp(array $settings, string $password): SmtpClient {
+	private function smtp(array $settings, #[\SensitiveParameter] string $password): SmtpClient {
 		$host = trim((string)$settings['host'], '[]');
-		if (!$this->hosts->isValid($host)) {
-			throw new SmtpException(sprintf('The server %s is in a local network; the Nextcloud admin has to allow local servers first.', $host), SmtpException::CONNECT);
+		try {
+			$addresses = SocketStream::addresses($this->hosts, $host);
+		} catch (ImapException $e) {
+			throw new SmtpException($e->getMessage(), SmtpException::CONNECT, $e);
 		}
 		$factory = $this->smtpFactory ?? SmtpClient::connect(...);
-		return $factory($host, (int)$settings['port'], (string)$settings['security'], (bool)$settings['verifyCertificate'], (string)$settings['username'], $password, $this->localName());
+		return $factory($host, (int)$settings['port'], (string)$settings['security'], (bool)$settings['verifyCertificate'], (string)$settings['username'], $password, $this->localName(), addresses: $addresses);
 	}
 
 	/** @param array<string, mixed> $settings */
-	private function imap(array $settings, string $password): ImapClient {
+	private function imap(array $settings, #[\SensitiveParameter] string $password): ImapClient {
 		$host = trim((string)$settings['imapHost'], '[]');
-		if (!$this->hosts->isValid($host)) {
-			throw new ImapException(sprintf('The server %s is in a local network; the Nextcloud admin has to allow local servers first.', $host), ImapException::CONNECT);
-		}
+		$addresses = SocketStream::addresses($this->hosts, $host);
 		$factory = $this->imapFactory ?? ImapClient::connect(...);
-		return $factory($host, (int)$settings['imapPort'], (string)$settings['imapSecurity'], (bool)$settings['verifyCertificate'], (string)$settings['username'], $password);
+		return $factory($host, (int)$settings['imapPort'], (string)$settings['imapSecurity'], (bool)$settings['verifyCertificate'], (string)$settings['username'], $password, addresses: $addresses);
 	}
 
 	/** Name for EHLO: the host name of this Nextcloud. */

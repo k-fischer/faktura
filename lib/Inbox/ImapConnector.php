@@ -8,7 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Inbox;
 
 use OCA\Faktura\Inbox\Imap\ImapClient;
-use OCA\Faktura\Inbox\Imap\ImapException;
+use OCA\Faktura\Inbox\Imap\SocketStream;
 use OCP\Security\IRemoteHostValidator;
 
 /**
@@ -18,17 +18,19 @@ use OCP\Security\IRemoteHostValidator;
  * any company owner could probe the server's internal network.
  */
 class ImapConnector {
+	/** @var (callable(string, int, string, bool, string, string): ImapClient)|null for tests */
+	public $factory = null;
+
 	public function __construct(
 		private IRemoteHostValidator $hosts,
 	) {
 	}
 
 	/** @param array<string, mixed> $settings normalized IMAP settings */
-	public function connect(array $settings, string $password): ImapClient {
+	public function connect(array $settings, #[\SensitiveParameter] string $password): ImapClient {
 		$host = trim((string)$settings['host'], '[]');
-		if (!$this->hosts->isValid($host)) {
-			throw new ImapException(sprintf('The server %s is in a local network; the Nextcloud admin has to allow local servers first.', $host), ImapException::CONNECT);
-		}
-		return ImapClient::connect($host, (int)$settings['port'], (string)$settings['security'], (bool)$settings['verifyCertificate'], (string)$settings['username'], $password);
+		$addresses = SocketStream::addresses($this->hosts, $host);
+		$factory = $this->factory ?? ImapClient::connect(...);
+		return $factory($host, (int)$settings['port'], (string)$settings['security'], (bool)$settings['verifyCertificate'], (string)$settings['username'], $password, addresses: $addresses);
 	}
 }
