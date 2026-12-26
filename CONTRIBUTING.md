@@ -47,7 +47,7 @@ The workflows in `.github/workflows/` name every action by its full commit SHA,
 with the version as a comment, because a tag can be moved to another commit:
 
 ```yaml
-- uses: actions/checkout@<commit SHA> # v4.4.0
+- uses: actions/checkout@<commit SHA> # v7.0.1
 ```
 
 Take the SHA from the action's own repository, for example with
