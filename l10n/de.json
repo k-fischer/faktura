@@ -2424,7 +2424,7 @@
   "Do not claim": "Nicht geltend machen",
   "Not decided yet": "Noch nicht entschieden",
   "The investment allowance ({law}) lowers the profit of the year of the purchase by {rate} % of the cost, for ecological investments by {eco} %, in addition to the depreciation. For new assets with a useful life of at least 4 years; not for buildings, equipment that runs on fossil energy, most intangible assets, and assets used for the investment-based part of the profit allowance. If the asset leaves within 4 years, the allowance is added back.": "Der Investitionsfreibetrag ({law}) senkt den Gewinn im Jahr der Anschaffung um {rate} % der Kosten, bei ökologischen Investitionen um {eco} %, zusätzlich zur Abschreibung. Er gilt für neue Anlagegüter mit mindestens 4 Jahren Nutzungsdauer, nicht für Gebäude, Anlagen für fossile Energieträger, die meisten unkörperlichen Wirtschaftsgüter und Anlagegüter, die für den investitionsbedingten Gewinnfreibetrag verwendet werden. Scheidet das Anlagegut innerhalb von 4 Jahren aus, wird er wieder hinzugerechnet.",
-  "Faktura calculates it only for the business share.": "Faktura rechnet ihn nur für den betrieblichen Anteil.",
+  "It is calculated from the full cost, even with a private share of up to 50 %.": "Er wird von den vollen Kosten berechnet, auch bei einem Privatanteil bis 50 %.",
   "Only for assets acquired since 2023": "Investitionsfreibetrag nur für Anschaffungen seit 2023",
   "Not for low-value assets that are written off at once": "Investitionsfreibetrag nicht für sofort abgeschriebene geringwertige Wirtschaftsgüter",
   "Only with a useful life of at least 4 years": "Investitionsfreibetrag nur bei mindestens 4 Jahren Nutzungsdauer",

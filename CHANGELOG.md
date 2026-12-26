@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - DATEV export: bookings are no longer marked in a way that DATEV may lock them right after the import (#271)
+- Austria: the investment allowance is calculated from the full cost of assets with a private share of up to 50 %. This also raises it for past years (#275)
 
 ## [0.13.3] - 2026-12-26
 

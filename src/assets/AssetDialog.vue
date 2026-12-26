@@ -204,7 +204,7 @@
 		<p v-if="allowance" class="asset-dialog__hint">
 			{{ t('faktura', 'The investment allowance ({law}) lowers the profit of the year of the purchase by {rate} % of the cost, for ecological investments by {eco} %, in addition to the depreciation. For new assets with a useful life of at least 4 years; not for buildings, equipment that runs on fossil energy, most intangible assets, and assets used for the investment-based part of the profit allowance. If the asset leaves within 4 years, the allowance is added back.', { law: '§ 11 EStG', rate: allowance.standard, eco: allowance.eco }) }}
 			<template v-if="parseAmount(form.privatePercent) > 0">
-				{{ t('faktura', 'Faktura calculates it only for the business share.') }}
+				{{ t('faktura', 'It is calculated from the full cost, even with a private share of up to 50 %.') }}
 			</template>
 		</p>
 		<p v-if="errors.allowance" class="asset-dialog__error">

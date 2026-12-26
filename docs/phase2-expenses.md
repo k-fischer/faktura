@@ -208,7 +208,7 @@ is written off in the same year, in full even with a private share.
 The private share reduces the amount that counts as expense. It can change from
 a later year on (`private_by_year`, JSON year → share ×10^6); a year without its
 own value takes the one of the year before, and earlier years stay as they were.
-The investment allowance uses the share of the year of the purchase.
+The investment allowance does not depend on it.
 
 Austria: used for half or less in the business, an asset is private property as a
 rule (EStR 2000 Rz 479, 2477). When a later share gets there, the summary, the
@@ -273,9 +273,10 @@ change:
   privately for more than half, which belong to the private assets (EStR 2000 Rz
   479 to 481 and 3811). An asset that
   leaves within 4 years adds it back (KZ 9337), except when it was destroyed or
-  stolen. With a smaller private share only the business share counts;
-  probably the full cost would be right (EStR 2000 Rz 3716 says so for the
-  investment-based profit allowance), but no source says it for this one.
+  stolen. A smaller private share does not lower it: the asset belongs to the
+  business as a whole, and benefits of this kind are due for the whole cost
+  (EStR 2000 Rz 462 and 479 to 481; VwGH 14.9.1993, 93/15/0135; Rz 3716 says
+  the same for the investment-based profit allowance).
 - Basic profit allowance (Grundfreibetrag, § 10 EStG, KZ 9221): 15 % of the
   profit after the investment allowance, up to a profit of EUR 33,000 (EUR 30,000
   before 2024). Not for corporations, recognized by the legal form or name.
