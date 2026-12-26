@@ -208,6 +208,10 @@ class ExpenseService {
 			if ($revision !== $current && !$untouched && self::revision($expense, $lines) !== $current) {
 				throw self::changed();
 			}
+			if ($expense->getFixedCostId() !== null && $expense->getFileId() === null) {
+				// Its receipt was taken away: it must not be booked by itself any more
+				$expense->setFixedCostState(FixedCostService::STATE_MISSING);
+			}
 			$expense->setUpdatedAt($this->time->getTime());
 			$expense = $this->expenses->update($expense);
 			$this->lines->deleteByExpense($companyId, $id);
@@ -371,6 +375,15 @@ class ExpenseService {
 				array_push($lines, ...$less);
 				$taken->setDiscountOfId((int)$reversal->getId());
 				$this->expenses->update($taken);
+			}
+			if ($original->getFixedCostId() !== null && $original->getFixedCostState() === FixedCostService::STATE_REVIEW) {
+				// Its amount was the measure for receipts that came since: a person has to look at them
+				foreach ($this->expenses->findByFixedCost($companyId, $original->getFixedCostId(), 'draft') as $draft) {
+					if ($draft->getFixedCostState() === FixedCostService::STATE_READY && $draft->getSourceFileId() !== null) {
+						$draft->setFixedCostState(FixedCostService::STATE_REVIEW);
+						$this->expenses->update($draft);
+					}
+				}
 			}
 			$this->audit->record($companyId, $userId, 'expense', (int)$reversal->getId(), 'reverse', [
 				'reverses' => $id, 'number' => $reversal->getNumber(), 'gross' => $reversal->getGrossTotal(), 'paid_on' => $date,
@@ -780,14 +793,18 @@ class ExpenseService {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Expense $expense */
 		$expense = $this->expenses->findInCompany($companyId, $id);
-		$file = $expense->getFileId() === null ? null : (
-			$this->export->archivedFile($companyId, $expense->getFileId())
-			?? $this->rootFolder->getUserFolder($userId)->getFirstNodeById($expense->getFileId())
-		);
-		if (!$file instanceof File) {
-			throw new DoesNotExistException('No receipt file');
+		return $this->currentFile($userId, $expense) ?? throw new DoesNotExistException('No receipt file');
+	}
+
+	/** File of an expense: what a user attached to the draft, otherwise the one in the archive. */
+	public function currentFile(string $userId, Expense $expense): ?File {
+		$fileId = $expense->getFileId();
+		if ($fileId === null) {
+			return null;
 		}
-		return $file;
+		return $fileId === $expense->getSourceFileId()
+			? $this->export->attachedFile($expense->getCompanyId(), $fileId, [$userId, $expense->getCreatedBy()])
+			: $this->export->archivedFile($expense->getCompanyId(), $fileId);
 	}
 
 	/**
@@ -1011,9 +1028,8 @@ class ExpenseService {
 		if ($expense->getFileId() === null) {
 			return null;
 		}
-		$source = $this->rootFolder->getUserFolder($userId)->getFirstNodeById($expense->getFileId())
-			?? $this->export->archivedFile($companyId, $expense->getFileId());
-		if (!$source instanceof File) {
+		$source = $this->currentFile($userId, $expense);
+		if ($source === null) {
 			throw new FinalizationException('file', 'The receipt file was not found.');
 		}
 		$extension = pathinfo($source->getName(), PATHINFO_EXTENSION);

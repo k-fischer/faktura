@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Mcp;
 
 use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Exception\ValidationException;
 use OCP\IAppConfig;
 
 /**
@@ -46,6 +47,25 @@ class McpSettings {
 
 	public function isEnabled(): bool {
 		return $this->config->getValueBool(Application::APP_ID, self::KEY_ENABLED, false);
+	}
+
+	/**
+	 * A schedule that issues or sends invoices by itself does what the tools
+	 * of other groups do: whoever sets it up or changes it needs them too. Also while it is paused:
+	 * the person who starts it again may not notice the change.
+	 *
+	 * @param mixed $mode draft, finalize or send
+	 * @throws ValidationException
+	 */
+	public function requireGroupsOfSchedule(mixed $mode): void {
+		if ($mode === 'draft') {
+			return;
+		}
+		foreach ($mode === 'finalize' ? ['documents'] : ['documents', 'mail'] as $group) {
+			if (!$this->isGroupEnabled($group)) {
+				throw new ValidationException(['mode' => sprintf('This schedule issues or sends invoices automatically. Set it up in the app, or ask an administrator to enable the tool group "%s".', self::GROUPS[$group][0])]);
+			}
+		}
 	}
 
 	/** @return list<string> */

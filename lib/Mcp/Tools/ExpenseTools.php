@@ -125,9 +125,9 @@ class ExpenseTools implements ToolProvider {
 					$a->optInt('km') ?? 0, trim((string)$a->optString('route')), trim((string)$a->optString('purpose'))),
 				readOnly: true, idempotent: true),
 			new Tool('import_receipts', 'expenses', 'Import receipts from Files',
-				'Creates draft expenses from receipt files in the user\'s Nextcloud Files (PDF, image, e-invoice XML). E-invoices are read automatically.',
+				'Creates draft expenses from receipt files in the user\'s Nextcloud Files (PDF, image, e-invoice XML). E-invoices are read automatically. A receipt of a fixed cost is attached to its draft and booked when it fits.',
 				Schema::company(['paths' => Schema::array(Schema::string('Path'), 'Paths in Nextcloud Files, e.g. /Belege/rechnung.pdf')], ['paths']),
-				fn (Args $a, string $u) => $this->imports->importPaths($u, $a->companyId(), array_values(array_filter($a->array('paths'), 'is_string')))),
+				fn (Args $a, string $u) => $this->imports->importPaths($u, $a->companyId(), array_values(array_filter($a->array('paths'), 'is_string')), true)),
 		];
 	}
 

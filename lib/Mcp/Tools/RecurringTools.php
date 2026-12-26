@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Mcp\Tools;
 
 use OCA\Faktura\Mcp\Args;
+use OCA\Faktura\Mcp\McpSettings;
 use OCA\Faktura\Mcp\Schema;
 use OCA\Faktura\Mcp\Tool;
 use OCA\Faktura\Mcp\ToolProvider;
@@ -18,6 +19,7 @@ use OCA\Faktura\Service\RecurringService;
 class RecurringTools implements ToolProvider {
 	public function __construct(
 		private RecurringService $recurring,
+		private McpSettings $settings,
 	) {
 	}
 
@@ -38,7 +40,11 @@ class RecurringTools implements ToolProvider {
 			new Tool('create_recurring_invoice', 'recurring', 'Create recurring invoice',
 				'Creates a schedule from an existing invoice or quote, which is copied into a template.',
 				Schema::company(['documentId' => Schema::int('Invoice or quote to copy')] + $settings, ['documentId', 'frequency', 'startDate']),
-				fn (Args $a, string $u) => $this->recurring->createFromDocument($u, $a->companyId(), $a->int('documentId'), $a->input(['companyId', 'documentId']))),
+				function (Args $a, string $u): array {
+					$input = $a->input(['companyId', 'documentId']);
+					$this->settings->requireGroupsOfSchedule($input['mode'] ?? 'draft');
+					return $this->recurring->createFromDocument($u, $a->companyId(), $a->int('documentId'), $input);
+				}),
 			new Tool('update_recurring_invoice', 'recurring', 'Update recurring invoice',
 				'Changes the schedule (not the template). Fields not given stay.',
 				Schema::company(['id' => Schema::int('ID of the schedule')] + $settings, ['id']),
@@ -49,7 +55,12 @@ class RecurringTools implements ToolProvider {
 					foreach (['startDate', 'endDate'] as $date) {
 						$base[$date] = isset($base[$date]) ? substr((string)$base[$date], 0, 10) : null;
 					}
-					return $this->recurring->update($u, $companyId, $a->int('id'), array_merge($base, $a->input()));
+					$input = array_merge($base, $a->input());
+					// Pausing is always possible
+					if ($a->input() !== ['active' => false]) {
+						$this->settings->requireGroupsOfSchedule($input['mode'] ?? $base['mode']);
+					}
+					return $this->recurring->update($u, $companyId, $a->int('id'), $input);
 				}, idempotent: true),
 			new Tool('delete_recurring_invoice', 'recurring', 'Delete recurring invoice',
 				'Deletes the schedule and its template; invoices already created stay.',

@@ -50,24 +50,24 @@ class BackupRestore extends Command {
 		}
 		$r = $this->restorer->inspect($path, $user);
 		foreach ($r['errors'] as $error) {
-			$output->writeln('<error>' . $error . '</error>');
+			$output->writeln('<error>' . SafeText::of($error) . '</error>');
 		}
 		if (!$r['ok']) {
 			return self::FAILURE;
 		}
 		$output->writeln(sprintf('Company %s, backup of %s (Faktura %s): %d rows, %d files',
-			(string)($r['company']['name'] ?? ''), (string)$r['createdAt'], (string)$r['appVersion'], $r['rows'], $r['files']));
-		$output->writeln('Files go to: ' . (string)$r['folder']);
+			SafeText::of($r['company']['name'] ?? ''), SafeText::of($r['createdAt']), SafeText::of($r['appVersion']), $r['rows'], $r['files']));
+		$output->writeln('Files go to: ' . SafeText::of($r['folder']));
 		foreach ($r['warnings'] as $warning) {
-			$output->writeln('<comment>' . $warning . '</comment>');
+			$output->writeln('<comment>' . SafeText::of($warning) . '</comment>');
 		}
 		$members = array_filter($r['otherMembers'], $this->users->userExists(...));
 		$missing = array_diff($r['otherMembers'], $members);
 		if ($members !== []) {
-			$output->writeln('<comment>These users become members again, with their role from the backup: ' . implode(', ', $members) . '</comment>');
+			$output->writeln('<comment>These users become members again, with their role from the backup: ' . SafeText::of(implode(', ', $members)) . '</comment>');
 		}
 		if ($missing !== []) {
-			$output->writeln('<comment>Members not in this Nextcloud (left out): ' . implode(', ', $missing) . '</comment>');
+			$output->writeln('<comment>Members not in this Nextcloud (left out): ' . SafeText::of(implode(', ', $missing)) . '</comment>');
 		}
 		if ($input->getOption('dry-run')) {
 			return self::SUCCESS;
@@ -75,7 +75,7 @@ class BackupRestore extends Command {
 		try {
 			$result = $this->restorer->restore($path, $user, (string)hash_file('sha256', $path), true);
 		} catch (ValidationException $e) {
-			$output->writeln('<error>' . implode('; ', $e->errors) . '</error>');
+			$output->writeln('<error>' . SafeText::of(implode('; ', $e->errors)) . '</error>');
 			return self::FAILURE;
 		}
 		if ($result['paused']['recurring'] > 0) {
@@ -88,9 +88,9 @@ class BackupRestore extends Command {
 			$output->writeln('<comment>Automatic payment reminders were switched off; turn them on again in the reminder settings.</comment>');
 		}
 		foreach ($result['warnings'] as $warning) {
-			$output->writeln('<comment>' . $warning . '</comment>');
+			$output->writeln('<comment>' . SafeText::of($warning) . '</comment>');
 		}
-		$output->writeln(sprintf('<info>Restored as company %d "%s": %d rows, %d files in %s.</info>', $result['companyId'], $result['name'], $result['rows'], $result['files'], $result['folder']));
+		$output->writeln(sprintf('<info>Restored as company %d "%s": %d rows, %d files in %s.</info>', $result['companyId'], SafeText::of($result['name']), $result['rows'], $result['files'], SafeText::of($result['folder'])));
 		return self::SUCCESS;
 	}
 }

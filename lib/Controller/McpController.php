@@ -10,6 +10,7 @@ namespace OCA\Faktura\Controller;
 use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Mcp\McpServer;
 use OCA\Faktura\Mcp\McpSettings;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -42,6 +43,7 @@ class McpController extends Controller {
 		private McpServer $server,
 		private McpSettings $settings,
 		private IUserSession $session,
+		private IAppManager $apps,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -95,10 +97,15 @@ class McpController extends Controller {
 			return self::rpcError(-32001, 'Origin not allowed', Http::STATUS_FORBIDDEN);
 		}
 		$authorization = $this->request->getHeader('Authorization');
-		if ($this->session->getUser() === null || !preg_match('/^(Basic|Bearer) /i', $authorization)) {
+		$user = $this->session->getUser();
+		if ($user === null || !preg_match('/^(Basic|Bearer) /i', $authorization)) {
 			$response = self::rpcError(-32001, 'Authentication required: send a Nextcloud app password as Bearer token or with HTTP Basic auth', Http::STATUS_UNAUTHORIZED);
 			$response->addHeader('WWW-Authenticate', 'Bearer realm="Faktura MCP", Basic realm="Faktura MCP"');
 			return $response;
+		}
+		// Nextcloud does not check this for public pages
+		if (!$this->apps->isEnabledForUser(Application::APP_ID, $user)) {
+			return self::rpcError(-32001, 'Faktura is not available for this account', Http::STATUS_FORBIDDEN);
 		}
 		return null;
 	}

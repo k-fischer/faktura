@@ -32,6 +32,8 @@ use Throwable;
  */
 class InboundInvoiceReader {
 	public const MAX_BYTES = 20 * 1024 * 1024;
+	/** Tags and attributes; an invoice with 1,000 lines has some 100,000 */
+	private const MAX_NODES = 1000000;
 
 	private const CII = 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100';
 	private const RAM = 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100';
@@ -115,6 +117,10 @@ class InboundInvoiceReader {
 		// No DTDs at all: e-invoices never need one, and refusing them rules
 		// out entity expansion attacks regardless of the libxml version
 		if (preg_match('/<!DOCTYPE/i', $xml) === 1) {
+			return null;
+		}
+		// Takes some 130 bytes for each element and text, which the memory limit of PHP does not count
+		if (substr_count($xml, '<') + substr_count($xml, '=') > self::MAX_NODES) {
 			return null;
 		}
 		$doc = new DOMDocument();

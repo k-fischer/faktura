@@ -12,8 +12,10 @@ namespace OCA\Faktura\Service;
 use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\InboxItemMapper;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\InboundInvoiceReader;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -42,6 +44,9 @@ class ExpenseImportService {
 		private IRootFolder $rootFolder,
 		private IFactory $l10n,
 		private IUserManager $users,
+		private InboxItemMapper $inboxItems,
+		private ITimeFactory $time,
+		private StorableText $storable,
 	) {
 	}
 
@@ -57,7 +62,7 @@ class ExpenseImportService {
 			throw new ValidationException(['file' => 'Invalid file size']);
 		}
 		$file = $this->store($userId, $companyId, $name, $content);
-		return $this->import($userId, $companyId, [$file]);
+		return $this->import($userId, $companyId, [$file], unattended: false);
 	}
 
 	/**
@@ -68,13 +73,16 @@ class ExpenseImportService {
 	 */
 	public function store(string $userId, int $companyId, string $name, string $content, string $folder = ''): File {
 		$target = $folder !== '' ? $this->folder($userId, $folder) : $this->inbox($userId, $companyId);
-		$file = $target->newFile($target->getNonExistingName(self::safeName($name)), $content);
+		$file = $target->newFile($target->getNonExistingName($this->storable->of(self::safeName($name))), $content);
 		if (!in_array($file->getMimetype(), self::MIME, true)) {
 			$file->delete();
 			throw new ValidationException(['file' => 'Unsupported file type']);
 		}
 		return $file;
 	}
+
+	/** Receipts from mails that are read with the paid AI per company and day; anyone can send mails */
+	private const MAX_AI_MAILS = 200;
 
 	/**
 	 * Creates a draft for one file (receipt inbox), or attaches it to the
@@ -85,16 +93,17 @@ class ExpenseImportService {
 	 */
 	public function importFile(string $userId, int $companyId, File $file, ?string $note = null, array $origin = []): array {
 		$this->access->requireEditor($userId, $companyId);
-		return $this->import($userId, $companyId, [$file], $note, $origin);
+		return $this->import($userId, $companyId, [$file], $note, $origin, true);
 	}
 
 	/**
 	 * Creates drafts for files or for the new files directly inside a folder.
 	 *
 	 * @param list<string> $paths files or one folder, relative to the user's files
+	 * @param bool $unattended nobody looks at the amounts, see FixedCostService::attachReceipt()
 	 * @return array{created: list<array<string, mixed>>, skipped: list<array{name: string, reason: string}>}
 	 */
-	public function importPaths(string $userId, int $companyId, array $paths): array {
+	public function importPaths(string $userId, int $companyId, array $paths, bool $unattended = false): array {
 		$this->access->requireEditor($userId, $companyId);
 		$userFolder = $this->rootFolder->getUserFolder($userId);
 		$files = [];
@@ -115,7 +124,7 @@ class ExpenseImportService {
 			}
 		}
 		usort($files, fn (File $a, File $b) => strcmp($a->getName(), $b->getName()));
-		return $this->import($userId, $companyId, $files);
+		return $this->import($userId, $companyId, $files, unattended: $unattended);
 	}
 
 	/**
@@ -123,7 +132,7 @@ class ExpenseImportService {
 	 * @param list<string> $origin
 	 * @return array{created: list<array<string, mixed>>, skipped: list<array{name: string, reason: string}>}
 	 */
-	private function import(string $userId, int $companyId, array $files, ?string $note = null, array $origin = []): array {
+	private function import(string $userId, int $companyId, array $files, ?string $note = null, array $origin = [], bool $unattended = true): array {
 		$userFolder = $this->rootFolder->getUserFolder($userId);
 		$used = array_flip($this->expenses->findUsedSourceFiles($companyId, array_map(fn (File $f) => $f->getId(), $files)));
 		$created = $skipped = [];
@@ -145,9 +154,10 @@ class ExpenseImportService {
 				$skipped[] = ['name' => $file->getName(), 'reason' => 'not_found'];
 				continue;
 			}
-			$suggestion = $this->scans->suggest($companyId, $file, $cut);
-			$fileNote = $this->withWarnings($userId, $note, $suggestion ?? ($cut ? ['warnings' => ['incomplete']] : null));
-			$fixed = $this->fixedCosts->attachReceipt($userId, $companyId, $file, $suggestion, $origin, $fileNote);
+			$ai = $origin === [] || $this->inboxItems->countFromMails($companyId, $this->time->getTime() - 86400) <= self::MAX_AI_MAILS;
+			$suggestion = $this->storable->of($this->scans->suggest($companyId, $file, $cut, $ai));
+			$fileNote = $this->storable->of($this->withWarnings($userId, $note, $suggestion ?? ($cut ? ['warnings' => ['incomplete']] : null)));
+			$fixed = $this->fixedCosts->attachReceipt($userId, $companyId, $file, $suggestion, $origin, $fileNote, $unattended);
 			if ($fixed !== null) {
 				$used[$file->getId()] = true;
 				$created[] = [
@@ -175,7 +185,7 @@ class ExpenseImportService {
 				$suggestion = null;
 			}
 			$used[$file->getId()] = true;
-			if ($withText !== null) {
+			if ($withText !== null && $ai) {
 				$this->scans->improveDraftLater($userId, $companyId, (int)$expense->getId(), $withText);
 			}
 			$created[] = [

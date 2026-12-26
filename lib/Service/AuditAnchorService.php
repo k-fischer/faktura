@@ -99,13 +99,19 @@ class AuditAnchorService {
 		$files = [];
 		foreach ($this->anchorFiles($companyId) as $file) {
 			if (preg_match('/^audit-\d{4}-\d{2}-\d{2}-(\d+)/', $file->getName(), $m) === 1) {
-				$files[(int)$m[1]] = $file;
+				$files[] = [(int)$m[1], $file];
 			}
 		}
 		// Newest first: normally only one file is read
-		krsort($files);
-		foreach ($files as $entryId => $file) {
-			if (self::belongsTo(self::read($file), $companyId)) {
+		usort($files, static fn (array $a, array $b): int => $b[0] <=> $a[0]);
+		foreach ($files as [$entryId, $file]) {
+			$data = self::read($file);
+			if (!is_array($data) || !self::belongsTo($data, $companyId) || ($data['entry_id'] ?? null) !== $entryId) {
+				continue;
+			}
+			// A file that does not fit the chain must not keep new anchors from being written
+			$entry = $this->entries->findEntry($companyId, $entryId);
+			if ($entry !== null && is_string($data['hash'] ?? null) && hash_equals($entry->getHash(), $data['hash'])) {
 				return $entryId;
 			}
 		}

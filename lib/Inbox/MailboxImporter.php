@@ -18,6 +18,7 @@ use OCA\Faktura\Inbox\Mime\MimeParser;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\FixedCostService;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\DB\Exception as DbException;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -39,6 +40,8 @@ use Psr\Log\LoggerInterface;
 class MailboxImporter {
 	/** Less than InboxService::STALE_AFTER */
 	private const MAX_SECONDS = 900;
+	/** Receipts in one mail: each becomes a file and a draft, and anyone can send a mail */
+	private const MAX_ATTACHMENTS = 50;
 
 	public function __construct(
 		private ImapConnector $connector,
@@ -107,7 +110,7 @@ class MailboxImporter {
 			if ($rules->matchesMail($mail)) {
 				$tooLarge = $meta['size'] > (int)$s['maxMessageMb'] * 1024 * 1024;
 				$taken = $tooLarge
-					? $this->recordTooLarge($source, $box['uidValidity'], $uid, $mail, $result)
+					? $this->recordRefused($source, $box['uidValidity'], $uid, $mail, $result, 'too_large')
 					: $this->importMail($client, $source, $s, $rules, $box['uidValidity'], $uid, $mail, $note, $result);
 			}
 			if ($result->blocked) {
@@ -188,12 +191,13 @@ class MailboxImporter {
 			}
 			return null;
 		}
+		$attachments = array_filter($attachments, fn (Attachment $a): bool => $this->wanted($a, $s) && $rules->acceptsAttachment($mail, $a->name));
+		if (count($attachments) > self::MAX_ATTACHMENTS) {
+			return $this->recordRefused($source, $uidValidity, $uid, $mail, $result, 'too_many');
+		}
 		$taken = false;
 		$failed = false;
 		foreach ($attachments as $i => $attachment) {
-			if (!$this->wanted($attachment, $s) || !$rules->acceptsAttachment($mail, $attachment->name)) {
-				continue;
-			}
 			$taken = true;
 			$hash = hash('sha256', $attachment->content);
 			$key = sha1('mail|' . $mailKey . '|' . $hash);
@@ -232,7 +236,7 @@ class MailboxImporter {
 				$failed = true;
 			} catch (\Throwable $e) {
 				$this->logger->warning('Receipt inbox: cannot import an attachment', ['exception' => $e, 'source' => $source->getId()]);
-				$this->items->failed($item, $e->getMessage());
+				$this->items->failed($item, $e instanceof DbException ? 'database error, see the Nextcloud log' : $e->getMessage());
 				$result->failed++;
 				$failed = true;
 			}
@@ -256,10 +260,10 @@ class MailboxImporter {
 		return true;
 	}
 
-	private function recordTooLarge(InboxSource $source, int $uidValidity, int $uid, MailHeaders $mail, RunResult $result): ?bool {
+	private function recordRefused(InboxSource $source, int $uidValidity, int $uid, MailHeaders $mail, RunResult $result, string $reason): ?bool {
 		$key = sha1('large|' . ($mail->messageId !== '' ? $mail->messageId : $uidValidity . ':' . $uid));
 		if (!$this->items->seen($source, $key)) {
-			$this->items->claim($source, $key, null, $mail->subject !== '' ? $mail->subject : '-', InboxItem::FAILED, ['sender' => $mail->from, 'subject' => $mail->subject], 'too_large');
+			$this->items->claim($source, $key, null, $mail->subject !== '' ? $mail->subject : '-', InboxItem::FAILED, ['sender' => $mail->from, 'subject' => $mail->subject], $reason);
 			$result->failed++;
 		}
 		return null;

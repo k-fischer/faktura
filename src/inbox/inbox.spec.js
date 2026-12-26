@@ -14,6 +14,7 @@ describe('inbox helpers', () => {
 	it('labels items', () => {
 		expect(itemStatus({ status: 'imported', expenseId: 5 })).toBe('Draft created')
 		expect(itemStatus({ status: 'failed', message: 'too_large' })).toBe('Mail too large')
+		expect(itemStatus({ status: 'failed', message: 'too_many' })).toContain('more than 50')
 		expect(itemStatus({ status: 'running' })).toBe('Being imported')
 		expect(itemStatus({ status: 'retry' })).toContain('next check')
 		expect(itemStatus({ status: 'failed', message: 'died' })).toContain('stopped twice')

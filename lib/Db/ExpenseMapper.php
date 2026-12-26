@@ -395,6 +395,7 @@ class ExpenseMapper extends CompanyScopedMapper {
 			->from($this->getTableName())
 			->where($qb->expr()->eq('status', $qb->createNamedParameter('draft')))
 			->andWhere($qb->expr()->eq('fixed_cost_state', $qb->createNamedParameter('ready')))
+			->andWhere($qb->expr()->isNotNull('file_id'))
 			->andWhere($qb->expr()->isNotNull('paid_on'))
 			->andWhere($qb->expr()->lte('paid_on', $qb->createNamedParameter($today)))
 			->orderBy('id', 'ASC')

@@ -9,8 +9,9 @@ sources are configured per company under *Company settings > Receipt inbox*
 - **Folder**: a folder in the files of the user who set it up, e.g. the target
   folder of a scanner, a desktop sync folder or a shared upload link.
 
-Nothing is booked automatically: every receipt is a draft that is checked and
-booked in the expense editor. E-invoices (ZUGFeRD, XRechnung, Peppol UBL) and
+Every receipt is a draft that is checked and booked in the expense editor. The
+exception are receipts of fixed costs, which are booked automatically when
+everything fits, see [fixed costs](fixed-costs.md). E-invoices (ZUGFeRD, XRechnung, Peppol UBL) and
 PDF text are read as with a manual upload, so supplier, number, date and
 amounts are usually prefilled.
 
@@ -86,7 +87,10 @@ Administration settings → Faktura → "Read receipts with AI" (`ReceiptAiSetti
   certificate settings apply). Default model `claude-opus-5-5`, changeable
   (e.g. `claude-haiku-5-5`). The API key is a sensitive app config value and
   is never sent back to the browser or logged. The receipt leaves the server;
-  the admin page says so.
+  the admin page says so. Per company at most 200 receipts from mails are sent
+  within 24 hours, because anyone can send mails and each reading costs money;
+  after that the rule-based reading is used, without the Nextcloud Assistant
+  too. Watched folders have no such limit.
 
 E-invoices are never sent to an AI (they are exact). Every answer is checked
 (`ReceiptAiPrompt::normalize`: dates, amounts, VAT IDs, rates of the
@@ -138,12 +142,15 @@ imported items stay, so nothing is imported twice.
   mailbox takes no new mails after 15 minutes, the next one goes on there,
   and its connection ends after 25 minutes at the latest.
 - A source belongs to the user who created it: receipts are stored in their
-  files and drafts are created in their name. Other owners can pause, check or
-  delete it, but not change its settings (which could point into someone
-  else's files). The source stops working when its user loses write access
+  files and drafts are created in their name. Other owners can pause or
+  delete it and check it while it is active, but not resume it or change its
+  settings (which could point into someone else's files). The source stops working when its user loses write access
   and is deleted with the user.
+- A mail with more than 50 receipts is not imported but listed as failed.
 - PDFs are unpacked up to 32 MB, not counting images (`LimitedPdfParser`). If
-  something was left out, the receipt gets a note. A file or mail that still
+  something was left out, the receipt gets a note. PDFs with more than 500,000
+  values and XML files with more than 1,000,000 tags and attributes are kept
+  but not read. A file or mail that still
   needs too much memory only ends the check of its own company. It is tried
   once more, then listed as failed.
 
@@ -155,8 +162,8 @@ that dies does not affect other companies. A source is claimed with `running_sin
 older than 30 minutes counts as crashed. With AJAX background jobs the check
 only runs while someone uses Nextcloud; system cron is recommended.
 
-`occ faktura:inbox:check [source-id]` checks all (or one) sources at once,
-including paused ones.
+`occ faktura:inbox:check [source-id]` checks all active sources at once, or the
+given one, also if it is paused.
 
 ## Tests
 
