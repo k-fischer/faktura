@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Klaus Fischer
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The workflows name every action by its commit. Dependabot suggests newer
+# versions, all in one pull request, and updates the version in the comment.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # Skip versions from the last few days, in case a release was tampered with
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
