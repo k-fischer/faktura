@@ -111,8 +111,11 @@ class InboxService {
 		$this->access->requireOwner($userId, $companyId);
 		$source = $this->find($companyId, $id);
 		if ($source->getUserId() !== $userId) {
-			// Others may only pause or resume it
+			// Others may only pause it. It reads the files of its user, who alone decides when that starts
 			$input = array_intersect_key($input, ['enabled' => true]);
+			if (!$source->getEnabled() && ($input['enabled'] ?? false)) {
+				throw new ForbiddenException('Only the user who set up this source can resume it');
+			}
 		}
 		$this->apply($source, $input, false);
 		$source->setUpdatedAt($this->time->getTime());
@@ -127,6 +130,7 @@ class InboxService {
 
 	/**
 	 * Checks a source now (button in the settings), regardless of its interval.
+	 * A paused one only for its user: it reads the files of that user.
 	 *
 	 * @param bool $rescan forget the position in the mailbox and failed items
 	 * @return array<string, mixed>
@@ -134,6 +138,9 @@ class InboxService {
 	public function runNow(string $userId, int $companyId, int $id, bool $rescan = false): array {
 		$this->access->requireOwner($userId, $companyId);
 		$source = $this->find($companyId, $id);
+		if (!$source->getEnabled() && $source->getUserId() !== $userId) {
+			throw new ForbiddenException('Only the user who set up this source can check it while it is paused');
+		}
 		if ($rescan) {
 			$this->items->deleteFailed($companyId, $id);
 			$source->setState(null);
@@ -193,15 +200,16 @@ class InboxService {
 	}
 
 	/**
-	 * occ faktura:inbox:check: checks sources now, regardless of interval
-	 * and of being paused.
+	 * occ faktura:inbox:check: checks sources now, regardless of interval.
+	 * A paused one only when it is named: its user may not have agreed to it,
+	 * for example after a backup was restored.
 	 *
 	 * @return list<array{id: int, name: string, error: ?string, result: array<string, mixed>|null}>
 	 */
 	public function checkAll(?int $id): array {
 		$out = [];
 		foreach ($this->sources->findAllSources() as $source) {
-			if ($id !== null && $source->getId() !== $id) {
+			if ($id !== null ? $source->getId() !== $id : !$source->getEnabled()) {
 				continue;
 			}
 			$this->run($source);

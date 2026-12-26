@@ -37,13 +37,13 @@ class DunningRun extends Command {
 		$failed = false;
 		foreach ($runs as $run) {
 			$output->writeln(sprintf('<info>%d %s (%s): %d sent, %d failed, %d waiting for approval or the next run, %d need a look</info>',
-				$run['id'], $run['name'], $run['mode'], count($run['sent']), count($run['failed']), count($run['pending']), count($run['attention'])));
+				$run['id'], SafeText::of($run['name']), $run['mode'], count($run['sent']), count($run['failed']), count($run['pending']), count($run['attention'])));
 			if ($run['held'] !== null) {
-				$output->writeln(sprintf('<comment>  held back: %s</comment>', $run['held']));
+				$output->writeln(sprintf('<comment>  held back: %s</comment>', SafeText::of($run['held'])));
 			}
 			foreach ($run['failed'] as $f) {
 				$failed = true;
-				$output->writeln(sprintf('<error>  %s: %s</error>', (string)$f['number'], (string)$f['error']));
+				$output->writeln(sprintf('<error>  %s: %s</error>', SafeText::of($f['number']), SafeText::of($f['error'])));
 			}
 		}
 		return $failed ? self::FAILURE : self::SUCCESS;

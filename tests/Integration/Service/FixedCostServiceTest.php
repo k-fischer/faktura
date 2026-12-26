@@ -15,15 +15,18 @@ use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\FixedCostMapper;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\InboundInvoiceReader;
+use OCA\Faktura\Migration\Version001391Date20261226130000;
 use OCA\Faktura\Recurring\Schedule;
 use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\FixedCostService;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
+use OCP\Migration\IOutput;
 use OCP\Server;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -59,9 +62,9 @@ final class FixedCostServiceTest extends TestCase {
 		$qb = $db->getQueryBuilder();
 		$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($this->companyId)))->executeStatement();
 		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
-		foreach (['Faktura', 'fc-receipt.pdf', 'fc-receipt-2.pdf'] as $name) {
-			if ($folder->nodeExists($name)) {
-				$folder->get($name)->delete();
+		foreach ($folder->getDirectoryListing() as $node) {
+			if ($node->getName() === 'Faktura' || str_starts_with($node->getName(), 'fc-receipt')) {
+				$node->delete();
 			}
 		}
 	}
@@ -182,6 +185,156 @@ final class FixedCostServiceTest extends TestCase {
 		]);
 		self::assertTrue($result['booked']);
 		self::assertSame(3412, $result['expense']->getGrossTotal());
+	}
+
+	/** @return array<string, mixed> result for a receipt that came by itself */
+	private function unattended(string $total, string $issued, string $number, bool $unattended = true): array {
+		$result = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file('fc-receipt-' . $number . '.pdf'), [
+			'supplierName' => 'A1 Telekom', 'issueDate' => $issued, 'total' => $total, 'invoiceNumber' => $number,
+		], [], null, $unattended);
+		self::assertNotNull($result);
+		return $result;
+	}
+
+	/** Anyone can send a mail that looks like the supplier's: 29.90 allows up to 44.85. */
+	public function testAnUnusualAmountFromTheInboxIsNotBooked(): void {
+		$this->phone(['variableAmount' => true]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		// The first period has nothing to compare with but the fixed cost itself
+		$result = $this->unattended('44.86', self::first(), 'A1-1');
+		self::assertFalse($result['booked']);
+		self::assertSame(['amount_unusual'], $result['reasons']);
+		self::assertSame(4486, $result['expense']->getGrossTotal(), 'the amount is filled in for the person who checks it');
+		self::assertTrue($this->unattended('44.85', self::second(), 'A1-2')['booked']);
+	}
+
+	public function testForgedReceiptsCannotRaiseTheAmountStepByStep(): void {
+		$start = (new DateTimeImmutable(self::first()))->modify('-1 month')->format('Y-m-d');
+		$this->phone(['variableAmount' => true, 'startDate' => $start]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		self::assertTrue($this->unattended('44.00', $start, 'A1-1')['booked']);
+		$second = $this->unattended('65.00', self::first(), 'A1-2');
+		self::assertSame(['amount_unusual'], $second['reasons'], 'what was booked by itself is no measure');
+
+		// Booked by a person: from now on usual
+		Server::get(ExpenseService::class)->book(self::USER, $this->companyId, (int)$second['expense']->getId());
+		self::assertTrue($this->unattended('90.00', self::second(), 'A1-3')['booked']);
+	}
+
+	public function testAReversedExpenseIsNoMeasureForTheAmount(): void {
+		$this->phone(['variableAmount' => true]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$first = $this->unattended('900.00', self::first(), 'A1-1');
+		$expenses = Server::get(ExpenseService::class);
+		$expenses->book(self::USER, $this->companyId, (int)$first['expense']->getId());
+		$expenses->reverse(self::USER, $this->companyId, (int)$first['expense']->getId());
+		self::assertSame(['amount_unusual'], $this->unattended('900.00', self::second(), 'A1-2')['reasons']);
+	}
+
+	/** The measure is taken away again before the due day of a receipt that was compared with it. */
+	public function testAReversalTakesBackWhatWasComparedWithIt(): void {
+		$this->phone(['variableAmount' => true, 'startDate' => self::day('-27 days')]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$expenses = Server::get(ExpenseService::class);
+		$first = $this->unattended('300.00', self::day('-27 days'), 'A1-1')['expense'];
+		$expenses->book(self::USER, $this->companyId, (int)$first->getId());
+		$next = $this->unattended('440.00', self::day('-1 day'), 'A1-2');
+		self::assertSame(FixedCostService::STATE_READY, $next['state']);
+		$expenses->reverse(self::USER, $this->companyId, (int)$first->getId());
+		self::assertSame(0, $this->fixedCosts->runDue(new DateTimeImmutable(self::day('+6 days')), $this->companyId)['booked']);
+		self::assertSame(FixedCostService::STATE_REVIEW, $this->expenses->findInCompany($this->companyId, (int)$next['expense']->getId())->getFixedCostState());
+	}
+
+	/** What was booked by itself never raises the measure, but a one-off amount does not stay one for ever. */
+	public function testUsualAmountsLowerTheMeasureAgain(): void {
+		$start = (new DateTimeImmutable(self::first()))->modify('-1 month')->format('Y-m-d');
+		$this->phone(['variableAmount' => true, 'startDate' => $start]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$once = $this->unattended('300.00', $start, 'A1-1')['expense'];
+		Server::get(ExpenseService::class)->book(self::USER, $this->companyId, (int)$once->getId());
+		self::assertTrue($this->unattended('30.50', self::first(), 'A1-2')['booked']);
+		self::assertSame(['amount_unusual'], $this->unattended('300.00', self::second(), 'A1-3')['reasons']);
+	}
+
+	public function testADraftWhoseReceiptWasRemovedIsComparedAgainAndNotBooked(): void {
+		$this->phone(['variableAmount' => true, 'startDate' => self::day('+10 days')]);
+		$expenses = Server::get(ExpenseService::class);
+		$early = $this->unattended('44.00', self::day('-1 day'), 'A1-1');
+		self::assertSame(FixedCostService::STATE_READY, $early['state']);
+		$id = (int)$early['expense']->getId();
+		$input = ['supplierName' => 'A1', 'receiptDate' => self::day('-1 day'), 'paidOn' => self::day('+10 days'), 'paymentMethod' => 'direct_debit', 'fileId' => null];
+		$expenses->update(self::USER, $this->companyId, $id, $input);
+		self::assertSame(0, $this->fixedCosts->runDue(new DateTimeImmutable(self::day('+10 days')), $this->companyId)['booked']);
+
+		// The draft still has the amount of the removed receipt: no measure either
+		$expenses->update(self::USER, $this->companyId, $id, $input + ['lines' => [['category' => 'telecom', 'amount' => '900.00', 'vatRate' => '20']]]);
+		$again = $this->unattended('900.00', self::day('-1 day'), 'A1-2');
+		self::assertSame($id, (int)$again['expense']->getId());
+		self::assertSame(['amount_unusual'], $again['reasons']);
+	}
+
+	/** Without a varying amount: what a person changed in the draft is not written over. */
+	public function testAChangedDraftIsNotOverwritten(): void {
+		$fc = $this->phone(['startDate' => self::second()]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		Server::get(ExpenseService::class)->update(self::USER, $this->companyId, (int)$this->drafts((int)$fc['id'])[0]->getId(), [
+			'supplierName' => 'A1', 'paidOn' => self::second(), 'lines' => [['category' => 'telecom', 'amount' => '35.00', 'vatRate' => '20']],
+		]);
+		self::assertSame(['amount_differs'], $this->unattended('29.90', self::second(), 'A1-1')['reasons']);
+	}
+
+	/** Drafts that an older version left waiting for their due day. */
+	public function testTheUpdateChecksWaitingDrafts(): void {
+		$db = Server::get(IDBConnection::class);
+		$states = [];
+		foreach (['removed' => [null, 4400], 'unusual' => [77, 90000], 'usual' => [77, 4400]] as $case => [$file, $gross]) {
+			$fc = $this->phone(['name' => $case, 'variableAmount' => true, 'startDate' => self::second()]);
+			$this->fixedCosts->runDue(null, $this->companyId);
+			$draft = $this->drafts((int)$fc['id'])[0];
+			$draft->setFileId($file);
+			$draft->setSourceFileId(77);
+			$draft->setGrossTotal($gross);
+			$draft->setFixedCostState(FixedCostService::STATE_READY);
+			$this->expenses->update($draft);
+			$states[$case] = (int)$draft->getId();
+		}
+		$old = $this->expenses->findInCompany($this->companyId, $states['usual']);
+		$old->setFixedCostId(null);
+		$old->setSourceFileId(null);
+		$migration = new Version001391Date20261226130000($db);
+		$run = fn () => $migration->postSchemaChange($this->createMock(IOutput::class), static fn () => throw new \LogicException(), []);
+		$run();
+		self::assertSame(
+			['removed' => 'missing', 'unusual' => 'review', 'usual' => 'ready'],
+			array_map(fn (int $id): ?string => $this->expenses->findInCompany($this->companyId, $id)->getFixedCostState(), $states),
+		);
+		$this->expenses->update($old);
+		$run();
+		self::assertSame(77, $this->expenses->findInCompany($this->companyId, $states['usual'])->getSourceFileId(), 'a draft from before the source was stored');
+	}
+
+	/** Which way a receipt came decides whether an unusual amount is booked. */
+	public function testOnlyReceiptsGivenByAPersonAreBookedWithAnyAmount(): void {
+		$xml = '<?xml version="1.0" encoding="UTF-8"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100"><rsm:ExchangedDocument><ram:ID>%1$s</ram:ID><ram:TypeCode>380</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format="102">%2$s</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument><rsm:SupplyChainTradeTransaction><ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>A1 Telekom</ram:Name><ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">ATU62895905</ram:ID></ram:SpecifiedTaxRegistration></ram:SellerTradeParty></ram:ApplicableHeaderTradeAgreement><ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode><ram:ApplicableTradeTax><ram:CalculatedAmount>20.00</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode><ram:BasisAmount>100.00</ram:BasisAmount><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>20</ram:RateApplicablePercent></ram:ApplicableTradeTax><ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:GrandTotalAmount>120.00</ram:GrandTotalAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation></ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>';
+		$booked = [];
+		foreach (['inbox', 'assistant', 'person'] as $i => $way) {
+			$fc = $this->phone(['name' => $way, 'variableAmount' => true, 'startDate' => self::second()]);
+			$this->fixedCosts->runDue(null, $this->companyId);
+			$file = Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFile("fc-receipt-$way.xml", sprintf($xml, "A1-$i", str_replace('-', '', self::second())));
+			$imports = Server::get(ExpenseImportService::class);
+			$result = $way === 'inbox'
+				? $imports->importFile(self::USER, $this->companyId, $file)
+				: $imports->importPaths(self::USER, $this->companyId, ['/' . $file->getName()], $way === 'assistant');
+			$booked[$way] = $result['created'][0]['booked'] ?? null;
+			$this->fixedCosts->delete(self::USER, $this->companyId, (int)$fc['id']);
+		}
+		self::assertSame(['inbox' => false, 'assistant' => false, 'person' => true], $booked);
+	}
+
+	public function testAnUploadByAPersonIsBookedWithAnyAmount(): void {
+		$this->phone(['variableAmount' => true]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		self::assertTrue($this->unattended('99.00', self::second(), 'A1-1', false)['booked']);
 	}
 
 	public function testAnEarlyReceiptIsBookedOnTheDueDay(): void {

@@ -38,12 +38,12 @@ class InboxCheck extends Command {
 		foreach ($runs as $run) {
 			if ($run['error'] !== null) {
 				$failed = true;
-				$output->writeln(sprintf('<error>%d %s: %s</error>', $run['id'], $run['name'], $run['error']));
+				$output->writeln(sprintf('<error>%d %s: %s</error>', $run['id'], SafeText::of($run['name']), SafeText::of($run['error'])));
 				continue;
 			}
 			$r = $run['result'] ?? [];
 			$output->writeln(sprintf('<info>%d %s: %d checked, %d imported, %d duplicates, %d failed%s</info>',
-				$run['id'], $run['name'], $r['checked'] ?? 0, $r['imported'] ?? 0, $r['duplicates'] ?? 0, $r['failed'] ?? 0,
+				$run['id'], SafeText::of($run['name']), $r['checked'] ?? 0, $r['imported'] ?? 0, $r['duplicates'] ?? 0, $r['failed'] ?? 0,
 				($r['more'] ?? false) ? ', more waiting' : ''));
 		}
 		return $failed ? self::FAILURE : self::SUCCESS;

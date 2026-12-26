@@ -217,12 +217,15 @@ class BackupService {
 		foreach ($this->companies->findAllIds() as $companyId) {
 			try {
 				$company = $this->companies->find($companyId);
+				$settings = BackupSettings::fromJson($company->getBackupSettings());
+				if (BackupSettings::isDue($settings, $this->state($company), $now)) {
+					$this->run($companyId, null);
+				}
 			} catch (DoesNotExistException) {
 				continue;
-			}
-			$settings = BackupSettings::fromJson($company->getBackupSettings());
-			if (BackupSettings::isDue($settings, $this->state($company), $now)) {
-				$this->run($companyId, null);
+			} catch (\Throwable $e) {
+				// One company must not stop the backups of the others
+				$this->logger->error('Faktura backup failed', ['exception' => $e, 'company' => $companyId]);
 			}
 		}
 	}

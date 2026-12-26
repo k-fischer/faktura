@@ -82,6 +82,9 @@ export function itemStatus(item) {
 	if (item.message === 'too_large') {
 		return t('faktura', 'Mail too large')
 	}
+	if (item.message === 'too_many') {
+		return t('faktura', 'Not imported: the mail has more than 50 receipts. Please add them by hand.')
+	}
 	return t('faktura', 'Failed: {message}', { message: item.message ?? '' })
 }
 

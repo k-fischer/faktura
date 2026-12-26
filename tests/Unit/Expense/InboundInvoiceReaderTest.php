@@ -166,4 +166,49 @@ final class InboundInvoiceReaderTest extends TestCase {
 			. '<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100">&e;</rsm:CrossIndustryInvoice>';
 		$this->assertNull($this->reader->read($xml));
 	}
+
+	/** @return array<string, array{string}> */
+	public static function tooManyValues(): array {
+		return [
+			'objects in an object stream' => [TestPdf::objectStream(300000, '<<>> ')],
+			'object stream with an escaped name' => [TestPdf::objectStream(300000, '<<>> ', 'Obj#53tm')],
+			'numbers in a list' => [TestPdf::values(2000000)],
+			'list of objects' => [TestPdf::objectList(4000000)],
+			'table of objects' => [TestPdf::objectTable(3000000)],
+			'table for every change' => [TestPdf::changes(1000)],
+			'list of objects below the limit for a stream' => [TestPdf::objectList(1000000)],
+		];
+	}
+
+	/** Every value becomes a PHP object: a PDF of a few KB could need more than the memory. */
+	#[DataProvider('tooManyValues')]
+	public function testPdfWithTooManyValuesIsNotRead(string $pdf): void {
+		$before = memory_get_usage();
+		memory_reset_peak_usage();
+		$this->assertNull((new InboundInvoiceReader())->read($pdf));
+		$cut = false;
+		try {
+			LimitedPdfParser::text($pdf, $cut);
+			$this->fail('Was read');
+		} catch (\Exception) {
+		}
+		$this->assertTrue($cut);
+		$this->assertLessThan(150 << 20, memory_get_peak_usage() - $before);
+	}
+
+	public function testPdfThatWasChangedOftenIsRead(): void {
+		try {
+			LimitedPdfParser::text(TestPdf::changes(300), $cut);
+		} catch (\Exception $e) {
+			$this->assertSame('Missing catalog.', $e->getMessage(), 'read up to the pages, which this file does not have');
+		}
+		$this->assertFalse($cut);
+	}
+
+	/** The memory for the elements is not counted by PHP. */
+	public function testXmlWithTooManyElementsIsNotRead(): void {
+		$xml = '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2">%s</Invoice>';
+		$this->assertNotNull($this->reader->read(sprintf($xml, str_repeat('<a/>', 100000))));
+		$this->assertNull($this->reader->read(sprintf($xml, str_repeat('<a/>', 1100000))));
+	}
 }

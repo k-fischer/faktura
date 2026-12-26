@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-26
+
+This version contains more security fixes. Please update soon.
+
+**Please note when updating**
+- **Fixed costs with "Amount varies":** a receipt from the receipt inbox with an unusual amount now waits under "Please check". Please look through the automatically booked expenses of these fixed costs once.
+- **Paused receipt inboxes:** only the person who set up a source can start it while it is paused.
+- **MCP server:** if the administrator has limited Faktura to groups, the server now only answers these groups.
+
+### Fixed
+- Receipt inbox: mails with emojis in the subject no longer stop a mailbox on MySQL without utf8mb4 (#261)
+- Fixed costs: a draft whose receipt was removed is no longer booked automatically (#261)
+- Backup: invalid settings of one company no longer stop the backups of the others (#261)
+
+### Security
+- Fixed costs: receipts with an unusual amount from the receipt inbox or the MCP server are no longer booked automatically (#261)
+- Receipt inbox: limits for very complex PDF and XML files and for the number of receipts in a mail (#261)
+- Receipt inbox: at most 200 receipts from mails per company and day are read with the Claude API (#261)
+- Receipt inbox: a paused source can only be started by its user (#261)
+- Expenses: receipts of drafts are shown only while the company may still open them (#261)
+- MCP server: the limit of the app to groups applies (#261)
+- MCP server: schedules need the tool groups of what they do, also while they are paused (#261)
+- Backup: a restore refuses files that unpack to far too much data (#261)
+- Audit log: files that do not fit no longer keep new anchors from being written (#261)
+- Members: unknown roles may only read (#261)
+- Commands (occ): names and messages are shown without control characters (#261)
+- Updated twig and symfony/validator (#261)
+
 ## [0.13.1] - 2026-12-26
 
 This version contains security fixes. Please update soon, above all if several people use Faktura on your Nextcloud.

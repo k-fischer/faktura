@@ -16,6 +16,9 @@ final class BackupSettingsTest extends TestCase {
 		self::assertSame(BackupSettings::defaults(), BackupSettings::fromJson(null));
 		self::assertSame(BackupSettings::defaults(), BackupSettings::fromJson('{"evil": 1}'));
 		self::assertSame('daily', BackupSettings::fromJson('{"interval": "daily"}')['interval']);
+		// From a restored backup: only the valid values count
+		self::assertSame(['enabled' => true, 'interval' => 'weekly', 'folder' => '', 'keep' => 3],
+			BackupSettings::fromJson('{"enabled": true, "interval": [], "folder": "../x", "keep": 3}'));
 	}
 
 	public function testNormalizeKeepsCurrentValues(): void {

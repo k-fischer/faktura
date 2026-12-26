@@ -12,6 +12,7 @@ use OCA\Faktura\Db\InboxItem;
 use OCA\Faktura\Db\InboxSource;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\ExpenseImportService;
+use OCP\DB\Exception as DbException;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -111,7 +112,7 @@ class FolderImporter {
 					continue;
 				} catch (\Throwable $e) {
 					$this->logger->warning('Receipt inbox: cannot import a file', ['exception' => $e, 'source' => $source->getId()]);
-					$this->items->failed($item, $e->getMessage());
+					$this->items->failed($item, $e instanceof DbException ? 'database error, see the Nextcloud log' : $e->getMessage());
 					$result->failed++;
 					continue;
 				}

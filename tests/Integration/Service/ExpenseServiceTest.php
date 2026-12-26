@@ -7,24 +7,31 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Tests\Integration\Service;
 
+use OC\Files\SetupManager;
 use OCA\Faktura\Db\AuditLogEntryMapper;
 use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Listener\ReceiptAiListener;
+use OCA\Faktura\Service\BackupService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\LocalDate;
+use OCA\Faktura\Service\MemberService;
 use OCA\Faktura\Service\ReceiptScanService;
 use OCA\Faktura\Vendor\Dompdf\Dompdf;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\Constants;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
+use OCP\Share\IManager as IShareManager;
+use OCP\Share\IShare;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
 use OCP\TaskProcessing\Task;
 use PHPUnit\Framework\TestCase;
@@ -92,6 +99,7 @@ final class ExpenseServiceTest extends TestCase {
 		Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFile('receipt-test.pdf', '%PDF-1.4');
 		$id = (int)$this->expenses->create(self::USER, $this->companyId, $this->input(['filePath' => '/receipt-test.pdf']))->getId();
 		$export = $this->createMock(DocumentExportService::class);
+		$export->method('attachedFile')->willReturnCallback(Server::get(DocumentExportService::class)->attachedFile(...));
 		$export->expects(self::once())->method('storeNew')->willReturnCallback(function (mixed ...$file) use ($id): File {
 			$this->expenses->update(self::USER, $this->companyId, $id, $this->input(['lines' => [['category' => 'office', 'description' => 'Papier', 'amount' => '1800.00', 'vatRate' => '20']]]));
 			return Server::get(DocumentExportService::class)->storeNew(...$file);
@@ -489,5 +497,51 @@ final class ExpenseServiceTest extends TestCase {
 		// Receipt date mistyped by a year: nothing was claimed until then, so nothing is taken back before
 		$reversed($day('+365 days'), $day('-1 day'));
 		self::assertSame([-$claimed, 0], [$tax($today), $tax($day('+365 days'))]);
+	}
+
+	/** A receipt draft shows a file of a user only as long as somebody of the company can open it. */
+	public function testWithdrawnShareEndsTheAccessToTheReceiptOfADraft(): void {
+		$users = Server::get(IUserManager::class);
+		foreach (['faktura-expense-outside', 'faktura-expense-member'] as $uid) {
+			if (!$users->userExists($uid)) {
+				$users->createUser($uid, 'Test-Password-' . bin2hex(random_bytes(8)));
+			}
+		}
+		$member = 'faktura-expense-member';
+		Server::get(MemberService::class)->add(self::USER, $this->companyId, $member, 'viewer');
+		$file = Server::get(IRootFolder::class)->getUserFolder('faktura-expense-outside')->newFile('receipt-test-' . bin2hex(random_bytes(4)) . '.pdf', '%PDF-1.4 fremd');
+		$shares = Server::get(IShareManager::class);
+		$share = $shares->createShare($shares->newShare()->setNode($file)->setShareType(IShare::TYPE_USER)->setSharedWith(self::USER)
+			->setSharedBy('faktura-expense-outside')->setPermissions(Constants::PERMISSION_READ));
+		$shares->acceptShare($share, self::USER);
+		// As in the next request: shares are mounted when the files of a user are set up
+		Server::get(SetupManager::class)->tearDown();
+		try {
+			$id = $this->expenses->create(self::USER, $this->companyId, $this->input(['filePath' => $file->getName()]))->getId();
+			// The other members see what the draft holds
+			self::assertSame($file->getId(), $this->expenses->receiptFile($member, $this->companyId, $id)->getId());
+
+			$shares->deleteShare($share);
+			$file->putContent('%PDF-1.4 fremd, neue Fassung');
+			Server::get(SetupManager::class)->tearDown();
+			foreach ([self::USER, $member] as $user) {
+				try {
+					$this->expenses->receiptFile($user, $this->companyId, $id);
+					self::fail('Still open for ' . $user);
+				} catch (DoesNotExistException) {
+				}
+			}
+			try {
+				$this->expenses->book(self::USER, $this->companyId, $id);
+				self::fail('Booked with the file of somebody else');
+			} catch (FinalizationException $e) {
+				self::assertSame('file', $e->reason);
+			}
+			$backup = Server::get(BackupService::class)->runNow(self::USER, $this->companyId);
+			self::assertTrue($backup['ok']);
+			self::assertSame(1, $backup['state']['lastMissingFiles']);
+		} finally {
+			Server::get(IRootFolder::class)->getUserFolder('faktura-expense-outside')->get($file->getName())->delete();
+		}
 	}
 }

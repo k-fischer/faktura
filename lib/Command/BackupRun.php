@@ -38,9 +38,9 @@ class BackupRun extends Command {
 		foreach ($runs as $run) {
 			if ($run['error'] !== null) {
 				$failed = true;
-				$output->writeln(sprintf('<error>%d %s: %s</error>', $run['id'], $run['name'], $run['error']));
+				$output->writeln(sprintf('<error>%d %s: %s</error>', $run['id'], SafeText::of($run['name']), SafeText::of($run['error'])));
 			} else {
-				$output->writeln(sprintf('<info>%d %s: %s (%s bytes)</info>', $run['id'], $run['name'], (string)$run['file'], number_format((int)$run['size'], 0, '.', ' ')));
+				$output->writeln(sprintf('<info>%d %s: %s (%s bytes)</info>', $run['id'], SafeText::of($run['name']), SafeText::of($run['file']), number_format((int)$run['size'], 0, '.', ' ')));
 			}
 		}
 		return $failed ? self::FAILURE : self::SUCCESS;

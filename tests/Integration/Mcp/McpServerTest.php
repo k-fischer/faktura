@@ -15,13 +15,14 @@ use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\RecurringService;
 use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
 /** Tool calls through the MCP server against the real services and database. */
 final class McpServerTest extends TestCase {
-	private const TABLES = ['faktura_cash_books', 'faktura_cash_entries', 'faktura_cash_counts', 'faktura_cash_closings', 'faktura_sepa_mandates', 'faktura_bank_accounts', 'faktura_payments', 'faktura_expense_lines', 'faktura_expenses', 'faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_customers',
+	private const TABLES = ['faktura_cash_books', 'faktura_cash_entries', 'faktura_cash_counts', 'faktura_cash_closings', 'faktura_sepa_mandates', 'faktura_recurring', 'faktura_bank_accounts', 'faktura_payments', 'faktura_expense_lines', 'faktura_expenses', 'faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_customers',
 		'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
 
 	private McpServer $server;
@@ -343,5 +344,48 @@ final class McpServerTest extends TestCase {
 		[$error, $refused] = $this->call('mcp-alice', 'record_cash_count', ['companyId' => $companyId]);
 		self::assertTrue($error);
 		self::assertSame(['counted'], array_keys($refused['fields']));
+	}
+
+	/** Issuing by schedule needs the group that issues, sending the one that sends. */
+	public function testSchedulesNeedTheGroupsOfWhatTheyDo(): void {
+		[$companyId, $customerId] = $this->company();
+		$draft = $this->draft($companyId, $customerId);
+		$this->settings->save(true, ['read', 'drafts', 'recurring']);
+		$new = ['companyId' => $companyId, 'documentId' => $draft['id'], 'frequency' => 'monthly', 'startDate' => '2099-01-01'];
+		foreach (['finalize', 'send'] as $mode) {
+			[$error, $refused] = $this->call('mcp-alice', 'create_recurring_invoice', $new + ['mode' => $mode]);
+			self::assertTrue($error);
+			self::assertSame(['mode'], array_keys($refused['fields']));
+		}
+		[$error, $schedule] = $this->call('mcp-alice', 'create_recurring_invoice', $new);
+		self::assertFalse($error, json_encode($schedule));
+		[$error] = $this->call('mcp-alice', 'update_recurring_invoice', ['companyId' => $companyId, 'id' => $schedule['id'], 'mode' => 'finalize']);
+		self::assertTrue($error);
+		$template = ['companyId' => $companyId, 'id' => $schedule['templateId'], 'title' => 'Neu'];
+		[$error, $result] = $this->call('mcp-alice', 'update_document_draft', $template);
+		self::assertFalse($error, json_encode($result));
+
+		// Set up in the app: its template and dates decide what is issued
+		Server::get(RecurringService::class)->update('mcp-alice', $companyId, $schedule['id'], ['frequency' => 'monthly', 'startDate' => '2099-01-01', 'mode' => 'finalize', 'active' => true]);
+		[$error] = $this->call('mcp-alice', 'update_document_draft', $template);
+		self::assertTrue($error);
+		[$error] = $this->call('mcp-alice', 'update_recurring_invoice', ['companyId' => $companyId, 'id' => $schedule['id'], 'startDate' => '2098-01-01']);
+		self::assertTrue($error);
+		// Pausing is always possible, going on is not
+		[$error, $result] = $this->call('mcp-alice', 'update_recurring_invoice', ['companyId' => $companyId, 'id' => $schedule['id'], 'active' => false]);
+		self::assertFalse($error, json_encode($result));
+		[$error] = $this->call('mcp-alice', 'update_recurring_invoice', ['companyId' => $companyId, 'id' => $schedule['id'], 'active' => true]);
+		self::assertTrue($error);
+		// Nor changing it meanwhile: whoever starts it again may not notice
+		[$error] = $this->call('mcp-alice', 'update_document_draft', $template);
+		self::assertTrue($error);
+		[$error] = $this->call('mcp-alice', 'update_recurring_invoice', ['companyId' => $companyId, 'id' => $schedule['id'], 'active' => false, 'startDate' => '2098-01-01']);
+		self::assertTrue($error);
+
+		$this->settings->save(true, ['read', 'drafts', 'recurring', 'documents']);
+		[$error] = $this->call('mcp-alice', 'update_recurring_invoice', ['companyId' => $companyId, 'id' => $schedule['id'], 'active' => true]);
+		self::assertFalse($error);
+		[$error] = $this->call('mcp-alice', 'update_recurring_invoice', ['companyId' => $companyId, 'id' => $schedule['id'], 'mode' => 'send']);
+		self::assertTrue($error);
 	}
 }

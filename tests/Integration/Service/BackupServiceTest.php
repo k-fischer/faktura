@@ -262,4 +262,27 @@ final class BackupServiceTest extends TestCase {
 		$this->backups->runDue();
 		self::assertTrue($this->backups->runNow(self::USER, $this->companyId)['ok']);
 	}
+
+	/** Settings can come from a restored backup: whatever they are, the other companies get their backups. */
+	public function testInvalidSettingsOfOneCompanyDoNotStopTheOthers(): void {
+		$mapper = Server::get(CompanyMapper::class);
+		$second = Server::get(CompanyService::class)->create(self::USER, ['name' => 'Backup Test 2', 'countryCode' => 'AT'])->getId();
+		try {
+			$first = $mapper->find($this->companyId);
+			$first->setBackupSettings('{"enabled":true,"interval":[],"folder":{"a":1},"keep":"x"}');
+			$first->setBackupState('{"lastSuccessAt":[],"lastError":[]}');
+			$mapper->update($first);
+			$this->backups->save(self::USER, $second, ['enabled' => true, 'interval' => 'daily']);
+
+			$this->backups->runDue();
+			self::assertCount(1, $this->backups->list(self::USER, $second));
+			self::assertSame('weekly', $this->backups->get(self::USER, $this->companyId)['settings']['interval']);
+		} finally {
+			$db = Server::get(IDBConnection::class);
+			foreach (array_keys(BackupTables::TABLES) as $table) {
+				$qb = $db->getQueryBuilder();
+				$qb->delete($table)->where($qb->expr()->eq($table === 'faktura_companies' ? 'id' : 'company_id', $qb->createNamedParameter($second)))->executeStatement();
+			}
+		}
+	}
 }

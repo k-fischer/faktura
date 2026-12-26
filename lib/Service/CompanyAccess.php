@@ -47,7 +47,8 @@ class CompanyAccess {
 	 */
 	public function requireEditor(string $userId, int $companyId): CompanyUser {
 		$membership = $this->requireMember($userId, $companyId);
-		if ($membership->getRole() === self::ROLE_VIEWER) {
+		// An unknown role, like one from a restored backup, may only read
+		if (!in_array($membership->getRole(), [self::ROLE_OWNER, self::ROLE_MEMBER], true)) {
 			throw new ForbiddenException('Read-only access');
 		}
 		return $membership;

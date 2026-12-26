@@ -7,30 +7,39 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Tests\Integration\Service;
 
+use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\InboxItem;
+use OCA\Faktura\Db\InboxItemMapper;
 use OCA\Faktura\Db\InboxSourceMapper;
+use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Inbox\Imap\ImapClient;
 use OCA\Faktura\Inbox\ImapConnector;
 use OCA\Faktura\Inbox\ItemRecorder;
 use OCA\Faktura\Inbox\MailboxImporter;
 use OCA\Faktura\Inbox\RunResult;
+use OCA\Faktura\Service\CompanyAccess;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\FixedCostService;
 use OCA\Faktura\Service\InboxService;
+use OCA\Faktura\Service\MemberService;
+use OCA\Faktura\Service\ReceiptScanService;
+use OCA\Faktura\Service\StorableText;
 use OCA\Faktura\Tests\Integration\ImapTestMail;
 use OCA\Faktura\Tests\Unit\Expense\TestPdf;
 use OCA\Faktura\Tests\Unit\Inbox\FakeStream;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
+use OCP\L10N\IFactory;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -433,6 +442,50 @@ final class InboxServiceTest extends TestCase {
 		])['id'];
 	}
 
+	/** A MySQL without utf8mb4 refuses emojis: the mail must not stop the mailbox at every check. */
+	public function testAnEmojiInASubjectIsReplacedWhereTheDatabaseCannotStoreIt(): void {
+		$source = Server::get(InboxSourceMapper::class)->findInCompany($this->companyId, $this->mailSource());
+		$db = $this->createMock(IDBConnection::class);
+		$db->method('supports4ByteText')->willReturn(false);
+		$recorder = new ItemRecorder(Server::get(InboxItemMapper::class), Server::get(ExpenseMapper::class), Server::get(ITimeFactory::class), new StorableText($db));
+		$item = $recorder->claim($source, sha1('emoji'), null, "Größe \u{1F600}.pdf", InboxItem::RUNNING, ['sender' => "\u{1F600} Shop", 'subject' => "Rechnung \u{1F600}"]);
+		self::assertNotNull($item);
+		self::assertSame(['Größe ?.pdf', '? Shop', 'Rechnung ?'], [$item->getFileName(), $item->getSender(), $item->getSubject()]);
+		$recorder->failed($item, "\u{1F600}");
+		self::assertSame('?', $item->getMessage());
+	}
+
+	/** Anyone can send mails, and each reading with the Claude API costs money. */
+	public function testOnlySoManyMailsADayAreReadWithThePaidAi(): void {
+		$source = Server::get(InboxSourceMapper::class)->findInCompany($this->companyId, $this->mailSource());
+		$recorder = Server::get(ItemRecorder::class);
+		$claim = static fn (int $i, array $mail, string $status = InboxItem::RUNNING) => $recorder->claim($source, sha1('ai' . $i), hash('sha256', (string)$i), 'a.pdf', $status, $mail);
+		$mail = ['sender' => 'a@example.org', 'subject' => 'x'];
+		for ($i = 0; $i < 200; $i++) {
+			$claim($i, $mail);
+		}
+		$claim(1000, []);
+		$claim(1001, $mail, InboxItem::DUPLICATE);
+		$db = $this->createMock(IDBConnection::class);
+		$db->method('supports4ByteText')->willReturn(false);
+		$asked = [];
+		$scans = $this->createMock(ReceiptScanService::class);
+		$scans->method('suggest')->willReturnCallback(static function (int $companyId, File $file, ?bool &$cut = null, bool $ai = true) use (&$asked): ?array {
+			$asked[] = $ai;
+			return null;
+		});
+		$imports = new ExpenseImportService(Server::get(CompanyAccess::class), Server::get(CompanyMapper::class), Server::get(ExpenseMapper::class), Server::get(ExpenseService::class), $scans, Server::get(FixedCostService::class), Server::get(IRootFolder::class), Server::get(IFactory::class), Server::get(IUserManager::class), Server::get(InboxItemMapper::class), Server::get(ITimeFactory::class), new StorableText($db));
+		$import = fn (string $name, array $origin) => $imports->importFile(self::USER, $this->companyId, $imports->store(self::USER, $this->companyId, $name, "%PDF-1.4\n% $name\n"), "Rechnung \u{1F389}", $origin);
+		$import('eins.pdf', ['a@example.org', 'x']);
+		$claim(200, $mail);
+		$import('zwei.pdf', ['a@example.org', 'x']);
+		$import('aus-dem-ordner.pdf', []);
+		self::assertSame([true, false, true], $asked);
+		foreach (Server::get(ExpenseMapper::class)->findDrafts($this->companyId) as $expense) {
+			self::assertStringContainsString('Rechnung ?', (string)$expense->getNote(), 'no emoji for a MySQL without utf8mb4');
+		}
+	}
+
 	public function testAMailTheServerRefusesIsTriedOnceMoreAndThenLeftOut(): void {
 		$id = $this->mailSource();
 		$refused = ['TAG NO [UNAVAILABLE] try later', self::headers(1) . "\r\nTAG OK done"];
@@ -540,5 +593,54 @@ final class InboxServiceTest extends TestCase {
 		$this->assertNull($imports->withWarnings(self::USER, null, null));
 		$cut = $imports->withWarnings(self::USER, null, ['warnings' => ['incomplete', 'credit_note']]);
 		$this->assertSame(explode("\n", (string)$cut)[1] ?? null, $imports->withWarnings(self::USER, $cut, ['warnings' => []]), 'still incomplete');
+	}
+
+	/** A source reads the files of its user, so only that user decides when a paused one runs. */
+	public function testAPausedSourceIsStartedByItsUserOnly(): void {
+		$other = 'faktura-inbox-other';
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists($other)) {
+			$users->createUser($other, 'Test-Password-' . bin2hex(random_bytes(8)));
+		}
+		Server::get(MemberService::class)->add(self::USER, $this->companyId, $other, 'owner');
+		$this->files->newFolder('Scans')->newFile('privat.pdf', ImapTestMail::PDF);
+		$id = $this->folderSource()['id'];
+
+		// Others may pause it, but then neither check nor resume it
+		$this->assertFalse($this->inbox->update($other, $this->companyId, $id, ['enabled' => false])['enabled']);
+		foreach ([
+			fn () => $this->inbox->runNow($other, $this->companyId, $id),
+			fn () => $this->inbox->runNow($other, $this->companyId, $id, true),
+			fn () => $this->inbox->update($other, $this->companyId, $id, ['enabled' => true]),
+		] as $start) {
+			try {
+				$start();
+				$this->fail('Started by somebody else');
+			} catch (ForbiddenException) {
+			}
+		}
+		$this->inbox->checkAll(null);
+		$this->assertSame([], $this->drafts());
+
+		$this->assertTrue($this->inbox->update(self::USER, $this->companyId, $id, ['enabled' => true])['enabled']);
+		$this->assertSame(1, $this->inbox->runNow($other, $this->companyId, $id)['lastResult']['imported']);
+	}
+
+	/** Every receipt becomes a file and a draft; anyone can send such a mail. */
+	public function testAMailWithTooManyReceiptsIsReportedInsteadOfImported(): void {
+		$id = $this->mailSource();
+		$mail = static function (int $uid, int $count): string {
+			$parts = '';
+			for ($i = 0; $i < $count; $i++) {
+				$parts .= "--b\r\nContent-Type: application/pdf; name=\"$uid-$i.pdf\"\r\n\r\n" . ImapTestMail::PDF . "% $uid-$i\r\n";
+			}
+			// Nested, as the limit for the parts of one level does not see it
+			$message = "Subject: Rechnung $uid\r\nContent-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n{$parts}--b--\r\n--a--\r\n";
+			return "* $uid FETCH (UID $uid BODY[] {" . strlen($message) . "}\r\n$message)\r\nTAG OK done";
+		};
+		[$result, $state] = $this->checkMails($id, [$mail(1, 51), $mail(2, 2), 'TAG OK done']);
+		$this->assertSame([1, 2, 2], [$result->failed, $result->imported, $state['lastUid']]);
+		$this->assertCount(2, $this->drafts());
+		$this->assertContains('too_many', array_column($this->inbox->items(self::USER, $this->companyId, $id), 'message'));
 	}
 }

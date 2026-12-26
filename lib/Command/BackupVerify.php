@@ -33,14 +33,14 @@ class BackupVerify extends Command {
 		$r = BackupVerifier::verify($path);
 		if ($r['company'] !== null) {
 			$output->writeln(sprintf('Company %s (%s), created %s with Faktura %s, format %d',
-				(string)($r['company']['name'] ?? ''), (string)($r['company']['id'] ?? ''), (string)$r['createdAt'], (string)$r['appVersion'], (int)$r['formatVersion']));
+				SafeText::of($r['company']['name'] ?? ''), SafeText::of($r['company']['id'] ?? ''), SafeText::of($r['createdAt']), SafeText::of($r['appVersion']), (int)$r['formatVersion']));
 			$output->writeln(sprintf('%d entries, %d rows, %d files', $r['entries'], $r['rows'], $r['files']));
 		}
 		foreach ($r['warnings'] as $warning) {
-			$output->writeln('<comment>' . $warning . '</comment>');
+			$output->writeln('<comment>' . SafeText::of($warning) . '</comment>');
 		}
 		foreach ($r['errors'] as $error) {
-			$output->writeln('<error>' . $error . '</error>');
+			$output->writeln('<error>' . SafeText::of($error) . '</error>');
 		}
 		$output->writeln($r['ok'] ? '<info>Backup is complete and intact.</info>' : '<error>Backup is damaged or incomplete.</error>');
 		return $r['ok'] ? self::SUCCESS : self::FAILURE;

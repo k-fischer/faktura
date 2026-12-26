@@ -79,6 +79,9 @@ class FixedCostService {
 	private const PAUSED = 'Paused: the user who saved this fixed cost is no longer a member of the company.';
 	/** A debit or receipt belongs to the period whose due day is at most this far away */
 	private const DEBIT_DAYS = 25;
+	/** A varying amount that arrives by itself is booked up to this far from the one a person knows: percent, or cents if that is more */
+	private const USUAL_PERCENT = 50;
+	private const USUAL_CENTS = 1000;
 	/** Day of the month for the "receipts missing" reminder, before the VAT return deadline */
 	private const DIGEST_DAY = ['AT' => 8, 'DE' => 3];
 	private const CONFIG_DISMISSED = 'fixed_cost_dismissed_';
@@ -300,6 +303,10 @@ class FixedCostService {
 	/** Books a ready draft; a problem turns it into a draft to review. */
 	private function tryBook(Expense $expense, ?string $asUser = null): bool {
 		$companyId = $expense->getCompanyId();
+		if ($expense->getFileId() === null) {
+			$this->setState($expense, self::STATE_MISSING);
+			return false;
+		}
 		try {
 			/** @var FixedCost $fc */
 			$fc = $this->fixedCosts->findInCompany($companyId, (int)$expense->getFixedCostId());
@@ -308,8 +315,7 @@ class FixedCostService {
 		}
 		$userId = $asUser ?? $fc?->getRunAs() ?? (string)$expense->getCreatedBy();
 		try {
-			$receipt = $expense->getFileId() === null ? null
-				: $this->rootFolder->getUserFolder($userId)->getFirstNodeById($expense->getFileId()) ?? $this->export->archivedFile($companyId, $expense->getFileId());
+			$receipt = $this->expenseService->currentFile($userId, $expense);
 			if ($receipt !== null && $receipt->getSize() > InboundInvoiceReader::MAX_BYTES) {
 				// Out of memory would end the job for all companies; booking it by hand is still possible
 				throw new FinalizationException('file', 'Invalid file size');
@@ -346,9 +352,10 @@ class FixedCostService {
 	 *
 	 * @param ?array<string, mixed> $suggestion of ReceiptScanService (with "text" for PDFs)
 	 * @param list<string> $origin mail sender and subject, if it came by mail
+	 * @param bool $unattended no person gave it to Faktura just now: anyone may have sent it, so an unusual amount is not booked
 	 * @return ?array{expense: Expense, fixedCost: string, booked: bool, state: string, reasons: list<string>}
 	 */
-	public function attachReceipt(string $userId, int $companyId, File $file, ?array $suggestion, array $origin = [], ?string $note = null): ?array {
+	public function attachReceipt(string $userId, int $companyId, File $file, ?array $suggestion, array $origin = [], ?string $note = null, bool $unattended = true): ?array {
 		// With a contract as receipt every period has its own already: anything else is an expense of its own
 		$candidates = array_values(array_filter($this->fixedCosts->findActive($companyId), static fn (FixedCost $fc): bool => $fc->getReceiptVia() !== 'contract'));
 		if ($candidates === []) {
@@ -368,8 +375,9 @@ class FixedCostService {
 		}
 		$issueDate = is_string($suggestion['issueDate'] ?? null) ? $suggestion['issueDate'] : null;
 		$today = LocalDate::today($this->time);
+		$expected = $fc->getGrossTotal();
 		// One transaction with the lock first: two receipts at once must not take the same draft
-		$attached = $this->atomic(function () use ($userId, $companyId, $fc, $suggestion, $issueDate, $today, $total, $path, $note): ?array {
+		$attached = $this->atomic(function () use ($userId, $companyId, $fc, $suggestion, $issueDate, $today, $total, $path, $note, $unattended, &$expected): ?array {
 			$this->audit->lock($companyId);
 			if (in_array('credit_note', $suggestion['warnings'] ?? [], true) || $this->isSecondCopy($fc, $suggestion['invoiceNumber'] ?? null, $issueDate)) {
 				// Must not take the place of the invoice of another period
@@ -385,10 +393,16 @@ class FixedCostService {
 			$previous = $this->previousGross($fc, (int)$expense->getId());
 			if ($total === null) {
 				$reasons[] = 'amount_unknown';
-			} elseif ($total !== $expense->getGrossTotal()) {
+			} elseif ($total !== $fc->getGrossTotal() || (!$fc->getVariableAmount() && $expense->getGrossTotal() !== $total)) {
+				// The lines of the fixed cost are what is written, also over a draft that a person changed
 				if ($fc->getVariableAmount() && count($input['lines']) === 1) {
 					$input['lines'][0]['amount'] = ScaledDecimal::toString($total * 10000);
 					$input['amountsAreGross'] = true;
+					$known = $this->knownAmounts($fc);
+					if ($unattended && !self::isUsual($total, $known)) {
+						$expected = end($known);
+						$reasons[] = 'amount_unusual';
+					}
 				} else {
 					$reasons[] = 'amount_differs';
 				}
@@ -426,7 +440,7 @@ class FixedCostService {
 		[$expense, $reasons, $previous] = $attached;
 		$state = (string)$expense->getFixedCostState();
 
-		$params = ['name' => $fc->getName(), 'company' => $companyId, 'expense' => $expense->getId(), 'amount' => $total, 'expected' => $fc->getGrossTotal()];
+		$params = ['name' => $fc->getName(), 'company' => $companyId, 'expense' => $expense->getId(), 'amount' => $total, 'expected' => $expected];
 		if ($state === self::STATE_REVIEW) {
 			$this->notify($fc->getRunAs(), 'fixed_cost_review', 'fixed_cost_expense', (string)$expense->getId(), $params + ['reason' => $reasons[0]]);
 		} elseif ($previous !== null && $total !== null && $previous !== $total) {
@@ -556,6 +570,39 @@ class FixedCostService {
 			'paidOn' => $e->getPaidOn() !== null ? substr($e->getPaidOn(), 0, 10) : null, 'paymentMethod' => $e->getPaymentMethod(),
 			'note' => $e->getNote(), 'amountsAreGross' => (bool)$fc->getAmountsAreGross(), 'lines' => $lines,
 		];
+	}
+
+	/**
+	 * Amounts a person has seen: the one of the fixed cost, and the latest
+	 * one that was booked by hand after "Please check". What was booked by
+	 * itself since can only lower it, or forged receipts could raise it step
+	 * by step.
+	 *
+	 * @return non-empty-list<int>
+	 */
+	private function knownAmounts(FixedCost $fc): array {
+		$checked = null;
+		foreach ($this->expenses->findByFixedCost($fc->getCompanyId(), (int)$fc->getId(), 'booked') as $e) {
+			if ($e->getReversesId() !== null || $this->expenses->findReversalOf($fc->getCompanyId(), (int)$e->getId()) !== null) {
+				continue;
+			}
+			if ($e->getFixedCostState() === self::STATE_REVIEW) {
+				$checked = $e->getGrossTotal();
+			} elseif ($checked !== null) {
+				$checked = min($checked, $e->getGrossTotal());
+			}
+		}
+		return $checked === null ? [$fc->getGrossTotal()] : [$fc->getGrossTotal(), $checked];
+	}
+
+	/** @param list<int> $known */
+	public static function isUsual(int $total, array $known): bool {
+		foreach ($known as $amount) {
+			if ($total > 0 && $amount > 0 && abs($total - $amount) <= max(self::USUAL_CENTS, intdiv($amount * self::USUAL_PERCENT, 100))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Gross amount of the latest other expense of the fixed cost that has a receipt. */
