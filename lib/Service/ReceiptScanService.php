@@ -20,9 +20,9 @@ use OCA\Faktura\Expense\Ai\AnthropicReceiptReader;
 use OCA\Faktura\Expense\Ai\ReceiptAiPrompt;
 use OCA\Faktura\Expense\Ai\ReceiptAiSettings;
 use OCA\Faktura\Expense\InboundInvoiceReader;
+use OCA\Faktura\Expense\LimitedPdfParser;
 use OCA\Faktura\Expense\ReceiptTextParser;
 use OCA\Faktura\Expense\SupplierMemory;
-use OCA\Faktura\Vendor\Smalot\PdfParser\Parser;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
@@ -114,9 +114,11 @@ class ReceiptScanService {
 	/**
 	 * Synchronous part of scan(): e-invoice data or the text layer of a PDF.
 	 *
+	 * @param ?bool $cut set to true when the PDF was too large to be read completely
 	 * @return array<string, mixed>|null
 	 */
-	public function suggest(int $companyId, File $file): ?array {
+	public function suggest(int $companyId, File $file, ?bool &$cut = null): ?array {
+		$cut = false;
 		if ($file->getSize() > InboundInvoiceReader::MAX_BYTES) {
 			return null;
 		}
@@ -125,7 +127,7 @@ class ReceiptScanService {
 		if ($invoice !== null) {
 			return $this->checkOwn($companyId, $invoice);
 		}
-		$text = str_starts_with($content, '%PDF') ? $this->pdfText($content) : '';
+		$text = str_starts_with($content, '%PDF') ? $this->pdfText($content, $cut) : '';
 		if ($this->ai->usesAnthropic()) {
 			$read = $this->readWithClaude($companyId, $content, $file->getMimetype(), $text);
 			if ($read !== null) {
@@ -135,6 +137,9 @@ class ReceiptScanService {
 		if ($text !== '') {
 			if (mb_strlen(trim($text)) >= self::MIN_TEXT) {
 				$suggestion = $this->parseText($companyId, $text, 'pdf_text');
+				if ($suggestion !== null && $cut) {
+					$suggestion['warnings'][] = 'incomplete';
+				}
 				// For recognising fixed costs by a text anywhere on the receipt
 				return $suggestion !== null ? $suggestion + ['text' => mb_substr($text, 0, 20000)] : null;
 			}
@@ -268,9 +273,9 @@ class ReceiptScanService {
 		return $node;
 	}
 
-	private function pdfText(string $content): string {
+	private function pdfText(string $content, ?bool &$cut): string {
 		try {
-			return (new Parser())->parseContent($content)->getText();
+			return LimitedPdfParser::text($content, $cut);
 		} catch (Throwable) {
 			return '';
 		}

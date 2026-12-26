@@ -7,19 +7,22 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\BackgroundJob;
 
-use OCA\Faktura\Service\DunningAutoService;
+use OCA\Faktura\Db\CompanyMapper;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJob;
+use OCP\BackgroundJob\IJobList;
 use OCP\BackgroundJob\TimedJob;
 
 /**
  * Automatic dunning: checked every hour, acts once a day per company from
- * the configured hour (see DunningAutoService).
+ * the configured hour (see DunningAutoService). Each company has a job of
+ * its own (CompanyJob).
  */
 class DunningJob extends TimedJob {
 	public function __construct(
 		ITimeFactory $time,
-		private DunningAutoService $auto,
+		private CompanyMapper $companies,
+		private IJobList $jobs,
 	) {
 		parent::__construct($time);
 		$this->setInterval(3600);
@@ -27,6 +30,8 @@ class DunningJob extends TimedJob {
 	}
 
 	protected function run($argument): void {
-		$this->auto->runAll();
+		foreach ($this->companies->findAllIds() as $companyId) {
+			$this->jobs->add(CompanyJob::class, ['task' => CompanyJob::DUNNING, 'companyId' => (int)$companyId]);
+		}
 	}
 }

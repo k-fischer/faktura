@@ -145,8 +145,8 @@ class ExpenseImportService {
 				$skipped[] = ['name' => $file->getName(), 'reason' => 'not_found'];
 				continue;
 			}
-			$suggestion = $this->scans->suggest($companyId, $file);
-			$fileNote = $this->withWarnings($userId, $note, $suggestion);
+			$suggestion = $this->scans->suggest($companyId, $file, $cut);
+			$fileNote = $this->withWarnings($userId, $note, $suggestion ?? ($cut ? ['warnings' => ['incomplete']] : null));
 			$fixed = $this->fixedCosts->attachReceipt($userId, $companyId, $file, $suggestion, $origin, $fileNote);
 			if ($fixed !== null) {
 				$used[$file->getId()] = true;
@@ -205,12 +205,15 @@ class ExpenseImportService {
 			'ambiguous_total' => $l->t('The receipt names several totals; please check which amount applies.'),
 			'credit_note' => $l->t('This is a credit note; the amounts are negative.'),
 			'currency' => $l->t('The receipt is in %s. Convert the amounts before booking.', ['%s']),
+			'incomplete' => $l->t('The PDF is too large to be read completely. Please compare the values with the file.'),
 			'own_invoice' => $l->t('The seller is your own company. Is this really an incoming invoice?'),
 			'reverse_charge' => $l->t('Reverse charge or intra-community acquisition: you may owe the VAT yourself. This is not booked automatically, please check with your tax advisor.'),
 			'total_mismatch' => $l->t('The invoice total does not match its VAT breakdown.'),
 		];
 		if ($note !== null) {
-			$known = '/^(' . implode('|', array_map(static fn (string $t): string => str_replace('%s', '\S+', preg_quote($t, '/')), $texts)) . ')$/';
+			// An AI that reads the receipt again only gets the text that was found in the PDF
+			$replaced = array_diff_key($texts, ['incomplete' => true]);
+			$known = '/^(' . implode('|', array_map(static fn (string $t): string => str_replace('%s', '\S+', preg_quote($t, '/')), $replaced)) . ')$/';
 			$note = implode("\n", preg_grep($known, explode("\n", $note), PREG_GREP_INVERT) ?: []);
 		}
 		foreach (array_intersect_key($texts, array_flip($suggestion['warnings'] ?? [])) as $text) {

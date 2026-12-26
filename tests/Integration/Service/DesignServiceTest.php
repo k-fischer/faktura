@@ -11,6 +11,7 @@ use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DesignService;
+use OCA\Faktura\Service\MemberService;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -102,6 +103,23 @@ final class DesignServiceTest extends TestCase {
 
 		$this->expectException(ValidationException::class);
 		$this->design->update(self::USER, $this->companyId, ['layout' => 'custom', 'accent' => '#112233', 'customTemplate' => '']);
+	}
+
+	/** A template costs computing time and is the owner's business; others preview with the saved one. */
+	public function testOnlyOwnerPreviewsNewTemplate(): void {
+		$template = "{% extends '_base.html.twig' %}{% block styles %}h1 { color: #112233; }{% endblock %}";
+		$this->design->update(self::USER, $this->companyId, ['layout' => 'custom', 'accent' => '#112233', 'customTemplate' => $template]);
+		$viewer = 'faktura-design-viewer';
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists($viewer)) {
+			$users->createUser($viewer, 'Test-Password-' . bin2hex(random_bytes(8)));
+		}
+		Server::get(MemberService::class)->add(self::USER, $this->companyId, $viewer, 'viewer');
+
+		self::assertStringStartsWith('%PDF', $this->design->preview($viewer, $this->companyId, ['layout' => 'custom', 'accent' => '#112233', 'customTemplate' => $template]));
+		self::assertStringStartsWith('%PDF', $this->design->preview($viewer, $this->companyId, ['layout' => 'klar', 'accent' => '#112233']));
+		$this->expectException(ForbiddenException::class);
+		$this->design->preview($viewer, $this->companyId, ['layout' => 'custom', 'accent' => '#112233', 'customTemplate' => $template . '<p>x</p>']);
 	}
 
 	public function testOnlyOwnerChangesDesign(): void {

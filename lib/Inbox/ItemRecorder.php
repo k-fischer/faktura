@@ -77,9 +77,16 @@ class ItemRecorder {
 		$this->items->update($item);
 	}
 
-	/** A mail that could not be read before has been read now, or is gone. */
-	public function forgetRetry(InboxSource $source, string $key): void {
-		$this->items->deleteRetry((int)$source->getId(), $key);
+	/** A mail that has been read (its attachments are items of their own), or is gone. */
+	public function forget(InboxItem $item): void {
+		$this->items->delete($item);
+	}
+
+	/** The next check tries it once more. */
+	public function retry(InboxItem $item, string $message): void {
+		$item->setStatus(InboxItem::RETRY);
+		$item->setMessage(mb_substr($message, 0, 255));
+		$this->items->update($item);
 	}
 
 	/** What waits for a second try, but was not found by a complete check. */

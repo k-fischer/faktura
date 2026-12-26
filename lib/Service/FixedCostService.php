@@ -25,6 +25,7 @@ use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Expense\InboundInvoiceReader;
 use OCA\Faktura\FixedCost\Contract;
 use OCA\Faktura\FixedCost\FixedCostMatcher;
 use OCA\Faktura\FixedCost\SuggestionFinder;
@@ -307,6 +308,12 @@ class FixedCostService {
 		}
 		$userId = $asUser ?? $fc?->getRunAs() ?? (string)$expense->getCreatedBy();
 		try {
+			$receipt = $expense->getFileId() === null ? null
+				: $this->rootFolder->getUserFolder($userId)->getFirstNodeById($expense->getFileId()) ?? $this->export->archivedFile($companyId, $expense->getFileId());
+			if ($receipt !== null && $receipt->getSize() > InboundInvoiceReader::MAX_BYTES) {
+				// Out of memory would end the job for all companies; booking it by hand is still possible
+				throw new FinalizationException('file', 'Invalid file size');
+			}
 			$this->expenseService->book($userId, $companyId, (int)$expense->getId());
 			return true;
 		} catch (\Throwable $e) {
