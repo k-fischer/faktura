@@ -496,9 +496,9 @@ final class AssetServiceTest extends TestCase {
 		$asset = $this->assets->create(self::USER, $this->companyId, $machine);
 		$cash = Server::get(CashBasisService::class);
 
-		// Not decided yet: only a hint with the possible amount, 20 % of the business share
+		// Not decided yet: only a hint with the possible amount, 20 % of the full cost despite the private share
 		$open = $cash->year(self::USER, $this->companyId, 2026)['allowances'];
-		self::assertSame([['name' => 'Maschine', 'percent' => 20, 'amount' => 180000]], $open['open']);
+		self::assertSame([['name' => 'Maschine', 'percent' => 20, 'amount' => 200000]], $open['open']);
 		self::assertSame([], $open['claimed']);
 
 		$this->assets->update(self::USER, $this->companyId, $asset['id'], $machine + ['allowance' => 'standard']);
@@ -507,15 +507,15 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame(180000, array_column($report['expenses'], null, 'category')['depreciation']['amount']);
 		$a = $report['allowances'];
 		self::assertSame([], $a['open']);
-		self::assertSame(180000, $a['claimed'][0]['amount']);
+		self::assertSame(200000, $a['claimed'][0]['amount']);
 		self::assertStringStartsWith('9344', $a['claimed'][0]['field']);
 		self::assertSame(495000, $a['basic']);
-		self::assertSame($report['profit'] - 180000 - 495000, $a['profit']);
+		self::assertSame($report['profit'] - 200000 - 495000, $a['profit']);
 
 		// Sold within four years: added back, but not after an accident
 		$sold = $machine + ['allowance' => 'standard', 'disposedOn' => '2028-05-01', 'proceeds' => '1000'];
 		$this->assets->update(self::USER, $this->companyId, $asset['id'], $sold + ['disposalKind' => 'sold']);
-		self::assertSame([['name' => 'Maschine', 'amount' => 180000]], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
+		self::assertSame([['name' => 'Maschine', 'amount' => 200000]], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
 		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['proceeds' => ''] + $sold + ['disposalKind' => 'destroyed']);
 		self::assertSame([], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
 

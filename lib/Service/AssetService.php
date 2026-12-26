@@ -222,9 +222,13 @@ class AssetService {
 		return $out;
 	}
 
-	/** Cost the allowance is calculated from: recognized for tax, without the private share in the year of the purchase. */
+	/**
+	 * Cost the allowance is calculated from: all that is recognized for tax. A
+	 * private share does not lower it, as the asset belongs to the business as
+	 * a whole (EStR 2000 Rz 462 and 479 to 481, VwGH 14.9.1993, 93/15/0135).
+	 */
 	private static function allowanceBase(Asset $a): int {
-		return ExpenseCalculator::businessShare($a->getRecognizedCost() ?? $a->getCost(), $a->getPrivatePercentE6());
+		return $a->getRecognizedCost() ?? $a->getCost();
 	}
 
 	private static function allowanceObstacle(Asset $a): ?string {
