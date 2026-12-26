@@ -41,6 +41,20 @@ it has to be quick to read:
   to a page in `docs/`, linked with its full address (`https://…`), because
   Nextcloud drops relative links.
 
+## GitHub Actions
+
+The workflows in `.github/workflows/` name every action by its full commit SHA,
+with the version as a comment, because a tag can be moved to another commit:
+
+```yaml
+- uses: actions/checkout@<commit SHA> # v4.4.0
+```
+
+Take the SHA from the action's own repository, for example with
+`git ls-remote --tags https://github.com/actions/checkout`. If a version has a
+second line ending in `^{}`, use the SHA from that line. Dependabot suggests
+newer versions once a month in a pull request against `develop`.
+
 ## Security reports
 
 Please report vulnerabilities privately, not in an issue or pull request:
