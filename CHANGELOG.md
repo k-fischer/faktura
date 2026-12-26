@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-26
+
+### Fixed
+- Updates from 0.12.0 or older on the apps page no longer stop halfway and leave Nextcloud in maintenance mode. If your Nextcloud is stuck, see #268 for the steps (#268)
+
 ## [0.13.2] - 2026-12-26
 
 This version contains more security fixes. Please update soon.
