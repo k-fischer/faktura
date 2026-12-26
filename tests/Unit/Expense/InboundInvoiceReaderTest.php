@@ -11,8 +11,11 @@ use OCA\Faktura\EInvoice\CiiXmlBuilder;
 use OCA\Faktura\EInvoice\EInvoiceRenderer;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
 use OCA\Faktura\Expense\InboundInvoiceReader;
+use OCA\Faktura\Expense\LimitedPdfParser;
 use OCA\Faktura\Tests\Unit\EInvoice\InvoiceFixtures;
 use OCA\Faktura\Vendor\Dompdf\Dompdf;
+use OCA\Faktura\Vendor\Smalot\PdfParser\Parser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class InboundInvoiceReaderTest extends TestCase {
@@ -95,6 +98,67 @@ final class InboundInvoiceReaderTest extends TestCase {
 		$dompdf->loadHtml('<p>Kassenbon</p>');
 		$dompdf->render();
 		$this->assertNull($this->reader->read((string)$dompdf->output()));
+	}
+
+	/** In UTF-16 the word DOCTYPE does not appear as such in the bytes. */
+	public function testDoctypeInUtf16IsRejected(): void {
+		$xml = '<?xml version="1.0" encoding="UTF-16"?>%s<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"/>';
+		$reader = new InboundInvoiceReader();
+		$this->assertNotNull($reader->read((string)mb_convert_encoding(sprintf($xml, ''), 'UTF-16LE', 'UTF-8')));
+		$this->assertNull($reader->read((string)mb_convert_encoding(sprintf($xml, '<!DOCTYPE Invoice [<!ENTITY a "b">]>'), 'UTF-16LE', 'UTF-8')));
+	}
+
+	/** A small file that unpacks to more than the memory must not end the background job. */
+	public function testPdfBombIsNotUnpacked(): void {
+		$bomb = TestPdf::bomb(' ', 64);
+		$before = memory_get_usage();
+		memory_reset_peak_usage();
+		$this->assertNull((new InboundInvoiceReader())->read(TestPdf::page([$bomb, $bomb, $bomb, $bomb])));
+		$this->assertLessThan(100 << 20, memory_get_peak_usage() - $before);
+		LimitedPdfParser::text(TestPdf::page([$bomb, $bomb]), $cut);
+		$this->assertTrue($cut);
+		// The list of pages may be in the part left out
+		$cut = $error = null;
+		try {
+			LimitedPdfParser::text(str_replace('/Type /', '/Some /', TestPdf::page([$bomb])), $cut);
+		} catch (\Exception $error) {
+		}
+		$this->assertNotNull($error);
+		$this->assertTrue($cut);
+	}
+
+	public function testTextOfPdfIsLimited(): void {
+		$invoice = (new InvoicePdfRenderer(sys_get_temp_dir() . '/faktura-test-fonts', InvoiceFixtures::countries()))->render(InvoiceFixtures::invoice());
+		$this->assertSame(trim((new Parser())->parseContent($invoice)->getText()), LimitedPdfParser::text($invoice, $cut));
+		$this->assertFalse($cut);
+		$text = (string)gzcompress('BT /F1 12 Tf (Rechnung 123) Tj ET');
+		$this->assertSame('Rechnung 123', LimitedPdfParser::text(TestPdf::page([$text])));
+
+		$before = memory_get_usage();
+		memory_reset_peak_usage();
+		$this->assertSame('', LimitedPdfParser::text(TestPdf::page([TestPdf::bomb('q ', 5)]), $cut), 'small when unpacked, but not when read');
+		$this->assertTrue($cut);
+		// The same part listed many times
+		$this->assertSame('', LimitedPdfParser::text(TestPdf::page([TestPdf::bomb('q ', 1)], 30), $cut));
+		$this->assertTrue($cut);
+		$this->assertLessThan(100 << 20, memory_get_peak_usage() - $before);
+	}
+
+	/** @return iterable<string, array{int, string}> */
+	public static function scans(): iterable {
+		foreach ([1, 2, 5] as $pages) {
+			yield "$pages pages" => [$pages, '/Type /XObject'];
+			yield "$pages pages, images without the optional type" => [$pages, ''];
+		}
+	}
+
+	/** The images are not read and must not use up the limit. */
+	#[DataProvider('scans')]
+	public function testScannedPagesKeepTextAndEInvoice(int $pages, string $type): void {
+		$pdf = TestPdf::scan($pages, $type, $this->renderer->render(InvoiceFixtures::invoice())->xml);
+		$this->assertSame('RE-2026-0001', $this->reader->read($pdf)['invoiceNumber'] ?? null);
+		$this->assertSame(implode("\n\n", array_map(static fn (int $i): string => "Seite $i", range(1, $pages))), LimitedPdfParser::text($pdf, $cut));
+		$this->assertFalse($cut);
 	}
 
 	public function testDoctypeIsRejected(): void {

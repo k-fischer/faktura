@@ -131,17 +131,27 @@ imported items stay, so nothing is imported twice.
   and never sent back to the browser.
 - Hosts in local networks are refused unless the admin sets
   `allow_local_remote_servers` (Nextcloud's `IRemoteHostValidator`), so the
-  feature cannot be used to probe the internal network.
+  feature cannot be used to probe the internal network. The name is looked up
+  first and the connection goes to the checked address, so a public name for
+  a local address is refused too.
+- Answers of the mail server have limits for size and time. A check of a
+  mailbox takes no new mails after 15 minutes, the next one goes on there,
+  and its connection ends after 25 minutes at the latest.
 - A source belongs to the user who created it: receipts are stored in their
   files and drafts are created in their name. Other owners can pause, check or
   delete it, but not change its settings (which could point into someone
   else's files). The source stops working when its user loses write access
   and is deleted with the user.
+- PDFs are unpacked up to 32 MB, not counting images (`LimitedPdfParser`). If
+  something was left out, the receipt gets a note. A file or mail that still
+  needs too much memory only ends the check of its own company. It is tried
+  once more, then listed as failed.
 
 ## Background job
 
 `ExpenseInboxJob` runs every 5 minutes and checks the sources whose interval
-(5–1440 minutes) has passed. A source is claimed with `running_since`, a run
+(5–1440 minutes) has passed, in a `CompanyJob` for each company, so a check
+that dies does not affect other companies. A source is claimed with `running_since`, a run
 older than 30 minutes counts as crashed. With AJAX background jobs the check
 only runs while someone uses Nextcloud; system cron is recommended.
 

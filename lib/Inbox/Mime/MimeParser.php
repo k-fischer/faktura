@@ -15,6 +15,9 @@ namespace OCA\Faktura\Inbox\Mime;
  */
 final class MimeParser {
 	private const MAX_DEPTH = 10;
+	/** Anyone can send a mail to the inbox: made of millions of parts or header lines it would need gigabytes */
+	private const MAX_PARTS = 1000;
+	private const MAX_HEADER = 262144;
 
 	/** @return list<Attachment> */
 	public static function attachments(string $raw): array {
@@ -30,7 +33,7 @@ final class MimeParser {
 	 */
 	public static function headers(string $raw): array {
 		[$head] = self::split($raw);
-		$head = (string)preg_replace('/\r?\n[ \t]+/', ' ', $head);
+		$head = (string)preg_replace('/\r?\n[ \t]+/', ' ', substr($head, 0, self::MAX_HEADER));
 		$headers = [];
 		foreach (preg_split('/\r?\n/', $head) ?: [] as $line) {
 			$colon = strpos($line, ':');
@@ -116,23 +119,28 @@ final class MimeParser {
 		}
 		$headers = self::headers($raw);
 		[, $body] = self::split($raw);
+		unset($raw);
 		[$type, $params] = self::parameters($headers['content-type'][0] ?? 'text/plain');
 		[$disposition, $dispositionParams] = self::parameters($headers['content-disposition'][0] ?? '');
 		$encoding = strtolower(trim($headers['content-transfer-encoding'][0] ?? '7bit'));
 
+		$parts = null;
 		if (str_starts_with($type, 'multipart/') && ($params['boundary'] ?? '') !== '') {
-			foreach (self::multipartBodies($body, $params['boundary']) as $part) {
-				self::walk($part, $out, $depth + 1);
+			$parts = self::multipartBodies($body, $params['boundary']);
+		} elseif ($type === 'message/rfc822') {
+			// A forwarded mail (inline or "forward as attachment"): look at its attachments
+			$parts = [self::decodeBody($body, $encoding)];
+		}
+		if ($parts !== null) {
+			// Nested parts are copies: drop each one before the next level makes its own
+			unset($body);
+			while ($parts !== []) {
+				self::walk(array_shift($parts), $out, $depth + 1);
 			}
 			return;
 		}
 		$name = $dispositionParams['filename'] ?? $params['name'] ?? '';
 		$name = $name !== '' ? self::decodeHeader($name) : '';
-		if ($type === 'message/rfc822') {
-			// A forwarded mail (inline or "forward as attachment"): look at its attachments
-			self::walk(self::decodeBody($body, $encoding), $out, $depth + 1);
-			return;
-		}
 		$isAttachment = $disposition === 'attachment' || $name !== ''
 			|| in_array($type, ['application/pdf', 'application/xml', 'text/xml'], true);
 		if (!$isAttachment || ($type === 'text/plain' || $type === 'text/html') && $name === '') {
@@ -144,17 +152,20 @@ final class MimeParser {
 	/** @return list<string> */
 	private static function multipartBodies(string $body, string $boundary): array {
 		$pattern = '/(?:\A|\r?\n)--' . preg_quote($boundary, '/') . '(--)?[ \t]*(?:\r?\n|\z)/';
-		if (preg_match_all($pattern, $body, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) === 0) {
-			return [];
-		}
 		$parts = [];
-		for ($i = 0; $i < count($matches); $i++) {
-			if (isset($matches[$i][1]) && $matches[$i][1][0] === '--') {
-				break;
+		$start = null;
+		$offset = 0;
+		while (count($parts) < self::MAX_PARTS && preg_match($pattern, $body, $m, PREG_OFFSET_CAPTURE, $offset) === 1) {
+			if ($start !== null) {
+				$parts[] = substr($body, $start, $m[0][1] - $start);
 			}
-			$start = $matches[$i][0][1] + strlen($matches[$i][0][0]);
-			$end = isset($matches[$i + 1]) ? $matches[$i + 1][0][1] : strlen($body);
-			$parts[] = substr($body, $start, $end - $start);
+			if (($m[1][0] ?? '') === '--') {
+				return $parts;
+			}
+			$start = $offset = $m[0][1] + strlen($m[0][0]);
+		}
+		if ($start !== null && count($parts) < self::MAX_PARTS) {
+			$parts[] = substr($body, $start);
 		}
 		return $parts;
 	}

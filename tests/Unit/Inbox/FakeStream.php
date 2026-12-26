@@ -15,6 +15,7 @@ final class FakeStream implements ImapStream {
 	public string $sent = '';
 	public bool $tls = false;
 	public bool $closed = false;
+	public ?\Closure $onRead = null;
 	private int $pos = 0;
 
 	public function __construct(
@@ -37,6 +38,9 @@ final class FakeStream implements ImapStream {
 	}
 
 	public function read(int $length): string {
+		if ($this->onRead !== null) {
+			($this->onRead)();
+		}
 		$data = substr($this->server, $this->pos, $length);
 		$this->pos += $length;
 		return $data;

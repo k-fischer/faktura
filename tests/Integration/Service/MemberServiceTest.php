@@ -8,19 +8,24 @@ declare(strict_types=1);
 namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Backup\BackupWriter;
+use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Notification\Notifier;
 use OCA\Faktura\Service\AuditAnchorService;
+use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\MemberService;
+use OCP\App\IAppManager;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\IUserSession;
+use OCP\Notification\IManager as INotificationManager;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
@@ -113,8 +118,9 @@ final class MemberServiceTest extends TestCase {
 			self::fail('Archive user demoted');
 		} catch (FinalizationException $e) {
 			self::assertSame('archive', $e->reason);
+			self::assertStringContainsString('has to take it over', $e->getMessage());
 		}
-		$list = $this->members->setArchiveUser(self::OWNER, $this->companyId, self::OTHER);
+		$list = $this->members->setArchiveUser(self::OTHER, $this->companyId, self::OTHER);
 		self::assertSame([false, true], array_column($list, 'archive'));
 		$this->members->remove(self::OTHER, $this->companyId, self::OWNER);
 		self::assertSame([self::OTHER], array_column($this->members->list(self::OTHER, $this->companyId), 'userId'));
@@ -137,6 +143,52 @@ final class MemberServiceTest extends TestCase {
 		self::assertFalse($root->getUserFolder(self::OTHER)->nodeExists('Faktura'));
 		// Exporting again as the owner finds the same files
 		self::assertSame($files['pdf']->getId(), Server::get(DocumentExportService::class)->export($this->companyId, $invoice->getId(), self::OWNER)['pdf']->getId());
+	}
+
+	/** Nobody gets the files of a company put into their account by someone else. */
+	public function testArchiveCanOnlyBeTakenOverByOneself(): void {
+		$this->members->add(self::OWNER, $this->companyId, self::OTHER, 'owner');
+		$this->expectException(ForbiddenException::class);
+		$this->members->setArchiveUser(self::OWNER, $this->companyId, self::OTHER);
+	}
+
+	public function testDeletedArchiveHolderIsReportedAndCanBeReplaced(): void {
+		Server::get(IAppManager::class)->loadApp('notifications');
+		$gone = 'faktura-member-gone';
+		$users = Server::get(IUserManager::class);
+		$user = $users->get($gone) ?: $users->createUser($gone, 'Test-Password-' . bin2hex(random_bytes(8)));
+		$this->members->add(self::OWNER, $this->companyId, $gone, 'owner');
+		$this->members->setArchiveUser($gone, $this->companyId, $gone);
+		$companies = Server::get(CompanyMapper::class);
+		self::assertSame([$gone], $this->members->responsibleUsers($companies->find($this->companyId)));
+		$user->delete();
+
+		$manager = Server::get(INotificationManager::class);
+		$told = $manager->createNotification();
+		$told->setApp('faktura')->setUser(self::OWNER)->setObject('company', (string)$this->companyId)->setSubject('archive_user_deleted');
+		self::assertSame(1, $manager->getCount($told));
+		$text = Server::get(Notifier::class)->prepare($told->setSubject('archive_user_deleted', ['company' => 'Muster', 'user' => $gone, 'owner' => true, 'id' => 1]), 'en');
+		self::assertStringContainsString($gone, $text->getParsedSubject());
+		$told = $manager->createNotification();
+		$told->setApp('faktura')->setUser(self::OWNER)->setObject('company', (string)$this->companyId)->setSubject('archive_user_deleted');
+		self::assertSame([self::OWNER], $this->members->responsibleUsers($companies->find($this->companyId)));
+
+		// Without any owner the administrators are told, and one can appoint an owner
+		$user = $users->createUser($gone, 'Test-Password-' . bin2hex(random_bytes(8)));
+		$this->members->add(self::OWNER, $this->companyId, $gone, 'owner');
+		$this->members->setArchiveUser($gone, $this->companyId, $gone);
+		$this->members->remove(self::OWNER, $this->companyId, self::OWNER);
+		$user->delete();
+		$told->setUser('admin');
+		self::assertSame(1, $manager->getCount($told));
+		$this->members->appointArchiveUser($this->companyId, self::OTHER);
+		self::assertSame([[self::OTHER, 'owner', true]], array_map(static fn (array $m) => [$m['userId'], $m['role'], $m['archive']], $this->members->list(self::OTHER, $this->companyId)));
+		self::assertNull(Server::get(AuditLogService::class)->verify($this->companyId));
+		foreach ([self::OWNER, self::OTHER, 'admin'] as $uid) {
+			$n = $manager->createNotification();
+			$n->setApp('faktura')->setUser($uid)->setObject('company', (string)$this->companyId);
+			$manager->markProcessed($n);
+		}
 	}
 
 	public function testSecondCompanyGetsItsOwnArchiveFolder(): void {

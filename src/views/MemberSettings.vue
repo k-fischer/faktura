@@ -18,6 +18,9 @@
 						<span v-if="m.userId === me" class="members__muted"> ({{ t('faktura', 'you') }})</span>
 						<div v-if="m.archive" class="members__muted">
 							{{ t('faktura', 'Archived PDFs and e-invoices are stored in this user\'s files.') }}
+							<template v-if="m.userId !== me && canEdit">
+								{{ t('faktura', 'Another owner can take over the archive in their own menu here.') }}
+							</template>
 						</div>
 					</td>
 					<td class="members__role">
@@ -33,7 +36,7 @@
 					</td>
 					<td class="members__actions">
 						<NcActions v-if="canEdit || m.userId === me" forceMenu>
-							<NcActionButton v-if="canEdit && !m.archive && m.role === 'owner'" closeAfterClick @click="setArchive(m)">
+							<NcActionButton v-if="canEdit && !m.archive && m.role === 'owner' && m.userId === me" closeAfterClick @click="setArchive(m)">
 								{{ t('faktura', 'Store new archive files here') }}
 							</NcActionButton>
 							<NcActionButton closeAfterClick @click="remove(m)">
@@ -160,9 +163,9 @@ async function setRole(member, role) {
 /** @param {object} member row */
 async function setArchive(member) {
 	if (await confirmAction({
-		title: t('faktura', 'Move the archive to this member?'),
+		title: t('faktura', 'Move the archive to your files?'),
 		subject: { name: member.displayName, details: roleLabel(member.role) },
-		lines: [t('faktura', 'New PDFs and e-invoices are stored in the files of this member. Files already archived stay where they are.')],
+		lines: [t('faktura', 'New PDFs, e-invoices, receipts and backups will be stored in your files. Files already archived stay with the previous holder and can still be opened from here.')],
 		action: t('faktura', 'Store new archive files here'),
 		icon: mdiArchiveOutline,
 	})) {

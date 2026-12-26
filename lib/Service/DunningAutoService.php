@@ -41,6 +41,8 @@ use Psr\Log\LoggerInterface;
  */
 class DunningAutoService {
 	private const CONFIG_STATE = 'dunning_auto_state_';
+	/** Seconds: a reminder with a slow mail server is a single step */
+	private const LOCK_LIFETIME = 600;
 	/** Bank data older than this holds the automatic sending back. */
 	public const BANK_MAX_AGE = 2 * 86400;
 
@@ -56,6 +58,7 @@ class DunningAutoService {
 		private IConfig $config,
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
+		private LockService $locks,
 	) {
 	}
 
@@ -78,17 +81,32 @@ class DunningAutoService {
 				continue;
 			}
 			$localNow = $this->localNow($settings['auto']['runAs']);
-			$state = $this->state((int)$id);
-			if (!$force && ((int)$localNow->format('G') < $settings['auto']['hour'] || ($state['day'] ?? null) === $localNow->format('Y-m-d'))) {
+			$day = $localNow->format('Y-m-d');
+			if (!$force && ((int)$localNow->format('G') < $settings['auto']['hour'] || $this->ranOn((int)$id, $day))) {
+				continue;
+			}
+			// A second run at the same time would list what the first one sends as failed
+			$lock = 'dunning/' . $id;
+			if (!$this->locks->acquire($lock, self::LOCK_LIFETIME)) {
 				continue;
 			}
 			try {
-				$runs[] = $this->runCompany($company, $settings, $localNow->format('Y-m-d'));
+				// It may have ended a moment ago
+				$this->appConfig->clearCache();
+				if ($force || !$this->ranOn((int)$id, $day)) {
+					$runs[] = $this->runCompany($company, $settings, $day);
+				}
 			} catch (\Throwable $e) {
 				$this->logger->error('Automatic dunning failed', ['exception' => $e, 'companyId' => $id]);
+			} finally {
+				$this->locks->release($lock);
 			}
 		}
 		return $runs;
+	}
+
+	private function ranOn(int $companyId, string $day): bool {
+		return ($this->state($companyId)['day'] ?? null) === $day;
 	}
 
 	/** Last run of a company, for the settings page. */
@@ -167,6 +185,7 @@ class DunningAutoService {
 		}
 
 		foreach (array_slice($due, 0, AutoPolicy::MAX_PER_RUN) as $row) {
+			$this->locks->renew();
 			try {
 				$result = $this->dunning->remindAndSend($runAs, $companyId, (int)$row['documentId'], true);
 				if ($result['sent']) {

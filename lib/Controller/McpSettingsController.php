@@ -36,7 +36,7 @@ class McpSettingsController extends Controller {
 
 	/** @param ?string $apiKey null keeps the stored key, '' deletes it */
 	#[FrontpageRoute(verb: 'PUT', url: '/api/admin/receipt-ai')]
-	public function updateReceiptAi(string $mode = 'off', string $model = '', ?string $apiKey = null): JSONResponse {
+	public function updateReceiptAi(string $mode = 'off', string $model = '', #[\SensitiveParameter] ?string $apiKey = null): JSONResponse {
 		$this->receiptAi->save($mode, $model, $apiKey);
 		return new JSONResponse($this->receiptAi->toArray());
 	}

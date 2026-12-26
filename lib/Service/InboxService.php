@@ -87,7 +87,7 @@ class InboxService {
 	 * @param array<string, mixed> $input name, type, enabled, intervalMinutes, settings, password
 	 * @return array<string, mixed>
 	 */
-	public function create(string $userId, int $companyId, array $input): array {
+	public function create(string $userId, int $companyId, #[\SensitiveParameter] array $input): array {
 		$this->access->requireOwner($userId, $companyId);
 		$type = (string)($input['type'] ?? '');
 		if (!in_array($type, InboxSettings::TYPES, true)) {
@@ -107,7 +107,7 @@ class InboxService {
 	 * @param array<string, mixed> $input
 	 * @return array<string, mixed>
 	 */
-	public function update(string $userId, int $companyId, int $id, array $input): array {
+	public function update(string $userId, int $companyId, int $id, #[\SensitiveParameter] array $input): array {
 		$this->access->requireOwner($userId, $companyId);
 		$source = $this->find($companyId, $id);
 		if ($source->getUserId() !== $userId) {
@@ -157,7 +157,7 @@ class InboxService {
 	 * @param array<string, mixed> $settings
 	 * @return array{ok: bool, mailboxes: list<string>, error?: string, kind?: string}
 	 */
-	public function testMailbox(string $userId, int $companyId, array $settings, string $password, ?int $id): array {
+	public function testMailbox(string $userId, int $companyId, array $settings, #[\SensitiveParameter] string $password, ?int $id): array {
 		$this->access->requireOwner($userId, $companyId);
 		$s = InboxSettings::normalize('imap', $settings);
 		if ($password === '' && $id !== null) {
@@ -181,9 +181,9 @@ class InboxService {
 	}
 
 	/** Background job: checks every enabled source whose interval has passed. */
-	public function runDue(): void {
+	public function runDue(?int $companyId = null): void {
 		$now = $this->time->getTime();
-		foreach ($this->sources->findEnabled() as $source) {
+		foreach ($this->sources->findEnabled($companyId) as $source) {
 			$due = (int)$source->getLastRunAt() + $source->getIntervalMinutes() * 60;
 			// A little slack, so a 5-minute job does not skip every other 5-minute source
 			if ($source->getLastRunAt() === null || $due <= $now + 30) {
@@ -311,7 +311,7 @@ class InboxService {
 	/**
 	 * @param array<string, mixed> $input
 	 */
-	private function apply(InboxSource $source, array $input, bool $isNew): void {
+	private function apply(InboxSource $source, #[\SensitiveParameter] array $input, bool $isNew): void {
 		$errors = [];
 		if ($isNew || array_key_exists('name', $input)) {
 			$name = trim((string)($input['name'] ?? ''));

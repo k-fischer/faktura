@@ -12,6 +12,7 @@ use OCA\Faktura\Money\Money;
 use OCA\Faktura\Payment\Sepa\Iban;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCA\Faktura\Vendor\Dompdf\Dompdf;
+use OCA\Faktura\Vendor\Dompdf\Image\Cache as ImageCache;
 use OCA\Faktura\Vendor\Dompdf\Options;
 use OCA\Faktura\Vendor\setasign\Fpdi\Fpdi;
 use OCA\Faktura\Vendor\setasign\Fpdi\PdfParser\StreamReader;
@@ -41,6 +42,8 @@ class InvoicePdfRenderer {
 	/** Layout name of a company's own template (design.customTemplate). */
 	public const CUSTOM = 'custom';
 	public const MAX_CUSTOM_TEMPLATE = 65536;
+	/** Computing time for a PDF made with a custom template; usually it takes less than a second */
+	public const MAX_CUSTOM_SECONDS = 120;
 	/** Entries of a cash book rendered at once */
 	public const CASH_ROWS_PER_PART = 200;
 	private const CUSTOM_NAME = 'invoice-custom.html.twig';
@@ -61,7 +64,7 @@ class InvoicePdfRenderer {
 	private string $fontDir;
 
 	/**
-	 * @param string $fontCacheDir writable directory for dompdf's font metrics
+	 * @param string $fontCacheDir writable directory for dompdf's font metrics, shared by all companies
 	 */
 	public function __construct(
 		private string $fontCacheDir,
@@ -114,7 +117,8 @@ class InvoicePdfRenderer {
 			return 'The template must not be larger than 64 KB';
 		}
 		try {
-			$this->renderHtml($sample, ['layout' => self::CUSTOM, 'customTemplate' => $source]);
+			$design = ['layout' => self::CUSTOM, 'customTemplate' => $source];
+			self::limited($design, fn (): string => $this->renderHtml($sample, $design));
 			return null;
 		} catch (TwigError $e) {
 			return $e->getMessage();
@@ -151,7 +155,7 @@ class InvoicePdfRenderer {
 
 	/** @param array<string, mixed> $vm */
 	public function renderDunning(array $vm, array $design = []): string {
-		return $this->toPdf($this->renderDunningHtml($vm, $design), (string)$vm['title'], (string)($vm['seller']['name'] ?? ''), $this->pageLabel($vm['t']['page'] ?? 'Seite', $design));
+		return self::limited($design, fn (): string => $this->toPdf($this->renderDunningHtml($vm, $design), (string)$vm['title'], (string)($vm['seller']['name'] ?? ''), $this->pageLabel($vm['t']['page'] ?? 'Seite', $design), self::isCustom($design)));
 	}
 
 	/**
@@ -252,15 +256,40 @@ class InvoicePdfRenderer {
 		return $design;
 	}
 
+	/** @param array<string, mixed> $design */
+	private static function isCustom(array $design): bool {
+		return self::normalizeDesign($design)['layout'] === self::CUSTOM;
+	}
+
+	/**
+	 * A custom template is a program: nested loops could run for hours. PHP
+	 * ends the request or background job when the time is up (see CompanyJob).
+	 *
+	 * @param array<string, mixed> $design
+	 * @param callable(): string $render
+	 */
+	private static function limited(array $design, callable $render): string {
+		if (!self::isCustom($design) || !function_exists('set_time_limit')) {
+			return $render();
+		}
+		$before = (int)ini_get('max_execution_time');
+		set_time_limit(self::MAX_CUSTOM_SECONDS);
+		try {
+			return $render();
+		} finally {
+			set_time_limit($before);
+		}
+	}
+
 	public static function isColor(string $value): bool {
 		return preg_match('/^#[0-9a-fA-F]{6}$/', $value) === 1;
 	}
 
 	/** @param array<string, mixed> $design */
 	public function render(InvoiceData $d, array $design = []): string {
-		return $this->toPdf($this->renderHtml($d, $design), $this->title($d) . ' ' . $d->number, (string)($d->seller['name'] ?? ''),
+		return self::limited($design, fn (): string => $this->toPdf($this->renderHtml($d, $design), $this->title($d) . ' ' . $d->number, (string)($d->seller['name'] ?? ''),
 			// The footer of these layouts goes further to the right: the number is below it
-			(in_array($design['layout'] ?? null, self::BASE_LAYOUTS, true) ? ['y' => 17] : []) + $this->pageLabel(PdfTexts::texts($d->language)['page'], $design));
+			(in_array($design['layout'] ?? null, self::BASE_LAYOUTS, true) ? ['y' => 17] : []) + $this->pageLabel(PdfTexts::texts($d->language)['page'], $design), self::isCustom($design)));
 	}
 
 	/** @return array{label: string, font: string, y: int} */
@@ -324,13 +353,47 @@ class InvoicePdfRenderer {
 		return sprintf('#%02x%02x%02x', ...array_map(static fn (int $c): int => (int)round(255 - (255 - $c) * $share), $rgb));
 	}
 
-	/** @param array{label: string, font: string, y: int} $page y: points from the bottom */
-	private function toPdf(string $html, string $title, string $author, ?array $page = ['label' => 'Seite', 'font' => 'DejaVu Sans', 'y' => 28]): string {
+	/**
+	 * @param array{label: string, font: string, y: int} $page y: points from the bottom
+	 * @param bool $custom made from a company's own template
+	 */
+	private function toPdf(string $html, string $title, string $author, ?array $page = ['label' => 'Seite', 'font' => 'DejaVu Sans', 'y' => 28], bool $custom = false): string {
+		$dir = $this->fontCacheDir;
+		if ($custom) {
+			// dompdf remembers fonts by name. A template can bring its own font
+			// (@font-face) under any name, even "DejaVu Sans"; in the shared
+			// directory it would replace the font of all other companies.
+			$dir .= '/' . bin2hex(random_bytes(16));
+			foreach (glob($this->fontCacheDir . '/*', GLOB_ONLYDIR) ?: [] as $old) {
+				// Left behind by a process that was ended
+				if ((int)@filemtime($old) < time() - 86400) {
+					self::removeDir($old);
+				}
+			}
+		}
 		// @: another request may create it at the same moment
-		if (!is_dir($this->fontCacheDir) && !@mkdir($this->fontCacheDir, 0770, true) && !is_dir($this->fontCacheDir)) {
+		if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) {
 			throw new RuntimeException('Cannot create the directory for the fonts');
 		}
-		$lock = str_contains($html, $this->fontDir) ? $this->lockFonts() : null;
+		try {
+			return $this->renderPdf($html, $title, $author, $page, $dir);
+		} finally {
+			// After an error dompdf would look for the images of the next PDF in this directory
+			ImageCache::clear();
+			if ($custom) {
+				self::removeDir($dir);
+			}
+		}
+	}
+
+	private static function removeDir(string $dir): void {
+		array_map('unlink', glob($dir . '/*') ?: []);
+		@rmdir($dir);
+	}
+
+	/** @param array{label: string, font: string, y: int}|null $page */
+	private function renderPdf(string $html, string $title, string $author, ?array $page, string $fontCacheDir): string {
+		$lock = $fontCacheDir === $this->fontCacheDir && str_contains($html, $this->fontDir) ? $this->lockFonts() : null;
 		$options = new Options();
 		// No network and no local files: the template is self-contained
 		$options->setIsRemoteEnabled(false);
@@ -339,12 +402,15 @@ class InvoicePdfRenderer {
 		$options->setDefaultFont('DejaVu Sans');
 		// Embedded fonts get their metrics written next to them: keep that in
 		// the writable cache directory, not in the (read-only) app folder
-		$options->setFontDir($this->fontCacheDir);
-		$options->setFontCache($this->fontCacheDir);
-		$options->setTempDir($this->fontCacheDir);
-		$options->setChroot([$this->fontCacheDir, $this->fontDir]);
+		$options->setFontDir($fontCacheDir);
+		$options->setFontCache($fontCacheDir);
+		$options->setTempDir($fontCacheDir);
+		$options->setChroot([$fontCacheDir, $this->fontDir]);
 
 		$dompdf = new Dompdf($options);
+		$fonts = new PdfFonts($dompdf->getCanvas(), $options);
+		$dompdf->setFontMetrics($fonts);
+		$dompdf->getCss()->setFontMetrics($fonts);
 		$dompdf->loadHtml($html, 'UTF-8');
 		$dompdf->setPaper('A4');
 		$dompdf->addInfo('Title', $title);

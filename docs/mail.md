@@ -43,6 +43,9 @@ Admins get a link to the mail server settings in the hint.
   that mailbox may do this, as in the inbox itself).
 - "Test and send a test e-mail" logs in to SMTP (and IMAP), sends a test
   e-mail to the company address and stores the copy, without saving.
+- The stored password is only used for the server, encryption and user name
+  it was saved with. When one of them changes, it has to be entered again;
+  otherwise one owner could read the password another one entered.
 
 When the account is switched on, every send (documents, reminders,
 recurring invoices, MCP tools) goes through it; Nextcloud's mailer is not
@@ -55,7 +58,13 @@ inbox), `Mail\MimeMessage` (UTF-8 text as quoted-printable, attachments as
 base64, RFC 2047 headers, no Bcc header), `Mail\CompanyMailer`,
 `Service\MailAccountService`. Servers in local networks are refused unless
 `allow_local_remote_servers` is set, like all outgoing connections of
-Nextcloud.
+Nextcloud. This also applies to a public name that leads to a local address
+(`SocketStream::addresses()`). Answers of a server and the whole connection
+have limits for size and time.
+
+Nextcloud writes the arguments of all functions on the way to the log
+together with an exception. Parameters that hold a password or a key
+therefore have the attribute `#[\SensitiveParameter]`.
 
 Not supported yet: OAuth login (Gmail, Microsoft 365 need an app password),
 one account per user instead of per company.

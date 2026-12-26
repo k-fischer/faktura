@@ -6,6 +6,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-26
+
+This version contains security fixes. Please update soon, above all if several people use Faktura on your Nextcloud.
+
+**Please note when updating**
+- **Mail server in the local network:** if Faktura can no longer reach it, the administrator has to set `allow_local_remote_servers` to true in config.php.
+- **Passwords in the log:** if `nextcloud.log` or its older copies contain errors of Faktura about the receipt inbox, sending e-mails or the bank sync, change the password of the mailbox, replace the key of the bank sync and delete these log files.
+- **Several companies on one Nextcloud, PDFs with the font DejaVu:** please look through the PDFs of the last weeks, including the amounts. The font of another company's template may have been used. The e-invoice data is right.
+- **Restoring a backup in the app:** only you become a member. Add the others again, and switch recurring invoices, fixed costs, receipt inboxes, the bank sync and automatic reminders on again.
+
+### Added
+- Members: name a new archive holder with `occ faktura:archive-user` (#257)
+
+### Fixed
+- VAT return (AT): show 0 in a field when credit notes exceed the turnover (#251)
+- Backup: note about changed past periods also after restoring a backup from 0.12 or earlier (#251)
+- Company settings (DE): correct note about drafts when the small business limit was exceeded (#251)
+- Expenses: say when an expense is only paid in part (#251)
+- Expenses: last column of the list no longer cut off (#251)
+- Backup: backups with leftovers of deleted records can be restored (#257)
+- Backup: one consistent state, and a restore goes on with the next free number (#257)
+- Members: owners are notified when the account holding the file archive is deleted (#257)
+- Payment reminders: sent reminders no longer listed as failed when two runs overlap (#257)
+
+### Security
+- PDF templates: fonts of a template are used for its own company only (#257)
+- PDF templates: only owners can preview changed templates, and the computing time is limited (#257)
+- Receipts, e-invoices and mails that need too much memory no longer hold up other companies (#257)
+- E-invoices and CAMT files with a DOCTYPE are refused in every encoding (#257)
+- Sender account: enter the password again when the server, port, encryption or user name changes (#257)
+- Mail accounts: server names that lead into the local network are refused unless allowed (#257)
+- Mail accounts: a slow or endless answer of a mail server no longer holds up the others (#257)
+- Passwords and keys no longer get into the Nextcloud log (#257)
+- Backup: a restore in the app makes only the restoring person a member and runs everything in their name (#257)
+- Backup: automatic reminders are off in a restored company (#257)
+- Members: owners can take over the file archive only for themselves (#257)
+
 ## [0.13.0] - 2026-12-26
 
 **Please note when updating**

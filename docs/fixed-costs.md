@@ -33,6 +33,7 @@ the expense of each period.
    expense draft for the period, with the template's lines and the due date
    as payment date, marked **"Receipt missing"**. It is never booked without
    a receipt. For "paper" fixed costs a notification reminds of the receipt.
+   One with a receipt over 20 MB is left to you to check and book.
 2. **Receipt arrives** – through the receipt inbox (mail or watched folder),
    an upload or drag and drop. Before an ordinary draft is created, Faktura
    checks whether the receipt belongs to a fixed cost (VAT ID, then the texts
@@ -46,7 +47,7 @@ the expense of each period.
    - **Amount fits** (and the invoice date could be read): the expense is
      booked at once – or on its due date, if that is still ahead.
    - **Any doubt** (amount differs; amount, date or receipt number
-     unreadable; several totals; another VAT rate, unless the fixed cost has
+     unreadable; several totals; a PDF too large to be read completely; another VAT rate, unless the fixed cost has
      none; foreign currency; reverse charge; possible duplicate): it stays a draft marked "Please check", and a
      notification says why. If the price has changed for good, change the
      fixed cost too.

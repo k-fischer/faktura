@@ -33,12 +33,15 @@ class InboxSourceMapper extends CompanyScopedMapper {
 	 *
 	 * @return list<InboxSource>
 	 */
-	public function findEnabled(): array {
+	public function findEnabled(?int $companyId = null): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')
 			->from($this->getTableName())
 			->where($qb->expr()->eq('enabled', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
 			->orderBy('id', 'ASC');
+		if ($companyId !== null) {
+			$qb->andWhere($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		}
 		return $this->findEntities($qb);
 	}
 
