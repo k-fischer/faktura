@@ -102,7 +102,9 @@ describe('App', () => {
 		window.location.hash = '#/invoices'
 		api.companies.list.mockResolvedValue([{ id: 7, name: 'Muster IT', countryCode: 'AT', currency: 'EUR', role: 'owner' }])
 		api.companies.options.mockResolvedValue({ vatRates: [], units: {} })
-		api.documents.list.mockResolvedValue([{ id: 3, type: 'invoice', status: 'final', number: 'RE-2026-0001', customerName: 'Beispiel GmbH', issueDate: '2026-12-09', dueDate: '2026-12-23', grossTotal: 198000, netTotal: 165000, paidTotal: 0, paymentStatus: 'open', currency: 'EUR' }])
+		// The list starts with the current year
+		const year = new Date().getFullYear()
+		api.documents.list.mockResolvedValue([{ id: 3, type: 'invoice', status: 'final', number: 'RE-2026-0001', customerName: 'Beispiel GmbH', issueDate: `${year}-01-01`, dueDate: `${year}-12-23`, grossTotal: 198000, netTotal: 165000, paidTotal: 0, paymentStatus: 'open', currency: 'EUR' }])
 		const wrapper = mountApp()
 		await flushPromises()
 		expect(api.documents.list).toHaveBeenCalledWith(7, 'invoice,credit_note')
