@@ -502,7 +502,7 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame([['name' => 'Maschine', 'percent' => 20, 'amount' => 200000]], $open['open']);
 		self::assertSame([], $open['claimed']);
 
-		$this->assets->update(self::USER, $this->companyId, $asset['id'], $machine + ['allowance' => 'standard']);
+		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['confirmPastYears' => true] + $machine + ['allowance' => 'standard']);
 		$report = $cash->year(self::USER, $this->companyId, 2026);
 		// The depreciation stays, the allowance comes on top
 		self::assertSame(180000, array_column($report['expenses'], null, 'category')['depreciation']['amount']);
@@ -515,9 +515,9 @@ final class AssetServiceTest extends TestCase {
 
 		// Sold within four years: added back, but not after an accident
 		$sold = $machine + ['allowance' => 'standard', 'disposedOn' => '2028-05-01', 'proceeds' => '1000'];
-		$this->assets->update(self::USER, $this->companyId, $asset['id'], $sold + ['disposalKind' => 'sold']);
+		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['confirmPastYears' => true] + $sold + ['disposalKind' => 'sold']);
 		self::assertSame([['name' => 'Maschine', 'amount' => 200000]], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
-		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['proceeds' => ''] + $sold + ['disposalKind' => 'destroyed']);
+		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['confirmPastYears' => true] + ['proceeds' => ''] + $sold + ['disposalKind' => 'destroyed']);
 		self::assertSame([], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
 
 		$reports = Server::get(AnnualReportService::class);
@@ -567,11 +567,11 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame([], $warnings(2027));
 		self::assertSame([['reason' => 'private_since', 'asset' => 'Maschine']], $warnings(2028));
 		// Taken out as asked: no warning, and the allowance is added back
-		$this->assets->update(self::USER, $this->companyId, $id, $machine + ['disposedOn' => '2028-01-01', 'disposalKind' => 'withdrawn', 'proceeds' => '5000']);
+		$this->assets->update(self::USER, $this->companyId, $id, ['confirmPastYears' => true] + $machine + ['disposedOn' => '2028-01-01', 'disposalKind' => 'withdrawn', 'proceeds' => '5000']);
 		self::assertSame([], $warnings(2028));
 		self::assertSame(200000, $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack'][0]['amount']);
 
-		$this->assets->update(self::USER, $this->companyId, $id, ['allowance' => null, 'privatePercent' => '60', 'privateByYear' => [], 'disposedOn' => '2028-01-01', 'disposalKind' => 'scrapped'] + $machine);
+		$this->assets->update(self::USER, $this->companyId, $id, ['confirmPastYears' => true] + ['allowance' => null, 'privatePercent' => '60', 'privateByYear' => [], 'disposedOn' => '2028-01-01', 'disposalKind' => 'scrapped'] + $machine);
 		self::assertSame([['reason' => 'private_always', 'asset' => 'Maschine']], $warnings(2028));
 	}
 

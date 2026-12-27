@@ -763,7 +763,7 @@ final class BackupRestoreTest extends TestCase {
 				$out = stream_get_contents($pipes[1]);
 				$err = stream_get_contents($pipes[2]);
 				self::assertSame(0, proc_close($proc), $err);
-				self::assertSame('RK-2026-0001', $out);
+				self::assertSame('RK-' . LocalClock::date('Y') . '-0001', $out);
 			}
 			return Server::get(ITempManager::class)->getTemporaryFile($suffix);
 		});

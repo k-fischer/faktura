@@ -319,19 +319,20 @@ final class RecurringServiceTest extends TestCase {
 	}
 
 	public function testAScheduleThatEndedCanBeSavedAndExtended(): void {
-		$settings = ['frequency' => 'monthly', 'startDate' => '2027-01-01', 'endDate' => null];
+		$year = (int)self::day('now') + 1;
+		$settings = ['frequency' => 'monthly', 'startDate' => "$year-01-01", 'endDate' => null];
 		$id = $this->schedule($settings)['id'];
 		foreach (range(1, 5) as $month) {
-			$this->recurring->runDue(new DateTimeImmutable(sprintf('2027-%02d-01', $month)), $this->companyId);
+			$this->recurring->runDue(new DateTimeImmutable(sprintf('%d-%02d-01', $year, $month)), $this->companyId);
 		}
-		$this->change($id, 'last_run_at', (new DateTimeImmutable('2027-05-01 12:00'))->getTimestamp());
-		$ended = $this->recurring->update(self::USER, $this->companyId, $id, ['frequency' => 'quarterly', 'endDate' => '2027-05-31'] + $settings);
+		$this->change($id, 'last_run_at', (new DateTimeImmutable("$year-05-01 12:00"))->getTimestamp());
+		$ended = $this->recurring->update(self::USER, $this->companyId, $id, ['frequency' => 'quarterly', 'endDate' => "$year-05-31"] + $settings);
 		self::assertNull($ended['nextDate']);
-		self::assertSame(0, $this->recurring->runDue(new DateTimeImmutable('2027-08-01'), $this->companyId));
-		$quarterly = ['frequency' => 'quarterly', 'startDate' => '2027-01-01'];
-		$this->recurring->update(self::USER, $this->companyId, $id, $quarterly + ['endDate' => '2027-05-31']);
+		self::assertSame(0, $this->recurring->runDue(new DateTimeImmutable("$year-08-01"), $this->companyId));
+		$quarterly = ['frequency' => 'quarterly', 'startDate' => "$year-01-01"];
+		$this->recurring->update(self::USER, $this->companyId, $id, $quarterly + ['endDate' => "$year-05-31"]);
 		$extended = $this->recurring->update(self::USER, $this->companyId, $id, $quarterly + ['endDate' => null]);
-		self::assertSame('2027-06-01', substr((string)$extended['nextDate'], 0, 10));
+		self::assertSame("$year-06-01", substr((string)$extended['nextDate'], 0, 10));
 	}
 
 	/** The year is billed already, also when it is monthly now and had an end in between. */

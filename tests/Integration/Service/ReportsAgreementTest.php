@@ -121,8 +121,8 @@ final class ReportsAgreementTest extends TestCase {
 		return ['fields' => array_column($r['fields'], null, 'key')] + $r;
 	}
 
-	private function summary(): array {
-		return Server::get(CashBasisService::class)->year(self::USER, $this->companyId, (int)LocalClock::date('Y'));
+	private function summary(?int $year = null): array {
+		return Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year ?? (int)LocalClock::date('Y'));
 	}
 
 	/** @return list<list<string>> amount, side, account, contra account, tax key */
@@ -653,7 +653,7 @@ final class ReportsAgreementTest extends TestCase {
 		}, $vat);
 
 		// The year has the VAT of the four returns, and the account of the customer is even
-		$income = $this->summary()['income'];
+		$income = $this->summary(2026)['income'];
 		self::assertSame([1076900, array_sum(array_column($vat, 0))], [$income['net'], $income['tax']]);
 		self::assertSame($at ? [0, 1282490, -979000, -97900] : [0, 1269763, -979000 - 186010, -97900 - 6853],
 			$at ? [$export['20000'], $export['2800'], $export['4000'], $export['4010']] : [$export['10000'], $export['1200'], $export['8400'], $export['8300']]);

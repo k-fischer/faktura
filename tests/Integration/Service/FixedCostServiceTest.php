@@ -468,8 +468,8 @@ final class FixedCostServiceTest extends TestCase {
 		$lastMonth = self::day('first day of last month');
 		$nextMonth = self::day('first day of next month');
 		$fc = $this->phone(['contractEnd' => $lastMonth, 'noticeValue' => 1, 'noticeUnit' => 'months', 'renewalMonths' => 1]);
-		// Ended without cancellation: extended month by month up to the next first
-		self::assertSame($nextMonth, $fc['contractEnd']);
+		// Ended without cancellation: extended month by month up to the next first, which may be today
+		self::assertSame(LocalClock::date('j') === '1' ? self::day('today') : $nextMonth, $fc['contractEnd']);
 		$this->fixedCosts->runDue(null, $this->companyId);
 		$stored = Server::get(FixedCostMapper::class)->findInCompany($this->companyId, $fc['id']);
 		// The agreed day stays stored: counting on from a shortened 28th would lose the 31st

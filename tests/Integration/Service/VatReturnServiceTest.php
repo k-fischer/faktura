@@ -123,7 +123,7 @@ final class VatReturnServiceTest extends TestCase {
 		$year = (int)LocalClock::date('Y');
 		$payments = Server::get(VatPaymentService::class);
 		foreach ([['100', '01', $year, false], ['30', 'special', $year, true], ['25', 'year', $year, false], ['999', 'year', $year - 1, false]] as [$amount, $period, $vatYear, $refund]) {
-			$payments->create(self::USER, $this->companyId, ['paidOn' => $year . '-03-05', 'amount' => $amount, 'refund' => $refund, 'vatYear' => $vatYear, 'period' => $period]);
+			$payments->create(self::USER, $this->companyId, ['paidOn' => $this->today, 'amount' => $amount, 'refund' => $refund, 'vatYear' => $vatYear, 'period' => $period]);
 		}
 		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, 'year');
 		$f = array_column($r['fields'], null, 'key');
