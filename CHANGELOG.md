@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-28
+
+**Please note when updating**
+- **Austria, investment allowance:** it can now be higher for assets that are also used privately, also in past years. Please compare these years with what you filed.
+
 ### Added
 - Company settings: delete a company; a backup is stored in the files first (#289)
 
@@ -13,10 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Bank: clearer names for assigning a debit to an expense that is already recorded (#288)
 
 ### Fixed
-- DATEV export: bookings are no longer marked in a way that DATEV may lock them right after the import (#271)
-- Austria: the investment allowance is calculated from the full cost of assets with a private share of up to 50 %. This also raises it for past years (#275)
+- DATEV export: bookings are no longer marked so that DATEV may lock them right after the import (#271)
+- Asset register: investment allowance from the full cost with a private share of up to 50 % (AT) (#275)
 - Bank: reopening a debit always makes the assigned supplier invoice unpaid again (#280)
-- Shortly after midnight, previews of drafts without a date, expense drafts without a date and "created on" dates no longer show or use the day before (#284)
+- Drafts and creation dates: no longer the day before shortly after midnight (#284)
 
 ## [0.13.3] - 2026-12-26
 
