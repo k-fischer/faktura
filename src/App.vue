@@ -70,7 +70,8 @@
 				:key="'settings-' + state.companyId"
 				:company="currentCompany"
 				:tab="subView"
-				@saved="afterSettingsSaved" />
+				@saved="afterSettingsSaved"
+				@deleted="afterCompanyDeleted" />
 			<OverviewView
 				v-else-if="view === 'overview'"
 				:key="'overview-' + state.companyId"
@@ -475,6 +476,19 @@ function afterSettingsSaved() {
 		returnTo.hash = null
 		go(name, id ? Number(id) : null)
 	}
+}
+
+/**
+ * Company deleted: on to the next one, or to the setup form if there is none
+ */
+async function afterCompanyDeleted() {
+	returnTo.hash = null
+	try {
+		await loadCompanies()
+	} catch (e) {
+		loadError.value = errorText(e)
+	}
+	go('overview')
 }
 
 watch(() => state.companyId, loadCounters)

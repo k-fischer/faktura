@@ -40,7 +40,7 @@ use Psr\Log\LoggerInterface;
  * (a payment might already be there).
  */
 class DunningAutoService {
-	private const CONFIG_STATE = 'dunning_auto_state_';
+	public const CONFIG_STATE = 'dunning_auto_state_';
 	/** Seconds: a reminder with a slow mail server is a single step */
 	private const LOCK_LIFETIME = 600;
 	/** Bank data older than this holds the automatic sending back. */

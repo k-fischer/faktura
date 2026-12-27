@@ -469,19 +469,36 @@ class BankSyncService {
 	public function delete(string $userId, int $companyId, int $id): void {
 		$this->access->requireOwner($userId, $companyId);
 		$connection = $this->find($companyId, $id);
-		if ($connection->getSessionId() !== null) {
-			try {
-				[$provider, $credentials] = $this->provider($this->companies->find($companyId));
-				$provider->deleteSession($credentials, $connection->getSessionId());
-			} catch (BankSyncException $e) {
-				$this->logger->info('Bank sync: session could not be closed at the provider', ['exception' => $e]);
-			}
-		}
+		$this->closeSession($this->companies->find($companyId), $connection);
 		$this->atomic(function () use ($connection, $userId): void {
 			$this->connections->delete($connection);
 			$this->audit->record($connection->getCompanyId(), $userId, 'bank_connection', (int)$connection->getId(), 'disconnected', ['institution' => $connection->getInstitution()]);
 		}, $this->db);
 		$this->dismissNotifications($connection);
+	}
+
+	private function closeSession(Company $company, BankConnection $connection): void {
+		if ($connection->getSessionId() === null) {
+			return;
+		}
+		try {
+			[$provider, $credentials] = $this->provider($company);
+			$provider->deleteSession($credentials, $connection->getSessionId());
+		} catch (BankSyncException $e) {
+			$this->logger->info('Bank sync: session could not be closed at the provider', ['exception' => $e]);
+		}
+	}
+
+	/**
+	 * Ends the bank access of a company that was deleted.
+	 *
+	 * @param list<BankConnection> $connections read before it was deleted
+	 */
+	public function closeDeleted(Company $company, array $connections): void {
+		foreach ($connections as $connection) {
+			$this->closeSession($company, $connection);
+			$this->dismissNotifications($connection);
+		}
 	}
 
 	/** Forgets the connections of a deleted user. */

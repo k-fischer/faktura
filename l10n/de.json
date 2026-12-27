@@ -2202,6 +2202,35 @@
   "Create customer \"{name}\"": "Kunde „{name}“ anlegen",
   "Orders": "Aufträge",
   "With cash discount: the rest of up to {amount} counts as paid (agreed until {date})": "Mit Skonto: Der Rest bis {amount} gilt als bezahlt (vereinbart bis {date})",
+  "Delete company": "Firma löschen",
+  "Delete company?": "Firma löschen?",
+  "Deletes all data of this company in Faktura. A backup is stored in the files first.": "Löscht alle Daten dieser Firma in Faktura. Vorher wird eine Sicherung in den Dateien abgelegt.",
+  "This company has records that must be kept by law, as a rule for {years} years: {list}.": "Diese Firma hat Aufzeichnungen, die laut Gesetz aufzubewahren sind, in der Regel {years} Jahre: {list}.",
+  "If this was more than a test, keep the backup and the files.": "War das mehr als ein Test, bitte die Sicherung und die Dateien aufbewahren.",
+  "All data of the company in Faktura is deleted, including the audit log and all settings.": "Alle Daten der Firma in Faktura werden gelöscht, auch das Prüfprotokoll und alle Einstellungen.",
+  "A backup is stored in \"{folder}\" in the files of {user} first. The company can be restored from it.": "Vorher wird eine Sicherung in „{folder}“ in den Dateien von {user} abgelegt. Daraus lässt sich die Firma wiederherstellen.",
+  "A backup is stored in \"{folder}\" in your files first. The company can be restored from it.": "Vorher wird eine Sicherung in „{folder}“ in den eigenen Dateien abgelegt. Daraus lässt sich die Firma wiederherstellen.",
+  "Invoices, receipts and backups in the files are not deleted.": "Rechnungen, Belege und Sicherungen in den Dateien werden nicht gelöscht.",
+  "To confirm, enter the name: {name}": "Zur Bestätigung den Namen eingeben: {name}",
+  "Company deleted. Backup: {file}": "Firma gelöscht. Sicherung: {file}",
+  "Backing up and deleting": "Sichern und löschen",
+  "This is not the name of the company": "Das ist nicht der Name der Firma",
+  "The backup failed, so nothing was deleted: {1}": "Die Sicherung ist fehlgeschlagen, es wurde nichts gelöscht: {1}",
+  "The company was changed in the meantime, so nothing was deleted. Please try again.": "Die Firma wurde inzwischen geändert, es wurde nichts gelöscht. Bitte nochmals versuchen.",
+  "%1$s deleted the company \"%2$s\" in Faktura": "%1$s hat die Firma „%2$s“ in Faktura gelöscht",
+  "A backup with all data is in your files: %s": "Eine Sicherung mit allen Daten liegt in den eigenen Dateien: %s",
+  "_%n booked expense_::_%n booked expenses_": [
+   "%n gebuchte Ausgabe",
+   "%n gebuchte Ausgaben"
+  ],
+  "_%n cash book entry_::_%n cash book entries_": [
+   "%n Kassenbucheintrag",
+   "%n Kassenbucheinträge"
+  ],
+  "_%n other member loses access and is notified._::_%n other members lose access and are notified._": [
+   "%n weiteres Mitglied verliert den Zugriff und wird benachrichtigt.",
+   "%n weitere Mitglieder verlieren den Zugriff und werden benachrichtigt."
+  ],
   "Assign or record expense": "Ausgabe zuordnen oder erfassen",
   "Assign refund to a customer": "Rückzahlung an Kunden zuordnen",
   "None of the recorded expenses fits this amount.": "Keine der erfassten Ausgaben passt zu diesem Betrag.",

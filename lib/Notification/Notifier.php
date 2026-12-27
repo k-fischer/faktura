@@ -52,6 +52,17 @@ class Notifier implements INotifier {
 				]));
 				$notification->setLink($page);
 				break;
+			case 'company_deleted':
+				$by = (string)($params['by'] ?? '');
+				$notification->setParsedSubject($l->t('%1$s deleted the company "%2$s" in Faktura', [
+					$this->users->getDisplayName($by) ?? $by,
+					(string)($params['company'] ?? ''),
+				]));
+				if (($params['backup'] ?? '') !== '') {
+					$notification->setParsedMessage($l->t('A backup with all data is in your files: %s', [(string)$params['backup']]));
+				}
+				$notification->setLink($page);
+				break;
 			case 'archive_user_deleted':
 				$notification->setParsedSubject($l->t('The file archive of "%1$s" has no holder: the account "%2$s" was deleted', [
 					(string)($params['company'] ?? ''), (string)($params['user'] ?? ''),

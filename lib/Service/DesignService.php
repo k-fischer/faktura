@@ -146,6 +146,15 @@ class DesignService {
 		$this->atomic(fn () => $this->audit->record($companyId, $userId, 'company', $companyId, 'logo', ['removed' => true]), $this->db);
 	}
 
+	/** The logo of a company that was deleted. */
+	public function forgetLogo(int $companyId): void {
+		try {
+			$this->logoFolder()->getFile($this->logoName($companyId))->delete();
+		} catch (NotFoundException) {
+			// has none
+		}
+	}
+
 	/** @return array{content: string, mime: string}|null */
 	public function logo(int $companyId): ?array {
 		try {

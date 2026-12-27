@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Company settings: delete a company; a backup is stored in the files first (#289)
+
 ### Changed
 - Bank: clearer names for assigning a debit to an expense that is already recorded (#288)
 
