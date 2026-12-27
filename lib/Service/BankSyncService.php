@@ -562,7 +562,7 @@ class BankSyncService {
 			$this->connections->update($connection);
 			$this->notify($connection->getUserId(), 'bank_sync_expiring', 'bank_connection', (string)$connection->getId(), [
 				'bank' => $connection->getInstitution(), 'days' => max(1, intdiv($validUntil - $now + 86399, 86400)),
-				'date' => gmdate('Y-m-d', $validUntil), 'company' => $this->companyName($connection->getCompanyId()),
+				'date' => LocalDate::ofTimestamp($validUntil), 'company' => $this->companyName($connection->getCompanyId()),
 			]);
 		}
 		return false;

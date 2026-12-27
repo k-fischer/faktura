@@ -16,6 +16,7 @@ use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\PaymentService;
 use OCA\Faktura\Service\VatPaymentService;
 use OCA\Faktura\Service\VatReturnService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -36,7 +37,7 @@ final class VatReturnServiceTest extends TestCase {
 		if (!$users->userExists(self::USER)) {
 			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
 		}
-		$this->today = date('Y-m-d');
+		$this->today = LocalClock::date('Y-m-d');
 	}
 
 	protected function tearDown(): void {
@@ -82,12 +83,12 @@ final class VatReturnServiceTest extends TestCase {
 	}
 
 	private function period(): string {
-		return date('m');
+		return LocalClock::date('m');
 	}
 
 	public function testAustriaAccrual(): void {
 		$this->setUpCompany('AT');
-		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y'), $this->period());
+		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)LocalClock::date('Y'), $this->period());
 		$f = array_column($r['fields'], null, 'key');
 		$this->assertSame('U 30', $r['form']);
 		$this->assertSame([100000, 20000], [$f['022']['base'], $f['022']['tax']]);
@@ -107,7 +108,7 @@ final class VatReturnServiceTest extends TestCase {
 		$mapper->update($company);
 		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $invoiceId, ['amount' => '595', 'paidOn' => $this->today]);
 
-		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y'), $this->period());
+		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)LocalClock::date('Y'), $this->period());
 		$f = array_column($r['fields'], null, 'key');
 		$this->assertTrue($r['cashBasis']);
 		// half of 1,190 gross: 500 net, 95 VAT
@@ -119,7 +120,7 @@ final class VatReturnServiceTest extends TestCase {
 
 	public function testWholeYearLessRecordedPayments(): void {
 		$this->setUpCompany('DE');
-		$year = (int)date('Y');
+		$year = (int)LocalClock::date('Y');
 		$payments = Server::get(VatPaymentService::class);
 		foreach ([['100', '01', $year, false], ['30', 'special', $year, true], ['25', 'year', $year, false], ['999', 'year', $year - 1, false]] as [$amount, $period, $vatYear, $refund]) {
 			$payments->create(self::USER, $this->companyId, ['paidOn' => $year . '-03-05', 'amount' => $amount, 'refund' => $refund, 'vatYear' => $vatYear, 'period' => $period]);
@@ -137,7 +138,7 @@ final class VatReturnServiceTest extends TestCase {
 
 	public function testAustriaReductionsForEarlierYearsGoIntoField090(): void {
 		$invoiceId = $this->setUpCompany('AT');
-		$year = (int)date('Y');
+		$year = (int)LocalClock::date('Y');
 		$documents = Server::get(DocumentService::class);
 		$service = Server::get(VatReturnService::class);
 		$documents->finalize(self::USER, $this->companyId, $documents->derive(self::USER, $this->companyId, $invoiceId, 'credit_note')->getId());
@@ -167,7 +168,7 @@ final class VatReturnServiceTest extends TestCase {
 		$documents = Server::get(DocumentService::class);
 		$customer = $documents->get(self::USER, $this->companyId, $invoiceId)['document']->getCustomerId();
 		$export = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Muster AG', 'countryCode' => 'CH', 'vatId' => 'CHE123456788MWST', 'city' => 'Bern', 'postalCode' => '3000', 'street' => 'Weg 1'])->getId();
-		$year = (int)date('Y');
+		$year = (int)LocalClock::date('Y');
 		$issue = fn (int $customerId, string $rate, string $price): int => $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
 			'type' => 'invoice', 'customerId' => $customerId, 'lines' => [['name' => 'Ware', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => $price, 'vatRateKey' => $rate]],
 		])->getId())->getId();
@@ -188,7 +189,7 @@ final class VatReturnServiceTest extends TestCase {
 
 	public function testGermanyShowsZeroLines(): void {
 		$this->setUpCompany('DE');
-		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y') - 3, '01');
+		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)LocalClock::date('Y') - 3, '01');
 		$this->assertSame(['66', '83'], array_column($r['fields'], 'key'));
 	}
 
@@ -207,7 +208,7 @@ final class VatReturnServiceTest extends TestCase {
 		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => $country, 'street' => 'Ring 5', 'city' => 'Linz', 'postalCode' => '4020'])->getId();
 		$documents = Server::get(DocumentService::class);
 		$payments = Server::get(PaymentService::class);
-		$year = (int)date('Y') - 1;
+		$year = (int)LocalClock::date('Y') - 1;
 		$invoice = fn (string $date, string $price): int => $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
 			'type' => 'invoice', 'customerId' => $customer, 'issueDate' => $date,
 			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => $price, 'vatRateKey' => 'standard']],
@@ -257,7 +258,7 @@ final class VatReturnServiceTest extends TestCase {
 	#[DataProvider('writeOffsAroundAChange')]
 	public function testWriteOffAroundAChangeOfMethod(string $country, bool $toCashBasis, string $writtenOffOn, array $expected): void {
 		$at = $country === 'AT';
-		$year = (int)date('Y') - 1;
+		$year = (int)LocalClock::date('Y') - 1;
 		$companies = Server::get(CompanyService::class);
 		$data = ['name' => 'Muster', 'countryCode' => $country, 'vatId' => $at ? 'ATU12345678' : 'DE123456789', 'street' => 'Weg 1', 'postalCode' => $at ? '1010' : '10115', 'city' => 'Ort'];
 		$this->companyId = $companies->create(self::USER, $data + ['vatCashBasis' => !$toCashBasis])->getId();
@@ -297,7 +298,7 @@ final class VatReturnServiceTest extends TestCase {
 			'type' => 'invoice', 'customerId' => $customer, 'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000']],
 		])->getId());
 		foreach ([$this->period(), 'year'] as $period) {
-			$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y'), $period);
+			$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)LocalClock::date('Y'), $period);
 			$f = array_column($r['fields'], null, 'key');
 			$this->assertSame([100000, 100000, 0], [$f['000']['base'], $f['016']['base'], $f['095']['tax']], $period);
 			$this->assertSame([], $r['unreported']);

@@ -18,6 +18,7 @@ use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\FixedCostService;
 use OCA\Faktura\Service\VehicleService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
@@ -60,7 +61,7 @@ final class VehicleServiceTest extends TestCase {
 	}
 
 	private function today(): string {
-		return date('Y-m-d', time());
+		return LocalClock::date('Y-m-d');
 	}
 
 	private function vehicle(string $plate, ?string $name = null): Vehicle {

@@ -22,6 +22,7 @@ use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\FixedCostService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
@@ -70,7 +71,7 @@ final class FixedCostServiceTest extends TestCase {
 	}
 
 	private static function day(string $modify): string {
-		return (new DateTimeImmutable('now', new \DateTimeZone('UTC')))->modify($modify)->format('Y-m-d');
+		return LocalClock::date('Y-m-d', $modify);
 	}
 
 	/** Due day of the latest past period: about 10 days ago, never after the 28th. */

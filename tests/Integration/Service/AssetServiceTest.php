@@ -19,6 +19,7 @@ use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\VatReturnService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -626,7 +627,7 @@ final class AssetServiceTest extends TestCase {
 	}
 
 	public function testChangesOfPastYearsAreConfirmed(): void {
-		$past = (int)date('Y') - 1;
+		$past = (int)LocalClock::date('Y') - 1;
 		$input = ['name' => 'Server', 'acquiredOn' => $past . '-03-01', 'cost' => '3000', 'usefulLifeYears' => 3, 'method' => 'linear'];
 		$id = $this->assets->create(self::USER, $this->companyId, $input)['id'];
 		// The name and a disposal this year leave the past alone

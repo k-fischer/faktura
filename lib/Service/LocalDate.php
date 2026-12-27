@@ -22,6 +22,11 @@ final class LocalDate {
 		return self::ofTimestamp($time->getTime());
 	}
 
+	/** The moment itself, to show or store its day and time. */
+	public static function now(ITimeFactory $time): DateTimeImmutable {
+		return (new DateTimeImmutable('@' . $time->getTime()))->setTimezone(new DateTimeZone(self::TIMEZONE));
+	}
+
 	public static function ofTimestamp(int $timestamp): string {
 		return (new DateTimeImmutable('@' . $timestamp))->setTimezone(new DateTimeZone(self::TIMEZONE))->format('Y-m-d');
 	}

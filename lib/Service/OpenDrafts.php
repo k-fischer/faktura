@@ -48,6 +48,6 @@ class OpenDrafts {
 				return substr($date, 0, 10);
 			}
 		}
-		return date('Y-m-d', $e->getCreatedAt());
+		return LocalDate::ofTimestamp($e->getCreatedAt());
 	}
 }

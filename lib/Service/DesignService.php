@@ -241,7 +241,7 @@ class DesignService {
 	}
 
 	private function sampleInvoice(Company $company): InvoiceData {
-		$today = new DateTimeImmutable('@' . $this->time->getTime());
+		$today = new DateTimeImmutable(LocalDate::today($this->time));
 		$currency = $company->getCurrency() ?: 'EUR';
 		$small = (bool)$company->getSmallBusiness();
 		$rate = '20';

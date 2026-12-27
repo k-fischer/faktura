@@ -23,6 +23,7 @@ use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DunningService;
 use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\PaymentService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\Folder;
@@ -96,7 +97,7 @@ final class DunningServiceTest extends TestCase {
 
 	/** Final invoice over 120.00 gross (100 net + 20 % VAT), due $overdueDays ago. */
 	private function invoice(int $overdueDays = 40): Document {
-		$due = (new DateTimeImmutable('today'))->modify(sprintf('%+d days', -$overdueDays))->format('Y-m-d');
+		$due = LocalClock::date('Y-m-d', sprintf('%+d days', -$overdueDays));
 		$draft = $this->documents->create(self::USER, $this->companyId, [
 			'type' => 'invoice', 'customerId' => $this->customerId, 'dueDate' => $due,
 			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '100', 'vatRateKey' => 'standard']],
@@ -223,7 +224,7 @@ final class DunningServiceTest extends TestCase {
 		self::assertStringStartsWith('%PDF-', $pdf['pdf']);
 		self::assertStringEndsWith('-Mahnstufe-1.pdf', $pdf['filename']);
 		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
-		self::assertTrue($folder->nodeExists('Faktura/Muster IT e.U./Mahnungen/' . date('Y') . '/' . $pdf['filename'])
+		self::assertTrue($folder->nodeExists('Faktura/Muster IT e.U./Mahnungen/' . LocalClock::date('Y') . '/' . $pdf['filename'])
 			|| count($folder->getById($first->getPdfFileId())) === 1);
 
 		// Level 2 waits 14 days after the first reminder

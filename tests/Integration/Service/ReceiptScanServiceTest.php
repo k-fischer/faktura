@@ -20,9 +20,11 @@ use OCA\Faktura\Expense\ReceiptTextParser;
 use OCA\Faktura\Service\CompanyAccess;
 use OCA\Faktura\Service\ReceiptScanService;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
+use OCP\Server;
 use OCP\TaskProcessing\IManager;
 use OCP\TaskProcessing\Task;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -58,7 +60,7 @@ final class ReceiptScanServiceTest extends TestCase {
 		$root->method('getUserFolder')->willReturn($this->folder);
 		return new ReceiptScanService(
 			$this->createMock(CompanyAccess::class), $companies, $this->createMock(ExpenseMapper::class), $this->createMock(ExpenseLineMapper::class), new CountryRegistry([new AtCountryModule()]), $root,
-			new InboundInvoiceReader(), new ReceiptTextParser(), $tasks, $ai, $claude, new NullLogger(),
+			new InboundInvoiceReader(), new ReceiptTextParser(), $tasks, $ai, $claude, new NullLogger(), Server::get(ITimeFactory::class),
 		);
 	}
 

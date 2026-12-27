@@ -123,7 +123,7 @@ class AccountingExportService {
 	public function export(string $userId, int $companyId, string $format, int $year, string $period, bool $receipts = false): array {
 		$built = $this->build($userId, $companyId, $format, $year, $period, true);
 		$label = sprintf('%04d-%s', $year, $period === 'year' ? 'Jahr' : $period);
-		$now = new DateTimeImmutable('@' . $this->time->getTime());
+		$now = LocalDate::now($this->time);
 
 		$receiptCount = null;
 		if ($format === 'datev' && $receipts) {

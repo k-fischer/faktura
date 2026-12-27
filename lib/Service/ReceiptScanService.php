@@ -24,6 +24,7 @@ use OCA\Faktura\Expense\LimitedPdfParser;
 use OCA\Faktura\Expense\ReceiptTextParser;
 use OCA\Faktura\Expense\SupplierMemory;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
@@ -72,6 +73,7 @@ class ReceiptScanService {
 		private ReceiptAiSettings $ai,
 		private AnthropicReceiptReader $claude,
 		private LoggerInterface $logger,
+		private ITimeFactory $time,
 	) {
 	}
 
@@ -292,7 +294,7 @@ class ReceiptScanService {
 	/** @return list<string> VAT rates of the company's country today, e.g. ['20', '13', '10', '0'] */
 	private function rates(int $companyId): array {
 		$rates = [];
-		foreach ($this->countries->get($this->companies->find($companyId)->getCountryCode())->getVatRates(new DateTimeImmutable()) as $rate) {
+		foreach ($this->countries->get($this->companies->find($companyId)->getCountryCode())->getVatRates(new DateTimeImmutable(LocalDate::today($this->time))) as $rate) {
 			$rates[] = str_contains($rate->rate, '.') ? rtrim(rtrim($rate->rate, '0'), '.') : $rate->rate;
 		}
 		return array_values(array_unique($rates));

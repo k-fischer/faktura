@@ -20,6 +20,7 @@ use OCA\Faktura\Service\IncomeTurnOfYearService;
 use OCA\Faktura\Service\PaymentService;
 use OCA\Faktura\Service\TurnOfYearService;
 use OCA\Faktura\Service\VatReturnService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -94,7 +95,7 @@ final class CashBasisServiceTest extends TestCase {
 		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => 'DE', 'street' => 'Ring 5', 'city' => 'Bonn', 'postalCode' => '53111'])->getId();
 		$documents = Server::get(DocumentService::class);
 		$payments = Server::get(PaymentService::class);
-		$year = (int)date('Y');
+		$year = (int)LocalClock::date('Y');
 		$invoice = fn (string $date): int => $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
 			'type' => 'invoice', 'customerId' => $customer, 'issueDate' => $date,
 			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'standard']],

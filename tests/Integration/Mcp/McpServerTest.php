@@ -16,6 +16,7 @@ use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\RecurringService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
@@ -281,7 +282,7 @@ final class McpServerTest extends TestCase {
 		$quote = $this->draft($companyId, $customerId, ['type' => 'quote'])['id'];
 		$down = (int)$documents->downPayment('mcp-alice', $companyId, $quote, ['percent' => '30'])->getId();
 		$documents->finalize('mcp-alice', $companyId, $down);
-		[$error, $paid] = $this->call('mcp-alice', 'record_payment', ['companyId' => $companyId, 'id' => $down, 'amount' => '36', 'paidOn' => date('Y-m-d')]);
+		[$error, $paid] = $this->call('mcp-alice', 'record_payment', ['companyId' => $companyId, 'id' => $down, 'amount' => '36', 'paidOn' => LocalClock::date('Y-m-d')]);
 		self::assertFalse($error, json_encode($paid));
 
 		// Change a line of the final invoice: the deduction goes back as it was returned
@@ -298,7 +299,7 @@ final class McpServerTest extends TestCase {
 		self::assertSame(20400, $final['grossTotal']);
 		$documents->finalize('mcp-alice', $companyId, $final['id']);
 
-		$payment = ['companyId' => $companyId, 'id' => $final['id'], 'amount' => '199.92', 'paidOn' => date('Y-m-d'), 'withDiscount' => true, 'requestId' => 'discount-1'];
+		$payment = ['companyId' => $companyId, 'id' => $final['id'], 'amount' => '199.92', 'paidOn' => LocalClock::date('Y-m-d'), 'withDiscount' => true, 'requestId' => 'discount-1'];
 		[$error, $state] = $this->call('mcp-alice', 'record_payment', $payment);
 		self::assertFalse($error, json_encode($state));
 		self::assertSame([0, 'paid'], [$state['openAmount'], $state['paymentStatus']]);
@@ -326,7 +327,7 @@ final class McpServerTest extends TestCase {
 		$company = $mapper->find($companyId);
 		$company->setCashBook(true);
 		$mapper->update($company);
-		Server::get(CashBookService::class)->start('mcp-alice', $companyId, ['startDate' => date('Y-m-01'), 'openingBalance' => '0']);
+		Server::get(CashBookService::class)->start('mcp-alice', $companyId, ['startDate' => LocalClock::date('Y-m-01'), 'openingBalance' => '0']);
 		$income = ['companyId' => $companyId, 'type' => 'income', 'text' => 'Tageseinnahme'];
 		[$error, $entry] = $this->call('mcp-alice', 'create_cash_entry', $income + ['lines' => [['amount' => '12', 'vatRate' => '20'], ['amount' => '11', 'vatRate' => '10']]]);
 		self::assertFalse($error, json_encode($entry));
