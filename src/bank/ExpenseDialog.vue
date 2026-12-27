@@ -6,7 +6,7 @@
 <!-- A debit is an expense: one that is recorded already, or a new one -->
 <template>
 	<AppDialog
-		:name="t('faktura', 'Record as expense')"
+		:name="t('faktura', 'Assign or record expense')"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<div class="debit">
@@ -34,6 +34,9 @@
 						</li>
 					</ul>
 				</template>
+				<p v-else-if="!error">
+					{{ t('faktura', 'None of the recorded expenses fits this amount.') }}
+				</p>
 				<p class="debit__muted">
 					{{ t('faktura', 'A new expense takes supplier, amount and payment day from the bank, category and VAT rate from the last receipt of the supplier, otherwise 0 % VAT. Then add the receipt and check the VAT.') }}
 				</p>
@@ -106,7 +109,8 @@ const buttons = computed(() => [
 	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{
 		label: t('faktura', 'Create new expense'),
-		variant: 'primary',
+		// Not the obvious choice while a recorded one may be meant
+		variant: expenses.value.length ? 'secondary' : 'primary',
 		disabled: busy.value || loading.value,
 		callback: () => {
 			assign(null)

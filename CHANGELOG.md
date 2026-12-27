@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Bank: clearer names for assigning a debit to an expense that is already recorded (#288)
+
 ### Fixed
 - DATEV export: bookings are no longer marked in a way that DATEV may lock them right after the import (#271)
 - Austria: the investment allowance is calculated from the full cost of assets with a private share of up to 50 %. This also raises it for past years (#275)
