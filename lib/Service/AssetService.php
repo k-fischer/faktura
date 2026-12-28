@@ -429,6 +429,9 @@ class AssetService {
 				$discount = $discounts[(int)$line->getId()] ?? null;
 				$net = $line->getNet() + ($discount?->getNet() ?? 0);
 				$cost = $net + self::vatInCost($line, $withoutInputTax) + ($discount !== null ? self::vatInCost($discount, $withoutInputTax) : 0);
+				if ($line->getImportVat() !== null && $cost === 0) {
+					continue; // deducted, so it is no part of the cost
+				}
 				$out[] = [
 					'expenseId' => (int)$expense->getId(),
 					'expenseLineId' => (int)$line->getId(),

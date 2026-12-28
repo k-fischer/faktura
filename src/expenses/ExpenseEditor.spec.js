@@ -74,6 +74,21 @@ describe('ExpenseEditor', () => {
 		expect(api.expenses.create.mock.calls[0][1]).toMatchObject({ vatCase: 'service_eu', serviceOn: null, amountsAreGross: false, lines: [{ amount: '100', vatRate: '20' }] })
 	})
 
+	it('has import VAT as a line that is only VAT', async () => {
+		api.expenses.create.mockResolvedValue({ expense: { id: 7, status: 'draft' }, lines: [], fileName: null })
+		await wrapper.setProps({ options: { vatRates: [{ key: 'standard', rate: '20' }] } })
+		await wrapper.find('.eline__amount input').setValue('60')
+		expect(wrapper.text()).not.toContain('Date of the import VAT')
+		await click('Add import VAT')
+		expect(wrapper.text()).toContain('Date of the import VAT')
+		await wrapper.findAll('.eline__amount input')[1].setValue('200')
+		const totals = wrapper.find('.totals').text()
+		expect(totals).toMatch(/Net\D*50[.,]00/)
+		expect(totals).toMatch(/VAT\D*210[.,]00/)
+		await click('Save draft')
+		expect(api.expenses.create.mock.calls[0][1].lines).toMatchObject([{ importVat: null }, { amount: '200', vatRate: '0', category: 'goods', importVat: 'customs' }])
+	})
+
 	it('hints at a VAT rate that is a typing error', async () => {
 		await wrapper.setProps({ options: { vatRates: [{ key: 'standard', rate: '19' }], knownVatRates: ['19', '7', '16', '5'] } })
 		const rate = wrapper.findAll('.eline__small input')[0]

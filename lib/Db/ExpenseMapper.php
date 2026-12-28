@@ -184,6 +184,24 @@ class ExpenseMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** @return list<Expense> booked expenses, with reversals, with import VAT of [from, to); see ImportVat::has() */
+	public function findWithImportVat(int $companyId, string $from, string $to): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('booked')))
+			->andWhere($qb->expr()->isNull('vat_case'))
+			->andWhere($qb->expr()->lt('service_on', $qb->createNamedParameter($to)))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->gte('service_on', $qb->createNamedParameter($from)),
+				// A reversal counts on its own day
+				$qb->expr()->isNotNull('reverses_id'),
+			))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
 	/** @return list<Expense> booked expenses that are not paid yet, the first due first */
 	public function findUnpaid(int $companyId): array {
 		$qb = $this->db->getQueryBuilder();

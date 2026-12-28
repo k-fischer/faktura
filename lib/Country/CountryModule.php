@@ -127,7 +127,9 @@ interface CountryModule {
 	 * sum a field belongs to, owedTaxOnly the fields without a basis. Where
 	 * correctionField is set, input tax below zero goes to owedInputCorrectionField.
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, payableField: string, writeOffField?: string, owedInputFields: array<string, string>, owedTotalFields: array<string, string>, owedTaxOnly: list<string>, owedInputCorrectionField: ?string}
+	 * importVatFields: import VAT by the way it is paid (ImportVat), only those the country has.
+	 *
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, importVatFields: array<string, string>, payableField: string, writeOffField?: string, owedInputFields: array<string, string>, owedTotalFields: array<string, string>, owedTaxOnly: list<string>, owedInputCorrectionField: ?string}
 	 */
 	public function getVatReturnForm(): array;
 
@@ -140,7 +142,7 @@ interface CountryModule {
 	 *   what was taxed in earlier years; null if they lower the turnover
 	 * - inputTaxRepaidField: own field for corrections of input tax that are paid back
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, payableField: string, smallBusinessField: string, earlierYearsField: ?string, inputTaxRepaidField?: string, writeOffField?: string, owedInputFields: array<string, string>, owedTotalFields: array<string, string>, owedTaxOnly: list<string>, owedInputCorrectionField: ?string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, importVatFields: array<string, string>, payableField: string, smallBusinessField: string, earlierYearsField: ?string, inputTaxRepaidField?: string, writeOffField?: string, owedInputFields: array<string, string>, owedTotalFields: array<string, string>, owedTaxOnly: list<string>, owedInputCorrectionField: ?string}
 	 */
 	public function getVatAnnualForm(int $year): array;
 

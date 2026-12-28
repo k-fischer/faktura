@@ -230,6 +230,16 @@
 							{{ vatCaseText(form.vatCase, smallBusiness, country) }}
 						</p>
 						<NcTextField
+							v-if="hasImportVat && !form.vatCase"
+							v-model="form.serviceOn"
+							class="expense__wide"
+							type="date"
+							:label="country === 'DE' ? t('faktura', 'Import VAT arose on') : t('faktura', 'Date of the import VAT')"
+							:error="!!errors.serviceOn"
+							:helperText="country === 'DE'
+								? t('faktura', 'Decides the month of the VAT return. The day is on the customs notice. Leave empty if it is the receipt date')
+								: t('faktura', 'Decides the month of the VAT return: the day the customs office got the money, or the day of the import if it was booked to the account at the tax office. Leave empty if it is the receipt date')" />
+						<NcTextField
 							v-if="form.vatCase"
 							v-model="form.serviceOn"
 							class="expense__wide"
@@ -242,6 +252,7 @@
 					</fieldset>
 					<NcNoteCard v-if="!readonly && mayOweVat(form, country)" type="info">
 						{{ t('faktura', 'The supplier is abroad and charges no VAT. In most cases your company then owes the VAT itself (reverse charge). If so, please choose the case under “VAT” above.') }}
+						{{ t('faktura', 'Goods from outside the EU are different: their import VAT is on the receipt of the customs office or the forwarder, please enter it there.') }}
 					</NcNoteCard>
 
 					<section class="sidecard">
@@ -284,12 +295,13 @@
 							<AmountField
 								v-model="line.amount"
 								class="eline__amount"
-								:label="form.vatCase ? t('faktura', 'Amount') : (form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net'))"
+								:label="line.importVat ? t('faktura', 'Import VAT') : form.vatCase ? t('faktura', 'Amount') : (form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net'))"
 								:currency="currency"
 								:error="errors['lines.' + i + '.amount'] ?? ''"
 								:disabled="readonly"
 								@update:modelValue="delete errors['lines.' + i + '.amount']" />
 							<NcTextField
+								v-if="!line.importVat"
 								v-model="line.vatRate"
 								class="eline__small"
 								:label="t('faktura', 'VAT %')"
@@ -306,7 +318,22 @@
 							<NcCheckboxRadioSwitch v-model="line.deductible" class="eline__deductible" :disabled="readonly || smallBusiness">
 								{{ t('faktura', 'Input tax deductible') }}
 							</NcCheckboxRadioSwitch>
-							<p v-if="!readonly && (line.deductible || smallBusiness) && isForeignRate(line.vatRate, options)" class="eline__note">
+							<NcSelect
+								v-if="line.importVat && country === 'AT'"
+								v-model="line.importVat"
+								class="eline__vehicle"
+								:inputLabel="t('faktura', 'How it was paid')"
+								:options="importVatOptions(country)"
+								:reduce="(o) => o.value"
+								:clearable="false"
+								:disabled="readonly" />
+							<p v-if="line.importVat && !readonly" class="eline__note">
+								{{ smallBusiness
+									? t('faktura', 'As a small business you cannot deduct import VAT, it is part of the expense. Customs duty and fees go on lines of their own.')
+									: t('faktura', 'Only the import VAT itself is input tax. Customs duty and fees go on lines of their own.') }}
+								{{ line.importVat === 'account' ? t('faktura', 'You pay it to the tax office together with the other taxes, separately from the VAT return.') : '' }}
+							</p>
+							<p v-if="!readonly && !line.importVat && (line.deductible || smallBusiness) && isForeignRate(line.vatRate, options)" class="eline__note">
 								{{ form.vatCase ? t('faktura', 'VAT you owe yourself has a rate of your own country.') : t('faktura', '{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.', { rate: line.vatRate }) }}
 							</p>
 							<p v-if="!readonly && !smallBusiness && noInputTaxLaw(categories, line)" class="eline__note">
@@ -336,6 +363,9 @@
 									<NcIconSvgWrapper :path="mdiPlus" />
 								</template>
 								{{ t('faktura', 'Line') }}
+							</NcButton>
+							<NcButton v-if="!form.vatCase" variant="tertiary" @click="form.lines.push(importVatLine(form.lines))">
+								{{ t('faktura', 'Add import VAT') }}
 							</NcButton>
 							<NcButton v-if="!form.vatCase" variant="tertiary" @click="trip = true">
 								{{ t('faktura', 'Add business trip') }}
@@ -476,7 +506,7 @@ import { periodWarning } from '../cashbook/cashBook.js'
 import { confirmAction } from '../confirm.js'
 import { expenseDateNotes, formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions } from '../dunning.js'
-import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, mayOweVat, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, setVatCase, splitLine, turnOfYearText, usualVatRate, vatCaseOptions, vatCaseText } from '../expenses.js'
+import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, importVatLine, importVatOptions, isForeignRate, mayOweVat, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, setVatCase, splitLine, turnOfYearText, usualVatRate, vatCaseOptions, vatCaseText } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { formatDecimal, inputDecimal } from '../format.js'
 import { centsToDecimal, parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
@@ -523,6 +553,7 @@ const form = ref(blankForm())
 const trip = ref(false)
 const tripNote = ref('')
 
+const hasImportVat = computed(() => form.value.lines.some((l) => l.importVat))
 const booked = computed(() => expense.value?.status === 'booked')
 const canEdit = computed(() => !props.viewer)
 const vatCases = vatCaseOptions()
@@ -572,6 +603,11 @@ function blankForm() {
 
 /** @param {object} line form line */
 function split(line) {
+	if (line.importVat) {
+		// Only VAT, nothing to split
+		const parts = splitLine(parseE6(parseAmount(line.amount)), 0n, false)
+		return parts && { net: 0n, tax: parts.net, gross: parts.net }
+	}
 	// VAT the company owes itself is not part of the amount
 	return splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross && !form.value.vatCase)
 }
@@ -734,6 +770,7 @@ function fill(data) {
 			privatePercent: inputDecimal(e6ToDecimal(l.privatePercentE6)),
 			deductible: !!l.deductible,
 			vehicle: l.vehicle ?? null,
+			importVat: l.importVat ?? null,
 		})),
 	}
 	if (form.value.lines.length === 0) {
@@ -769,7 +806,7 @@ function payload() {
 		note: f.note || null,
 		amountsAreGross: f.amountsAreGross && !f.vatCase,
 		vatCase: f.vatCase,
-		serviceOn: (f.vatCase && f.serviceOn) || null,
+		serviceOn: ((f.vatCase || hasImportVat.value) && f.serviceOn) || null,
 		lines: f.lines.filter((l) => !isBlankLine(l)).map((l) => ({
 			category: l.category,
 			description: l.description || null,
@@ -778,6 +815,7 @@ function payload() {
 			privatePercent: sendDecimal(l.privatePercent || '0'),
 			deductible: l.deductible,
 			vehicle: l.vehicle || null,
+			importVat: l.importVat || null,
 		})),
 	}
 	if (f.filePath) {

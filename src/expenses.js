@@ -137,6 +137,29 @@ export function vatCaseOptions() {
 }
 
 /**
+ * How import VAT was paid
+ *
+ * @param {string} country of the company
+ * @return {Array<{value: string, label: string}>}
+ */
+export function importVatOptions(country) {
+	return [
+		{ value: 'customs', label: t('faktura', 'Paid to the customs office, also through a forwarder') },
+		...(country === 'AT' ? [{ value: 'account', label: t('faktura', 'Booked to the account at the tax office') }] : []),
+	]
+}
+
+/**
+ * Line for import VAT; the category is that of the goods
+ *
+ * @param {object[]} lines lines of the form so far
+ */
+export function importVatLine(lines) {
+	const category = lines.find((l) => !l.importVat && l.category !== 'other')?.category ?? 'goods'
+	return { ...emptyExpenseLine('0'), category, importVat: 'customs' }
+}
+
+/**
  * What the choice means for the company
  *
  * @param {string|null} vatCase see vatCaseOptions()
@@ -167,7 +190,7 @@ export function mayOweVat(form, country) {
 	const prefix = String(form.supplierVatId ?? '').replace(/\s/g, '').toUpperCase().match(/^[A-Z]{2}/)?.[0]
 	const from = [String(form.supplierCountry ?? '').toUpperCase(), prefix === 'EL' ? 'GR' : prefix].filter(Boolean)
 	return !!country && !form.vatCase && from.some((c) => c !== country)
-		&& form.lines.some((l) => parseAmount(l.amount) !== null && typedE6(l.vatRate || '0') === 0n)
+		&& form.lines.some((l) => !l.importVat && parseAmount(l.amount) !== null && typedE6(l.vatRate || '0') === 0n)
 }
 
 /**
@@ -183,7 +206,7 @@ export function setVatCase(form, value, options) {
 	form.vatCase = !value || value === 'none' ? null : value
 	const usual = usualVatRate(options)
 	if (form.vatCase && !before && usual) {
-		for (const line of form.lines) {
+		for (const line of form.lines.filter((l) => !l.importVat)) {
 			if (typedE6(line.vatRate || '0') === 0n || isForeignRate(line.vatRate, options)) {
 				line.vatRate = usual
 			}

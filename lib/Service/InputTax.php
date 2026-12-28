@@ -11,6 +11,7 @@ use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Expense\ImportVat;
 use OCA\Faktura\Expense\OwedVat;
 
 /**
@@ -23,6 +24,9 @@ use OCA\Faktura\Expense\OwedVat;
  *
  * Input tax from VAT the company owes itself (Expense::getVatCase()) counts
  * together with that VAT, whether the invoice is paid or not.
+ *
+ * Import VAT counts on the day of the import, paid or not: the rule about the
+ * payment is only for invoices of suppliers (§ 12 Abs. 1 Z 1).
  *
  * Used by the VAT return and the booking export, so both contain the same.
  */
@@ -57,6 +61,9 @@ class InputTax {
 		if ($expense->getVatCase() !== null) {
 			return $this->owedDay($company, $expense);
 		}
+		if ($expense->isImportVat) {
+			return self::importDay($expense);
+		}
 		$received = $expense->taxDate();
 		if ($expense->getReversesId() !== null || $expense->getInputTaxRule() === null || !$this->needsPayment($company, $received)) {
 			return $received;
@@ -84,10 +91,56 @@ class InputTax {
 		return $paid !== null && $case !== OwedVat::GOODS_EU ? $paid : max($of(null), (string)$day($e->getPaidOn()));
 	}
 
+	/** Day of the import; a reversal counts on its own day, but not before that. */
+	private static function importDay(Expense $e): string {
+		$day = substr((string)($e->getServiceOn() ?? $e->getReceiptDate()), 0, 10);
+		return $e->getReversesId() === null ? $day : max($day, substr((string)$e->getPaidOn(), 0, 10));
+	}
+
+	/**
+	 * Like day(), but if the import VAT of the expense counts in [from, until]
+	 * and the rest does not, the day of the import.
+	 */
+	public function dayWithin(Company $company, Expense $expense, string $from, string $until): ?string {
+		$day = $this->day($company, $expense);
+		if (ImportVat::has($expense) && ($day === null || $day < $from || $day > $until)) {
+			$import = self::importDay($expense);
+			return $import >= $from && $import <= $until ? $import : $day;
+		}
+		return $day;
+	}
+
+	/**
+	 * Expenses with import VAT as two: that and the rest. Others stay as they are.
+	 *
+	 * @param list<Expense> $expenses whole, or parts of payments
+	 * @param list<bool> $wanted true: the import VAT, false: the rest
+	 * @return list<Expense>
+	 */
+	public function shares(Company $company, array $expenses, array $wanted = [false, true]): array {
+		$with = array_values(array_filter($expenses, ImportVat::has(...)));
+		if ($with === []) {
+			return in_array(false, $wanted, true) ? $expenses : [];
+		}
+		$linesOf = $this->parts->linesOf((int)$company->getId(), $with);
+		$out = [];
+		foreach ($expenses as $e) {
+			if (!ImportVat::has($e)) {
+				array_push($out, ...(in_array(false, $wanted, true) ? [$e] : []));
+				continue;
+			}
+			foreach ($wanted as $import) {
+				$share = ImportVat::share($e, $linesOf($e), $import, (bool)$company->getSmallBusiness());
+				array_push($out, ...($share !== null ? [$share] : []));
+			}
+		}
+		return $out;
+	}
+
 	/** Whether the input tax counts because the method changed while the expense was unpaid. */
 	public function countsByChange(Company $company, Expense $expense): bool {
 		$day = $this->day($company, $expense);
-		return $expense->getReversesId() === null && $expense->getVatCase() === null && $day !== null && $day !== $expense->taxDate()
+		return $expense->getReversesId() === null && $expense->getVatCase() === null && !$expense->isImportVat && $day !== null && $day !== $expense->taxDate()
 			&& ($expense->getPaidOn() === null || $day < substr($expense->getPaidOn(), 0, 10));
 	}
 
@@ -110,7 +163,8 @@ class InputTax {
 				...array_filter($this->expenses->findForInputTaxByPayment($companyId, $from, $to), $charged)];
 			$found = array_filter($this->byPayment($company, $found), $counts);
 		}
-		$found = [...$found, ...$owed];
+		$import = array_filter($this->shares($company, $this->expenses->findWithImportVat($companyId, $from, $to), [true]), $counts);
+		$found = [...$this->shares($company, array_values($found), [false]), ...$import, ...$owed];
 		usort($found, static fn (Expense $a, Expense $b): int => $a->getId() <=> $b->getId());
 		return $found;
 	}
@@ -150,7 +204,7 @@ class InputTax {
 		if (!$this->mayNeedPayment($company)) {
 			return [];
 		}
-		return array_values(array_filter($this->byPayment($company, $this->expenses->findForInputTaxByPayment((int)$company->getId(), $to, $to)),
+		return array_values(array_filter($this->shares($company, $this->byPayment($company, $this->expenses->findForInputTaxByPayment((int)$company->getId(), $to, $to)), [false]),
 			fn (Expense $e): bool => $e->getDeductibleTax() !== 0 && $e->getPaymentMethod() !== \OCA\Faktura\Db\Payment::OFFSET
 				&& (($day = $this->day($company, $e)) === null || $day >= $to)));
 	}

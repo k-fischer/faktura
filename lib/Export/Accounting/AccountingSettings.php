@@ -27,6 +27,10 @@ use OCA\Faktura\Expense\ExpenseCategories;
  * from the BU-Schlüssel (9 = 19 %, 8 = 7 %). VAT the company owes itself has
  * keys of its own, for small businesses and private shares those without
  * input tax (DATEV document 0907049).
+ *
+ * Import VAT has an account of its own: in DATEV one with a function for Kz 62
+ * (F 35000), so without a BU-Schlüssel; for RZL the "Pflichtkonto" of KZ 061 or
+ * 083 (2512 is that of the manual, 2511 beside it is only an assumption).
  */
 final class AccountingSettings {
 	public const CHARTS = ['DE' => ['SKR03', 'SKR04'], 'AT' => ['EKR']];
@@ -38,6 +42,7 @@ final class AccountingSettings {
 		'SKR03' => [
 			'debtors' => '10000', 'creditors' => '70000', 'bank' => '1200', 'cash' => '1000', 'private' => '1800', 'fixed_assets' => '0490',
 			'private_deposit' => '1890', 'cash_transit' => '1360', 'cash_surplus' => '2709', 'cash_shortage' => '2309',
+			'import_vat_customs' => '1588',
 			'revenue_19' => '8400', 'revenue_7' => '8300', 'revenue_ic_supply' => '8125', 'revenue_export' => '8120',
 			'revenue_rc_eu' => '8336', 'revenue_rc_domestic' => '8337', 'revenue_small_business' => '8195',
 			'revenue_exempt' => '8100', 'revenue_zero_rate' => '8290', 'revenue_not_taxable' => '8338',
@@ -56,6 +61,7 @@ final class AccountingSettings {
 		'SKR04' => [
 			'debtors' => '10000', 'creditors' => '70000', 'bank' => '1800', 'cash' => '1600', 'private' => '2100', 'fixed_assets' => '0690',
 			'private_deposit' => '2180', 'cash_transit' => '1460', 'cash_surplus' => '4839', 'cash_shortage' => '6969',
+			'import_vat_customs' => '1433',
 			'revenue_19' => '4400', 'revenue_7' => '4300', 'revenue_ic_supply' => '4125', 'revenue_export' => '4120',
 			'revenue_rc_eu' => '4336', 'revenue_rc_domestic' => '4337', 'revenue_small_business' => '4185',
 			'revenue_exempt' => '4100', 'revenue_zero_rate' => '4290', 'revenue_not_taxable' => '4338',
@@ -74,6 +80,7 @@ final class AccountingSettings {
 		'EKR' => [
 			'debtors' => '20000', 'creditors' => '33000', 'bank' => '2800', 'cash' => '2700', 'private' => '9600', 'fixed_assets' => '0600',
 			'private_deposit' => '9600', 'cash_transit' => '2880', 'cash_surplus' => '4880', 'cash_shortage' => '7890',
+			'import_vat_customs' => '2511', 'import_vat_account' => '2512',
 			'revenue_20' => '4000', 'revenue_13' => '4013', 'revenue_10' => '4010', 'revenue_4_9' => '4049', 'revenue_ic_supply' => '4150',
 			'revenue_export' => '4100', 'revenue_rc_eu' => '4160', 'revenue_rc_domestic' => '4170',
 			'revenue_small_business' => '4180', 'revenue_exempt' => '4190', 'revenue_not_taxable' => '4195',

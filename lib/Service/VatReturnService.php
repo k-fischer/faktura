@@ -23,6 +23,7 @@ use OCA\Faktura\Db\LateRecordMapper;
 use OCA\Faktura\Db\VatPaymentMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\OwedVat;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -227,14 +228,22 @@ class VatReturnService {
 		}
 
 		$until = date('Y-m-d', (int)strtotime($to . ' -1 day'));
-		$inputTax = 0;
-		$expenseCount = 0;
+		$inputTax = $importVat = 0;
+		$expenseIds = $importSums = [];
 		$openExpenses = [];
 		$owed = $charged = [];
 		foreach ($this->inputTax->between($company, $from, $to) as $expense) {
-			$expenseCount++;
+			$expenseIds[(int)$expense->getId()] = true;
 			if ($expense->getVatCase() !== null) {
 				$owed[] = $expense;
+				continue;
+			}
+			if ($expense->isImportVat) {
+				$importVat += $expense->getDeductibleTax();
+				foreach ($expense->getDeductibleTax() !== 0 ? $expense->lines ?? [] : [] as $line) {
+					$key = $form['importVatFields'][(string)$line->getImportVat()] ?? $form['inputTaxField'];
+					$importSums[$key] = ($importSums[$key] ?? 0) + ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), false);
+				}
 				continue;
 			}
 			$charged[] = $expense;
@@ -244,6 +253,11 @@ class VatReturnService {
 			}
 		}
 		$fields[$form['inputTaxField']]['tax'] = $inputTax;
+		foreach ($importSums as $key => $amount) {
+			// More taken back than paid: the form has a field for corrections (AT)
+			$fields[$amount < 0 ? $form['owedInputCorrectionField'] ?? $key : $key]['tax'] += $amount;
+		}
+		$inputTax += $importVat;
 		// Assets bought before the company changed between small business and VAT
 		$assetCorrections = $this->inputTaxCorrections->between($company, $from, $to, $annual);
 		foreach ($assetCorrections as $c) {
@@ -275,6 +289,8 @@ class VatReturnService {
 			'payableField' => $form['payableField'],
 			'outputTax' => $outputTax,
 			'inputTax' => $inputTax,
+			// Part of it
+			'importVat' => $importVat,
 			// VAT the company owes itself as the customer, and the input tax from it
 			'owedTax' => $recipient['tax'],
 			'owedInputTax' => $recipient['inputTax'],
@@ -285,7 +301,7 @@ class VatReturnService {
 			// Positive: deducted in addition. Without an amount: the user has to calculate it
 			'inputTaxCorrections' => ['country' => $company->getCountryCode(), 'assets' => $assetCorrections, 'amount' => $corrected, 'stock' => $this->inputTaxCorrections->changedTo($company, $from, $to)],
 			'documentLines' => count($rows),
-			'expenses' => $expenseCount,
+			'expenses' => count($expenseIds),
 			'inputTaxWhenPaid' => $this->inputTax->needsPayment($company, $from),
 			// The receipt date may decide after all: the user has to say so in the company settings
 			'turnoverByReceipt' => $this->inputTax->needsPayment($company, $from) && $this->smallBusiness->yearStatus($company, $year)['previousTurnover'] > InputTax::TURNOVER_BY_RECEIPT,
@@ -302,7 +318,7 @@ class VatReturnService {
 			// Without cash-basis VAT only payments of down payments, cash discounts and (DE) credited invoices change this return
 			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash && $changes === [], byPayment: false,
 				byInvoice: $byInvoice, whenRefunded: $whenRefunded,
-				inputTaxDay: fn (Expense $e): ?string => $this->inputTax->day($company, $e)),
+				inputTaxDay: fn (Expense $e): ?string => $this->inputTax->dayWithin($company, $e, $from, $until)),
 			'pendingRefunds' => array_map(static fn (array $p): array => ['number' => $p['number'], 'date' => $p['date'], 'amount' => $p['amount']],
 				array_values(array_filter($corrections['pending'], static fn (array $p): bool => array_filter($p['taxes'], static fn (array $t): bool => $keyOf($t) !== null) !== []))),
 			// Paid too much and not paid back within the period, negative if it was paid too much before

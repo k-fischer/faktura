@@ -209,6 +209,8 @@ class BookingCollector {
 					$case = $tax !== 0 ? 'non_deductible' : 'standard';
 				}
 				$private = abs($net + $tax) - $business;
+				// Deducted import VAT stands on an account of its own; the accounting program knows it by that
+				$import = $deductible > 0 ? $line->getImportVat() : null;
 				$owed = $line->getOwedTax() !== 0;
 				$text = self::expenseText($expense->getSupplierName(), $line->getVehicle());
 				// Reversals and refunds of a supplier: money or debt goes the other way
@@ -222,11 +224,12 @@ class BookingCollector {
 				if ($business !== 0) {
 					$bookings[] = new Booking(
 						...$common,
-						kind: 'expense', account: (isset($assetLines[(int)$line->getId()]) ? $accounts['fixed_assets'] ?? null : null) ?? $accounts[AccountingSettings::expenseKey($line->getCategory())],
-						amount: $business, net: $business - ($taxType === Booking::INPUT_TAX ? $deductible : 0),
-						tax: $owed ? ExpenseCalculator::businessShare(abs($line->getOwedTax()), $line->getPrivatePercentE6()) : ($taxType === Booking::INPUT_TAX ? $deductible : 0),
+						kind: 'expense', account: $import !== null ? $accounts['import_vat_' . $import] ?? $accounts['import_vat_customs'] : (isset($assetLines[(int)$line->getId()]) ? $accounts['fixed_assets'] ?? null : null) ?? $accounts[AccountingSettings::expenseKey($line->getCategory())],
+						amount: $business, net: $business - ($taxType === Booking::INPUT_TAX && $import === null ? $deductible : 0),
+						tax: $owed ? ExpenseCalculator::businessShare(abs($line->getOwedTax()), $line->getPrivatePercentE6()) : ($taxType === Booking::INPUT_TAX && $import === null ? $deductible : 0),
 						rateE6: $line->getVatRateE6(),
-						taxType: $owed ? Booking::OWED_TAX : $taxType, vatCase: $owed ? (string)$expense->getVatCase() : $case, deducted: $line->getOwedDeductible() !== 0,
+						taxType: $owed ? Booking::OWED_TAX : ($import !== null ? Booking::NO_TAX : $taxType),
+						vatCase: $owed ? (string)$expense->getVatCase() : ($import !== null ? 'import_vat_' . $import : $case), deducted: $line->getOwedDeductible() !== 0,
 					);
 				}
 				if ($private > 0) {
@@ -264,11 +267,17 @@ class BookingCollector {
 					taxType: Booking::NO_TAX, vatCase: 'standard', text: $expense->getSupplierName(),
 					reference: $expense->getReceiptNumber(), reversal: $reversal,
 				);
-			} elseif ($viaTransit($expense) && !$outsideBook($expense)) {
+				continue;
+			}
+			// Import VAT may count on another day than the rest
+			foreach ($outsideBook($expense) ? [] : $this->inputTax->shares($company, [$expense]) as $share) {
+				if ($share->getGrossTotal() === 0 || !$viaTransit($share)) {
+					continue;
+				}
 				$bookings[] = new Booking(
 					kind: 'cash', date: (string)$expense->getPaidOn(), number: (string)$expense->getNumber(),
-					account: $accounts['cash'], contraAccount: $accounts['cash_transit'], debit: $expense->getGrossTotal() < 0,
-					amount: abs($expense->getGrossTotal()), net: abs($expense->getGrossTotal()), tax: 0, rateE6: 0,
+					account: $accounts['cash'], contraAccount: $accounts['cash_transit'], debit: $share->getGrossTotal() < 0,
+					amount: abs($share->getGrossTotal()), net: abs($share->getGrossTotal()), tax: 0, rateE6: 0,
 					taxType: Booking::NO_TAX, vatCase: 'standard', text: $expense->getSupplierName(), reference: $expense->getReceiptNumber(),
 				);
 			}

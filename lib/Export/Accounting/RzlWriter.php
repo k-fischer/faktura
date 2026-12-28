@@ -29,7 +29,8 @@ use OCA\Faktura\Money\ScaledDecimal;
  * codes 14 (reverse charge on domestic supplies), 22 (small business) and
  * 13 (other tax-free supplies). VAT owed as the customer: services from abroad
  * code 1 with special code 05, without input tax 06; goods from the EU code 3,
- * without input tax with special code 04.
+ * without input tax with special code 04. Import VAT is booked to its own
+ * account with key 98 and code 4, for KZ 083 with special code 23 (example 34).
  */
 final class RzlWriter {
 	private const FIELDS = 41;
@@ -102,6 +103,8 @@ final class RzlWriter {
 		$sign = $b->reversal ? -1 : 1;
 		$keys = match (true) {
 			$b->taxType === Booking::INPUT_TAX => [self::rateKey($b->rateE6), '1', '0'],
+			$b->vatCase === 'import_vat_customs' => ['98', '4', '0'],
+			$b->vatCase === 'import_vat_account' => ['98', '4', '23'],
 			$b->taxType !== Booking::OWED_TAX => ['', '', ''],
 			$b->vatCase === OwedVat::GOODS_EU => [self::rateKey($b->rateE6), '3', $b->deducted ? '0' : '04'],
 			default => [self::rateKey($b->rateE6), '1', $b->deducted ? '05' : '06'],

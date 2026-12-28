@@ -61,7 +61,11 @@ final class SupplierMemory {
 				}
 			}
 		}
-		if ($guessed && count($current) <= 1) {
+		if ($guessed && count($current) <= 1 && ImportVat::isIn($lines)) {
+			// Duty, import VAT and fees are different every time: the lines of last time, with the amounts to fill in
+			$suggestion['lines'] = self::split($lines, null, null);
+			$suggestion['amountsAreGross'] = true;
+		} elseif ($guessed && count($current) <= 1) {
 			$total = $current[0]['amount'] ?? null;
 			$guessedRate = $current[0]['vatRate'] ?? '0';
 			$suggestion['lines'] = self::split($lines, is_string($total) ? $total : null, count($lines) === 1 && $guessedRate !== '0' ? $guessedRate : null);
@@ -115,7 +119,7 @@ final class SupplierMemory {
 				'description' => (string)($line->getDescription() ?? ''),
 				'privatePercent' => self::decimal($line->getPrivatePercentE6()),
 				'deductible' => $line->getDeductible() ?? true,
-			];
+			] + ($line->getImportVat() !== null ? ['importVat' => $line->getImportVat()] : []);
 		}
 		return $out;
 	}

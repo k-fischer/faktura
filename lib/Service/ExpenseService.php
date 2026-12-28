@@ -26,6 +26,7 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Expense\ImportVat;
 use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Validation\Validator;
@@ -201,7 +202,7 @@ class ExpenseService {
 				$input['lines'] = array_map(static fn (ExpenseLine $l): array => [
 					'category' => $l->getCategory(), 'description' => $l->getDescription(), 'vehicle' => $l->getVehicle(),
 					'amount' => ScaledDecimal::toString(($l->getNet() + $l->getTax()) * 10000), 'vatRate' => ScaledDecimal::toString($l->getVatRateE6()),
-					'deductible' => $l->getDeductible(), 'privatePercent' => ScaledDecimal::toString($l->getPrivatePercentE6()),
+					'deductible' => $l->getDeductible(), 'privatePercent' => ScaledDecimal::toString($l->getPrivatePercentE6()), 'importVat' => $l->getImportVat(),
 				], $stored);
 			}
 			$lines = $this->apply($userId, $expense, $input, $this->companies->find($companyId));
@@ -271,6 +272,9 @@ class ExpenseService {
 		}
 		if ($missing !== []) {
 			throw new FinalizationException('missing_data', 'Missing data: ' . implode(', ', $missing), $missing);
+		}
+		if ($expense->getServiceOn() === null && ImportVat::isIn($lines)) {
+			$expense->setServiceOn(substr((string)$expense->getReceiptDate(), 0, 10));
 		}
 		return [$expense, $lines];
 	}
@@ -489,7 +493,8 @@ class ExpenseService {
 			throw new ValidationException(['paidOn' => 'The last payment cannot be before a part payment.']);
 		}
 		if ($rest !== 0) {
-			if ($gross <= 0 || $rest < 0 || $rest >= $open) {
+			$ordinary = array_sum(array_map(static fn (ExpenseLine $l): int => $l->getImportVat() === null ? $l->getNet() + $l->getTax() : 0, $lines));
+			if ($gross <= 0 || $rest < 0 || $rest >= $open || ($discount && $rest > $ordinary)) {
 				throw new ValidationException(['amount' => 'Out of range']);
 			}
 			if (!$discount) {
@@ -656,7 +661,7 @@ class ExpenseService {
 	/**
 	 * The cash discount as an expense with negative amounts, split like the
 	 * expense: it lowers cost and input tax on the day of the payment (AT
-	 * § 16, DE § 17 UStG).
+	 * § 16, DE § 17 UStG). Import VAT was paid to the customs office and stays.
 	 *
 	 * @param list<ExpenseLine> $lines of the expense
 	 * @param int $rest cents, above 0
@@ -669,11 +674,12 @@ class ExpenseService {
 			$discount->{'set' . ucfirst($field)}($expense->{'get' . ucfirst($field)}());
 		}
 		$copies = [];
+		$total = array_sum(array_map(static fn (ExpenseLine $l): int => $l->getImportVat() === null ? $l->getNet() + $l->getTax() : 0, $lines));
 		$net = $tax = $deductible = $covered = $given = 0;
 		foreach ($lines as $line) {
 			// Rounded so that the parts add up to the discount
-			$covered += $line->getNet() + $line->getTax();
-			$part = (int)round($rest * $covered / $expense->getGrossTotal()) - $given;
+			$covered += $line->getImportVat() === null ? $line->getNet() + $line->getTax() : 0;
+			$part = (int)round($rest * $covered / $total) - $given;
 			$given += $part;
 			$split = $expense->getVatCase() !== null ? ['net' => -$part, 'tax' => 0] : ExpenseCalculator::split(-$part, $line->getVatRateE6(), true);
 			$copy = new ExpenseLine();
@@ -765,6 +771,7 @@ class ExpenseService {
 			$copy->setNet(-$line->getNet());
 			$copy->setVatRateE6($line->getVatRateE6());
 			$copy->setTax(-$line->getTax());
+			$copy->setImportVat($line->getImportVat());
 			$copy->setOwedTax(-$line->getOwedTax());
 			$copy->setOwedDeductible(-$line->getOwedDeductible());
 			$copy->setDeductible($line->getDeductible());
@@ -965,9 +972,6 @@ class ExpenseService {
 		if (array_key_exists('serviceOn', $input)) {
 			$e->setServiceOn($v->date('serviceOn'));
 		}
-		if ($e->getVatCase() === null) {
-			$e->setServiceOn(null);
-		}
 		$gross = $v->bool('amountsAreGross', true);
 
 		$path = $v->string('filePath', false, 4096);
@@ -996,6 +1000,7 @@ class ExpenseService {
 		$net = $tax = $total = $deductible = 0;
 		$rules = $this->countries->get($company->getCountryCode());
 		$noInputTax = $rules->getNoInputTaxCategories();
+		$importVat = array_keys($rules->getVatReturnForm()['importVatFields']);
 		// Bought while no VAT was charged: no input tax, also when it is entered later
 		$smallBusiness = $e->getReceiptDate() === null ? (bool)$company->getSmallBusiness() : TaxHistory::smallBusinessOn($company, substr($e->getReceiptDate(), 0, 10));
 		foreach (array_values($raw) as $i => $rawLine) {
@@ -1015,6 +1020,10 @@ class ExpenseService {
 			if ($private < 0 || $private > 100_000_000) {
 				$lv->addError('privatePercent', 'Out of range');
 			}
+			$import = $lv->oneOf('importVat', $importVat);
+			if ($import !== null && $e->getVatCase() !== null) {
+				$lv->addError('importVat', 'Import VAT comes from the customs office. It cannot be on an expense whose VAT you owe yourself.');
+			}
 			$vehicle = $lv->string('vehicle', false, VehicleService::MAX_PLATE);
 			if ($vehicle !== null && ($vehicle = $this->vehicles->plate($e->getCompanyId(), $vehicle)) === null) {
 				$lv->addError('vehicle', 'This vehicle is not in the list. Please add it first.');
@@ -1025,7 +1034,8 @@ class ExpenseService {
 			$line->setDescription($lv->string('description', false, 255));
 			$line->setDeductible($lv->bool('deductible', !isset($noInputTax[$category])));
 			$line->setPrivatePercentE6($private);
-			$line->setVatRateE6($rate);
+			$line->setVatRateE6($import !== null ? 0 : $rate);
+			$line->setImportVat($import);
 			$line->setVehicle($vehicle);
 			foreach ($lv->errors() as $field => $message) {
 				$v->addError('lines.' . $i . '.' . $field, $message);
@@ -1034,7 +1044,11 @@ class ExpenseService {
 				continue;
 			}
 			// The supplier charges no VAT, so what is paid is the net amount
-			$split = $e->getVatCase() !== null ? ['net' => $amount, 'tax' => 0, 'gross' => $amount] : ExpenseCalculator::split($amount, $rate, $gross);
+			$split = match (true) {
+				$e->getVatCase() !== null => ['net' => $amount, 'tax' => 0, 'gross' => $amount],
+				$import !== null => ['net' => 0, 'tax' => $amount, 'gross' => $amount],
+				default => ExpenseCalculator::split($amount, $rate, $gross),
+			};
 			if ($e->getVatCase() !== null) {
 				[$owed, $input] = OwedVat::of($amount, $rate, (bool)$line->getDeductible(), $private, $smallBusiness);
 				$line->setOwedTax($owed);
@@ -1054,6 +1068,9 @@ class ExpenseService {
 		$e->setGrossTotal($total);
 		$e->setDeductibleTax($deductible);
 		OwedVat::setTotals($e, $lines);
+		if ($e->getVatCase() === null && !ImportVat::isIn($lines)) {
+			$e->setServiceOn(null);
+		}
 		return $lines;
 	}
 
@@ -1105,11 +1122,12 @@ class ExpenseService {
 				$l->getCategory(), $l->getDescription(), $l->getNet(), $l->getVatRateE6(), $l->getTax(), (bool)$l->getDeductible(), $l->getPrivatePercentE6(),
 				// Only where there is one: hashes from before the vehicles stay valid
 				...($l->getVehicle() !== null ? [$l->getVehicle()] : []),
+				...($l->getImportVat() !== null ? ['import_vat' => $l->getImportVat()] : []),
 			], $lines),
 			// Likewise only where the company owes the VAT itself
 		] + ($e->getVatCase() === null ? [] : [
 			'vat_case' => $e->getVatCase(), 'service_on' => $e->getServiceOn(), 'owed_tax' => $e->getOwedTax(), 'owed_deductible' => $e->getOwedDeductible(),
 			'owed' => array_map(static fn (ExpenseLine $l): array => [$l->getOwedTax(), $l->getOwedDeductible()], $lines),
-		]);
+		]) + (ImportVat::isIn($lines) ? ['service_on' => $e->getServiceOn()] : []);
 	}
 }

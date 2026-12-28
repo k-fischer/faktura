@@ -72,7 +72,7 @@ class LateRecordMapper {
 				$qb->expr()->gte($column, $qb->createNamedParameter($from)), $qb->expr()->lte($column, $qb->createNamedParameter($until)),
 			);
 			$qb->andWhere(match ($kind) {
-				'expense', 'expense_payment', 'reversal' => $qb->expr()->orX($within('paid_on'), $within('receipt_date')),
+				'expense', 'expense_payment', 'reversal' => $qb->expr()->orX($within('paid_on'), $within('receipt_date'), $within('service_on')),
 				'payment' => $qb->expr()->lte($date, $qb->createNamedParameter($until)),
 				default => $within($date),
 			});

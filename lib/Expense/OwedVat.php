@@ -15,8 +15,8 @@ use OCA\Faktura\Db\ExpenseLine;
  * VAT the company owes itself as the customer: the supplier charges none, so
  * what is paid is the net amount (AT § 19 Abs. 1 second sentence and Art. 1
  * UStG 1994, DE §§ 13b and 1a UStG). Small businesses owe it too, but cannot
- * deduct it. Not covered: domestic reverse charge, import VAT, triangular
- * transactions and new vehicles.
+ * deduct it. Import VAT is no such case, see ImportVat. Not covered:
+ * domestic reverse charge, triangular transactions and new vehicles.
  */
 final class OwedVat {
 	public const SERVICE_EU = 'service_eu';

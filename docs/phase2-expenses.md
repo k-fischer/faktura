@@ -40,6 +40,7 @@ into the tax forms (AT: Beilage E 1a, DE: Anlage EÜR).
 | net, vat_rate_e6, tax | cents / rate ×10^6 |
 | deductible | input tax deductible (false for small businesses, receipts without VAT etc.) |
 | private_percent_e6 | private share that is not a business expense (e.g. phone 30 %) |
+| import_vat | `customs` or `account`: the line is import VAT, see below; otherwise null |
 
 Booking works like finalizing an invoice: one transaction assigns the number,
 freezes totals and hash, and writes the audit entry.
@@ -142,10 +143,38 @@ a VAT case (`vat_case`), `Expense/OwedVat`:
 - With the net method (AT) VAT that is not deductible counts with the expense.
   On an asset it is part of the cost.
 - Not covered: domestic reverse charge as the customer (construction, scrap …),
-  import VAT, triangular transactions, new vehicles, an expense paid in part
+  triangular transactions, new vehicles, an expense paid in part
   before the service (the day of the first payment counts for all of it).
 - Expenses from abroad without VAT and without a case are named in the VAT
   return. Booked expenses are not changed.
+
+### Import VAT
+
+On goods from outside the EU the customs office charges import VAT. It is on the
+receipt of the customs office or of the forwarder, usually beside duty and fees,
+so it is a line of its own (`import_vat`, `Expense/ImportVat`): net 0, the amount
+is the tax. Duty and fees are ordinary lines.
+
+| | AT (U 30) | DE (UStVA) |
+|---|---|---|
+| `customs`: paid to the customs office, also by a forwarder | 061 (§ 12 Abs. 1 Z 2 lit. a UStG 1994) | 62 (§ 15 Abs. 1 S. 1 Nr. 2 UStG) |
+| `account`: booked to the account at the tax office | 083 (§ 12 Abs. 1 Z 2 lit. b, § 26 Abs. 3 Z 2) | – |
+
+- The day is `service_on`, by default the receipt date: AT `customs` when the
+  customs office got the money, `account` the month of the import (§ 20 Abs. 2
+  Z 2, UStR 2000 Rz 1874c); DE when the import VAT arose. It does not matter
+  whether the expense is paid, also with taxation on payments received in
+  Austria: that rule is only for invoices of suppliers (§ 12 Abs. 1 Z 1). So
+  `InputTax` counts the import VAT of an expense apart from the rest.
+- With `account` the import VAT itself is paid with the other taxes. It is not
+  part of the amount payable of the VAT return, only its deduction is.
+- Taken back in a later period, the form in Austria gets it in 067.
+- A cash discount does not lower it.
+- Small businesses cannot deduct it, it is part of the expense. On a fixed asset
+  it is offered to the asset register as a line of its own, because the goods
+  are on the invoice of the supplier.
+- Not covered: the correction of deducted import VAT of an asset after a change
+  between small business and VAT (it has to be calculated by hand).
 
 ### Reversal
 

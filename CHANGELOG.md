@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Customers: separate e-mail address for invoices and reminders (#295)
 - Send by e-mail: add more attachments from Files or from the computer (#296)
 - Expenses: VAT owed as the customer, for services from abroad and goods from the EU (#301)
+- Expenses: import VAT on goods from outside the EU (#303)
 
 ## [0.14.0] - 2026-12-28
 

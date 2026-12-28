@@ -54,7 +54,7 @@ use OCP\AppFramework\Db\Entity;
  * @method void setDeductibleTax(int $deductibleTax)
  * @method ?string getVatCase() OwedVat::CASES: the company owes the VAT itself; null: it does not
  * @method void setVatCase(?string $vatCase)
- * @method ?string getServiceOn() "Y-m-d", last day of the service or delivery, only with a VAT case; null: receipt date
+ * @method ?string getServiceOn() "Y-m-d", last day of the service or delivery with a VAT case, day of the import with import VAT; null: receipt date
  * @method void setServiceOn(?string $serviceOn)
  * @method int getOwedTax() VAT the company owes itself, not part of the totals, cents
  * @method void setOwedTax(int $owedTax)
@@ -128,6 +128,8 @@ class Expense extends Entity implements \JsonSerializable {
 
 	/** Only set by Service\ExpenseParts, never stored: the share of one payment, and its lines */
 	public bool $isPart = false;
+	/** Only set by ImportVat::share(): the import VAT of the expense without the rest */
+	public bool $isImportVat = false;
 	/** @var ?list<ExpenseLine> */
 	public ?array $lines = null;
 	/** Cents still to pay, set for lists of unpaid expenses */

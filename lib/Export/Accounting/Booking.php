@@ -31,7 +31,7 @@ final class Booking {
 	 * @param bool $revenue the contra account is a revenue account (cash income)
 	 * @param bool $creditNote the payment or discount belongs to a credit note (RZL: open item of its own)
 	 * @param string $taxType output | input | owed | none
-	 * @param string $vatCase standard | ic_supply | export | rc_eu | rc_domestic | small_business | exempt | zero_rate | not_taxable | non_deductible; for owed tax a case of OwedVat
+	 * @param string $vatCase standard | ic_supply | export | rc_eu | rc_domestic | small_business | exempt | zero_rate | not_taxable | non_deductible | import_vat_customs | import_vat_account; for owed tax a case of OwedVat
 	 * @param bool $deducted owed tax is input tax at the same time
 	 */
 	public function __construct(

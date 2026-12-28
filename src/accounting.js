@@ -63,6 +63,8 @@ function baseLabel(key) {
 		cash_transit: t('faktura', 'Cash in transit (cash book)'),
 		cash_surplus: t('faktura', 'Cash surplus (cash count)'),
 		cash_shortage: t('faktura', 'Cash shortage (cash count)'),
+		import_vat_customs: t('faktura', 'Import VAT paid to the customs office'),
+		import_vat_account: t('faktura', 'Import VAT booked to the account at the tax office (KZ 083)'),
 	}[key] ?? key
 }
 

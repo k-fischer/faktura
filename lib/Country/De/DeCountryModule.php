@@ -13,6 +13,7 @@ use OCA\Faktura\Asset\InputTaxCorrection;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\InvoiceData;
+use OCA\Faktura\Expense\ImportVat;
 use OCA\Faktura\Expense\OwedVat;
 
 /**
@@ -80,6 +81,7 @@ final class DeCountryModule extends AbstractCountryModule {
 				'84' => 'Kz 84/85 Andere Leistungen, für die der Leistungsempfänger die Steuer schuldet (§ 13b Abs. 2 UStG)',
 				'66' => 'Kz 66 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
 				'61' => 'Kz 61 Vorsteuerbeträge aus dem innergemeinschaftlichen Erwerb',
+				'62' => 'Kz 62 Entstandene Einfuhrumsatzsteuer (§ 15 Abs. 1 Satz 1 Nr. 2 UStG)',
 				'67' => 'Kz 67 Vorsteuerbeträge aus Leistungen im Sinne des § 13b UStG',
 				'64' => 'Kz 64 Berichtigung des Vorsteuerabzugs (§ 15a UStG; + zusätzlich abziehbar, − zurückzuzahlen)',
 				'83' => 'Kz 83 Umsatzsteuer-Vorauszahlung (+) / Überschuss (−)',
@@ -94,6 +96,7 @@ final class DeCountryModule extends AbstractCountryModule {
 			'invoiceDateFields' => ['41', '21'],
 			'inputTaxField' => '66',
 			'inputTaxCorrectionField' => '64',
+			'importVatFields' => [ImportVat::CUSTOMS => '62'],
 			'payableField' => '83',
 			'owedInputFields' => [OwedVat::SERVICE_EU => '67', OwedVat::SERVICE_NON_EU => '67', OwedVat::GOODS_EU => '61'],
 			'owedTotalFields' => [],
@@ -107,7 +110,7 @@ final class DeCountryModule extends AbstractCountryModule {
 		$lines = match (true) {
 			$year === 2025 => ['81' => '22', '86' => '25', '87' => '28', '41' => '38', '43' => '41', '236' => '48', '60' => '70', '21' => '74', '45' => '75', '66' => '79', '64' => '100 und 102', '359' => '100 und 102', '83' => '118', '50' => '78'],
 			$year === 2026, $year === 2027 => ['81' => '24', '86' => '27', '87' => '30', '41' => '42', '43' => '45', '236' => '53', '60' => '76', '21' => '80', '45' => '81', '66' => '85', '64' => '106 und 108', '359' => '106 und 108', '83' => '124',
-				'89' => '57', '93' => '58', '46' => '71', '84' => '73', '61' => '86', '67' => '89'],
+				'89' => '57', '93' => '58', '46' => '71', '84' => '73', '61' => '86', '62' => '87', '67' => '89'],
 			default => [],
 		};
 		$fields = [
@@ -128,6 +131,7 @@ final class DeCountryModule extends AbstractCountryModule {
 			'46' => 'Kz 846/847 Sonstige Leistungen eines im übrigen Gemeinschaftsgebiet ansässigen Unternehmers (§ 13b Abs. 1 UStG)',
 			'84' => 'Kz 877/878 Andere Leistungen, für die der Leistungsempfänger die Steuer schuldet (§ 13b Abs. 2 UStG)',
 			'61' => 'Kz 761 Vorsteuerbeträge aus dem innergemeinschaftlichen Erwerb',
+			'62' => 'Kz 762 Entstandene Einfuhrumsatzsteuer (§ 15 Abs. 1 Satz 1 Nr. 2 UStG)',
 			'67' => 'Kz 467 Vorsteuerbeträge aus Leistungen im Sinne des § 13b UStG',
 			'66' => 'Kz 320 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
 			'64' => 'Kz 357 Berichtigung des Vorsteuerabzugs (§ 15a UStG): nachträglich abziehbar',

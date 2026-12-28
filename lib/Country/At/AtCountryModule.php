@@ -14,6 +14,7 @@ use OCA\Faktura\Asset\InputTaxCorrection;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\InvoiceData;
+use OCA\Faktura\Expense\ImportVat;
 use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Money\Money;
 
@@ -113,6 +114,8 @@ final class AtCountryModule extends AbstractCountryModule {
 				'088' => 'KZ 088 Innergemeinschaftliche Erwerbe 19 % (Jungholz und Mittelberg)',
 				'090' => 'KZ 090 Sonstige Berichtigungen (Minderungen über den Umsatz des Steuersatzes hinaus)',
 				'060' => 'KZ 060 Gesamtbetrag der Vorsteuern',
+				'061' => 'KZ 061 Vorsteuern betreffend die entrichtete Einfuhrumsatzsteuer (§ 12 Abs. 1 Z 2 lit. a UStG)',
+				'083' => 'KZ 083 Vorsteuern betreffend die geschuldete, auf dem Abgabenkonto verbuchte Einfuhrumsatzsteuer (§ 12 Abs. 1 Z 2 lit. b UStG)',
 				'065' => 'KZ 065 Vorsteuern aus dem innergemeinschaftlichen Erwerb',
 				'066' => 'KZ 066 Vorsteuern betreffend die Steuerschuld gemäß § 19 Abs. 1 zweiter Satz UStG',
 				'067' => 'KZ 067 Berichtigung der Vorsteuer gemäß § 16 UStG',
@@ -126,6 +129,7 @@ final class AtCountryModule extends AbstractCountryModule {
 			'invoiceDateFields' => ['017'],
 			'inputTaxField' => '060',
 			'inputTaxCorrectionField' => '063',
+			'importVatFields' => [ImportVat::CUSTOMS => '061', ImportVat::ACCOUNT => '083'],
 			'payableField' => '095',
 			'smallBusinessField' => '016',
 			'owedInputFields' => [OwedVat::SERVICE_EU => '066', OwedVat::SERVICE_NON_EU => '066', OwedVat::GOODS_EU => '065'],
