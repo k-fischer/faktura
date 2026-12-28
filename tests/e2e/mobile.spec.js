@@ -45,6 +45,14 @@ for (const view of views) {
 	})
 }
 
+test('the page of a customer fits the screen', async ({ page }) => {
+	await page.goto(app + '#/customers')
+	await page.getByRole('link', { name: 'Kunde GmbH' }).click()
+	await expect(page.locator('.customer-page table')).toBeVisible()
+	const overflow = await page.locator('#app-content-vue').evaluate((el) => el.scrollWidth - el.clientWidth)
+	expect(overflow).toBeLessThanOrEqual(1)
+})
+
 test('lists are cards with a label per value', async ({ page }) => {
 	await page.goto(app + '#/invoices')
 	const cell = page.locator('table.fk-stack tbody tr').first().locator('td[data-label="Kunde"]')

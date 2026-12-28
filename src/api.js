@@ -218,6 +218,7 @@ export const api = {
 	},
 	customers: {
 		list: (companyId, q, archived = false) => request('get', `/companies/${companyId}/customers`, undefined, { q, archived }),
+		get: (companyId, id) => request('get', `/companies/${companyId}/customers/${id}`),
 		create: (companyId, data) => request('post', `/companies/${companyId}/customers`, data),
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/customers/${id}`, data),
 		remove: (companyId, id) => request('delete', `/companies/${companyId}/customers/${id}`),
@@ -225,7 +226,7 @@ export const api = {
 		vies: (companyId, id) => request('post', `/companies/${companyId}/customers/${id}/vies`),
 	},
 	documents: {
-		list: (companyId, type, status) => request('get', `/companies/${companyId}/documents`, undefined, { type, status }),
+		list: (companyId, type, status, customerId) => request('get', `/companies/${companyId}/documents`, undefined, { type, status, customerId }),
 		get: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}`),
 		create: (companyId, data) => request('post', `/companies/${companyId}/documents`, data),
 		// "revision" as read: the server refuses with the code "changed" if the draft is another one by now

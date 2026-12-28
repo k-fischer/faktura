@@ -4,15 +4,17 @@
 -->
 
 <template>
-	<div class="document-list">
+	<div class="document-list" :class="{ 'document-list--embedded': customer }">
 		<div class="document-list__header">
-			<h2>{{ texts.title }}</h2>
+			<component :is="customer ? 'h3' : 'h2'" class="document-list__title">
+				{{ texts.title }}
+			</component>
 			<NcTextField
 				v-if="rows.length > 0"
 				v-model="search"
 				class="document-list__search"
 				:label="t('faktura', 'Search')"
-				:placeholder="t('faktura', 'Number, customer, amount')"
+				:placeholder="customer ? t('faktura', 'Number, amount') : t('faktura', 'Number, customer, amount')"
 				trailingButtonIcon="close"
 				:showTrailingButton="search !== ''"
 				@trailingButtonClick="search = ''" />
@@ -50,14 +52,14 @@
 			<template #icon>
 				<NcIconSvgWrapper :path="kind === 'invoices' ? mdiFileDocumentOutline : mdiFileDocumentEditOutline" />
 			</template>
-			<template v-if="!isViewer && kind !== 'orders'" #action>
+			<template v-if="!isViewer && !customer && kind !== 'orders'" #action>
 				<NcButton variant="primary" @click="create(DOCUMENT_TYPES[kind][0])">
 					{{ kind === 'quotes' ? t('faktura', 'Write the first quote') : t('faktura', 'Write the first invoice') }}
 				</NcButton>
 			</template>
 		</NcEmptyContent>
 		<template v-else>
-			<div v-if="kind === 'invoices'" class="document-list__kpis">
+			<div v-if="hasInvoices" class="document-list__kpis">
 				<div class="kpi">
 					<span>{{ severalYears ? t('faktura', 'Open, all years') : t('faktura', 'Open') }}</span>
 					<strong>{{ money(sums.open) }}</strong>
@@ -83,7 +85,7 @@
 					{{ chip.label }}<span v-if="chip.count" class="chip__count">{{ chip.count }}</span>
 				</button>
 			</div>
-			<p v-if="severalYears && ALL_YEARS.includes(filter)" class="muted">
+			<p v-if="severalYears && year?.value && ALL_YEARS.includes(filter)" class="muted">
 				{{ t('faktura', 'Invoices of all years are shown here, whatever year is chosen.') }}
 			</p>
 			<p v-if="visible.length === 0" class="document-list__none">
@@ -94,15 +96,17 @@
 					<thead>
 						<tr>
 							<th>{{ t('faktura', 'No.') }}</th>
-							<th>{{ t('faktura', 'Customer') }}</th>
+							<th v-if="!customer">
+								{{ t('faktura', 'Customer') }}
+							</th>
 							<th>{{ t('faktura', 'Date') }}</th>
 							<th v-if="kind !== 'orders'">
-								{{ kind === 'invoices' ? t('faktura', 'Due') : t('faktura', 'Valid until') }}
+								{{ deadlineLabel }}
 							</th>
 							<th class="num">
 								{{ t('faktura', 'Total') }}
 							</th>
-							<th v-if="kind === 'invoices'" class="num">
+							<th v-if="hasInvoices" class="num">
 								{{ t('faktura', 'Open') }}
 							</th>
 							<th>{{ t('faktura', 'Status') }}</th>
@@ -110,22 +114,22 @@
 						</tr>
 					</thead>
 					<tbody>
-						<tr v-for="row in visible" :key="row.id" @click="$emit('open', row.id)">
+						<tr v-for="row in visible" :key="row.id" @click="$emit('open', row.id, row.type)">
 							<td>
-								<a :href="'#/' + kind + '/' + row.id" @click.prevent>{{ row.number ?? t('faktura', 'Draft') }}</a>
-								<span v-if="row.prepayment || row.type === 'credit_note' || kind === 'orders'" class="document-list__detail">{{ row.prepayment ? t('faktura', 'Down payment invoice') : typeLabel(row.type) }}</span>
+								<a :href="'#/' + viewOf(row.type) + '/' + row.id" @click.prevent>{{ row.number ?? t('faktura', 'Draft') }}</a>
+								<span v-if="row.prepayment || row.type === 'credit_note' || kind === 'orders' || customer" class="document-list__detail">{{ row.prepayment ? t('faktura', 'Down payment invoice') : typeLabel(row.type) }}</span>
 							</td>
-							<td class="document-list__customer">
+							<td v-if="!customer" class="document-list__customer">
 								{{ row.customerName ?? '' }}
 							</td>
 							<td>{{ formatDate(row.issueDate) }}</td>
 							<td v-if="kind !== 'orders'">
-								{{ kind === 'quotes' ? formatDate(row.validUntil) : row.status === 'final' && row.type === 'invoice' ? formatDate(row.dueDate) : '' }}
+								{{ row.type === 'quote' ? formatDate(row.validUntil) : row.status === 'final' && row.type === 'invoice' ? formatDate(row.dueDate) : '' }}
 							</td>
 							<td class="num">
 								{{ money(row.grossTotal, row.currency) }}
 							</td>
-							<td v-if="kind === 'invoices'" class="num">
+							<td v-if="hasInvoices" class="num">
 								{{ row.type === 'invoice' && row.status === 'final' ? money(openCents(row), row.currency) : '' }}
 							</td>
 							<td>
@@ -150,7 +154,7 @@
 									<NcActionButton v-if="!isViewer && row.status === 'draft'" :disabled="busy" @click="removeDraft(row)">
 										{{ t('faktura', 'Delete draft') }}
 									</NcActionButton>
-									<NcActionButton @click="$emit('open', row.id)">
+									<NcActionButton @click="$emit('open', row.id, row.type)">
 										{{ t('faktura', 'Open') }}
 									</NcActionButton>
 								</NcActions>
@@ -181,7 +185,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { api, errorText } from '../api.js'
 import { confirmAction } from '../confirm.js'
-import { DOCUMENT_TYPES, formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
+import { DOCUMENT_TYPES, formatDate, listStatus, localToday, openCents, statusLabel, typeLabel, viewOf } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
 import { SMALL_BUSINESS_CARD, smallBusinessText } from '../smallBusiness.js'
@@ -189,15 +193,29 @@ import { currentCompany, isViewer } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
-	/** "invoices" (invoices and credit notes), "quotes" or "orders" (order confirmations and delivery notes) */
+	/** "invoices" (invoices and credit notes), "quotes", "orders" (order confirmations and delivery notes) or "all" */
 	kind: { type: String, required: true },
+	/** Only the documents of this customer, as part of the customer's page */
+	customer: { type: Object, default: null },
 })
 
 const emit = defineEmits(['open'])
 
 const isMobile = useIsMobile()
 
+const hasInvoices = computed(() => ['invoices', 'all'].includes(props.kind))
+const deadlineLabel = computed(() => ({
+	invoices: t('faktura', 'Due'),
+	quotes: t('faktura', 'Valid until'),
+	all: t('faktura', 'Due / valid until'),
+}[props.kind]))
+
 const texts = computed(() => ({
+	all: {
+		title: t('faktura', 'Documents'),
+		empty: t('faktura', 'No documents yet'),
+		hint: t('faktura', 'Quotes, orders and invoices for this customer appear here.'),
+	},
 	quotes: {
 		title: t('faktura', 'Quotes'),
 		empty: t('faktura', 'No quotes yet'),
@@ -236,6 +254,9 @@ const year = ref(null)
 const today = ref(localToday())
 /** New invoices have their button at the top of the navigation, which is closed on phones and small windows */
 const newTypes = computed(() => {
+	if (props.customer) {
+		return props.customer.archived ? [] : ['quote', 'invoice']
+	}
 	if (props.kind !== 'invoices') {
 		return DOCUMENT_TYPES[props.kind]
 	}
@@ -273,11 +294,15 @@ function rowsFor(key) {
 const rareChips = computed(() => [['overpaid', t('faktura', 'Overpaid')], ['written_off', t('faktura', 'Written off')]]
 	.filter(([key]) => filter.value === key || rowsFor(key).length > 0))
 
+/** With all types in one list: one filter for each kind there is */
+const kindChips = computed(() => [['quotes', t('faktura', 'Quotes')], ['orders', t('faktura', 'Orders')], ['invoices', t('faktura', 'Invoices')]]
+	.filter(([key]) => props.kind === 'all' && (filter.value === key || rowsFor(key).length > 0)))
+
 const chipDefs = computed(() => props.kind === 'quotes'
 	? [['all', t('faktura', 'All')], ['draft', statusLabel('draft')], ['sent', statusLabel('sent')], ['accepted', statusLabel('accepted')], ['rejected', statusLabel('rejected')]]
 	: props.kind === 'orders'
 		? [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['sent', statusLabel('sent')]]
-		: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')], ...rareChips.value])
+		: [['all', t('faktura', 'All')], ...kindChips.value, ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')], ...rareChips.value])
 
 /**
  * @param {object} row decorated row
@@ -286,6 +311,9 @@ const chipDefs = computed(() => props.kind === 'quotes'
 function matches(row, key) {
 	if (key === 'all') {
 		return true
+	}
+	if (DOCUMENT_TYPES[key]) {
+		return DOCUMENT_TYPES[key].includes(row.type)
 	}
 	if (key === 'open') {
 		return ['open', 'partial', 'overdue'].includes(row.listStatus.key)
@@ -302,7 +330,7 @@ function matches(row, key) {
 const chips = computed(() => chipDefs.value.map(([value, label]) => ({
 	value,
 	label,
-	count: value === 'all' || value === 'paid' || value === 'accepted' || value === 'rejected' ? 0 : rowsFor(value).length,
+	count: DOCUMENT_TYPES[value] || value === 'all' || value === 'paid' || value === 'accepted' || value === 'rejected' ? 0 : rowsFor(value).length,
 })))
 
 const visible = computed(() => {
@@ -343,7 +371,8 @@ async function load() {
 	today.value = localToday()
 	loadSmallBusiness()
 	try {
-		const result = await api.documents.list(props.companyId, DOCUMENT_TYPES[props.kind].join(','))
+		const types = DOCUMENT_TYPES[props.kind] ?? Object.values(DOCUMENT_TYPES).flat()
+		const result = await api.documents.list(props.companyId, types.join(','), undefined, props.customer?.id)
 		if (id === requestId) {
 			rows.value = result
 		}
@@ -372,8 +401,9 @@ async function loadSmallBusiness() {
 /** @param {string} type document type */
 async function create(type) {
 	try {
-		const doc = await api.documents.create(props.companyId, { type, lines: [] })
-		emit('open', doc.id)
+		const forCustomer = props.customer ? { customerId: props.customer.id, buyerReference: props.customer.buyerReference } : {}
+		const doc = await api.documents.create(props.companyId, { type, lines: [], ...forCustomer })
+		emit('open', doc.id, type)
 	} catch (e) {
 		error.value = errorText(e)
 	}
@@ -407,7 +437,7 @@ async function markPaid(row) {
 async function copy(row) {
 	busy.value = true
 	try {
-		emit('open', (await api.documents.copy(props.companyId, row.id)).id)
+		emit('open', (await api.documents.copy(props.companyId, row.id)).id, row.type)
 	} catch (e) {
 		showError(errorText(e))
 	} finally {
@@ -437,7 +467,7 @@ async function removeDraft(row) {
 	}
 }
 
-watch(() => [props.companyId, props.kind], () => {
+watch(() => [props.companyId, props.kind, props.customer?.id], () => {
 	rows.value = []
 	filter.value = 'all'
 	search.value = ''
@@ -445,7 +475,8 @@ watch(() => [props.companyId, props.kind], () => {
 })
 onMounted(() => {
 	const current = today.value.slice(0, 4)
-	year.value = { value: current, label: current }
+	// Everything about a customer at a glance, the other lists start with the current year
+	year.value = props.customer ? years.value[0] : { value: current, label: current }
 	load()
 })
 </script>
@@ -456,6 +487,10 @@ onMounted(() => {
 	padding: 16px 24px 48px 56px;
 }
 
+.document-list--embedded {
+	padding: 0;
+}
+
 .document-list__header {
 	display: flex;
 	flex-wrap: wrap;
@@ -464,7 +499,7 @@ onMounted(() => {
 	margin-bottom: 16px;
 }
 
-.document-list__header h2 {
+.document-list__title {
 	margin: 0 auto 0 0;
 }
 

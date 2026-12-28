@@ -66,6 +66,23 @@ describe('App', () => {
 		expect(wrapper.text()).toContain('1010 Wien')
 	})
 
+	it('returns to the customer whose document was opened', async () => {
+		api.companies.list.mockResolvedValue([{ id: 7, name: 'Muster IT', countryCode: 'AT', currency: 'EUR', role: 'owner' }])
+		api.companies.options.mockResolvedValue({ vatRates: [], units: {} })
+		window.location.hash = '#/customers/3'
+		const wrapper = shallowMount(App, { global: { stubs: { NcContent: { template: '<div><slot /></div>' }, NcAppContent: { template: '<div><slot /></div>' } } } })
+		await flushPromises()
+		wrapper.findComponent({ name: 'CustomerPage' }).vm.$emit('open', 12, 'quote')
+		await flushPromises()
+		expect(window.location.hash).toBe('#/quotes/12')
+		const editor = wrapper.findComponent({ name: 'DocumentEditor' })
+		expect(editor.props('backLabel')).toBe('Customer')
+		editor.vm.$emit('close')
+		await flushPromises()
+		expect(window.location.hash).toBe('#/customers/3')
+		expect(wrapper.findComponent({ name: 'CustomerPage' }).props('id')).toBe(3)
+	})
+
 	it('opens the bank view for a transaction, not a document with its number', async () => {
 		api.companies.list.mockResolvedValue([{ id: 7, name: 'Muster IT', countryCode: 'AT', currency: 'EUR', role: 'owner' }])
 		api.companies.options.mockResolvedValue({ vatRates: [], units: {} })
@@ -107,7 +124,7 @@ describe('App', () => {
 		api.documents.list.mockResolvedValue([{ id: 3, type: 'invoice', status: 'final', number: 'RE-2026-0001', customerName: 'Beispiel GmbH', issueDate: `${year}-01-01`, dueDate: `${year}-12-23`, grossTotal: 198000, netTotal: 165000, paidTotal: 0, paymentStatus: 'open', currency: 'EUR' }])
 		const wrapper = mountApp()
 		await flushPromises()
-		expect(api.documents.list).toHaveBeenCalledWith(7, 'invoice,credit_note')
+		expect(api.documents.list).toHaveBeenCalledWith(7, 'invoice,credit_note', undefined, undefined)
 		expect(wrapper.text()).toContain('RE-2026-0001')
 		expect(wrapper.text()).toContain('Company settings')
 		expect(wrapper.text()).toMatch(/1[.,]980[.,]00 EUR/)

@@ -55,7 +55,7 @@ describe('DocumentList', () => {
 		await button(wide).trigger('click')
 		await flushPromises()
 		expect(api.documents.create).toHaveBeenCalledWith(1, { type: 'invoice', lines: [] })
-		expect(wide.emitted('open')).toEqual([[9]])
+		expect(wide.emitted('open')).toEqual([[9, 'invoice']])
 		mobile.value = false
 	})
 
@@ -74,6 +74,30 @@ describe('DocumentList', () => {
 		expect(wrapper.find('tbody').text()).toContain('RE-OLD')
 		expect(wrapper.find('tbody').text().replace(',', '.')).toContain('30.00 EUR')
 		expect(wrapper.find('tbody').text()).not.toContain('RE-1')
+	})
+
+	it('lists every kind of document of one customer, of all years', async () => {
+		const customer = { id: 4, name: 'Huber GmbH', buyerReference: '04011000-1' }
+		const quote = { id: 3, type: 'quote', status: 'sent', number: 'AN-1', grossTotal: 20000, netTotal: 20000, currency: 'EUR', issueDate: year + '-01-01', validUntil: '2999-01-01' }
+		api.documents.list.mockResolvedValue([quote, invoice(), lastYear])
+		const wrapper = mount(DocumentList, { props: { companyId: 1, kind: 'all', customer } })
+		await flushPromises()
+		expect(api.documents.list).toHaveBeenCalledWith(1, 'quote,order_confirmation,delivery_note,invoice,credit_note', undefined, 4)
+		expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+		expect(wrapper.findAll('.kpi strong').map((k) => k.text().replace(',', '.'))).toEqual(['600.00 EUR', '500.00 EUR', '200.00 EUR'])
+		expect(wrapper.findAll('.chip').map((c) => c.text())).not.toContain('Orders')
+		await wrapper.findAll('.chip').find((c) => c.text() === 'Quotes').trigger('click')
+		expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+		expect(wrapper.find('tbody a').attributes('href')).toBe('#/quotes/3')
+		await wrapper.find('tbody tr').trigger('click')
+		expect(wrapper.emitted('open')).toEqual([[3, 'quote']])
+
+		api.documents.create.mockResolvedValue({ id: 9 })
+		await wrapper.findAll('button').find((b) => b.text() === 'New invoice').trigger('click')
+		await flushPromises()
+		expect(api.documents.create).toHaveBeenCalledWith(1, { type: 'invoice', lines: [], customerId: 4, buyerReference: '04011000-1' })
+		await wrapper.setProps({ customer: { ...customer, archived: true } })
+		expect(wrapper.findAll('button').some((b) => b.text() === 'New invoice')).toBe(false)
 	})
 
 	it('asks before a draft is deleted', async () => {

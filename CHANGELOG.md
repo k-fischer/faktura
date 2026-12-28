@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Customers: a page per customer with contact details and all documents (#297)
+
 ## [0.14.0] - 2026-12-28
 
 **Please note when updating**

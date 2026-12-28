@@ -44,9 +44,12 @@
 					v-for="row in rows"
 					:key="row.id"
 					:class="{ archived: row.archived }"
-					@click="edit(row)">
+					@click="opensPage ? $emit('open', row.id) : edit(row)">
 					<td v-for="col in columns" :key="col.key" :class="{ num: col.numeric }">
-						{{ col.format ? col.format(row) : row[col.key] }}
+						<a v-if="opensPage && col.key === 'name'" :href="pageHref(row.id)" @click.prevent>{{ row.name }}</a>
+						<template v-else>
+							{{ col.format ? col.format(row) : row[col.key] }}
+						</template>
 					</td>
 					<td class="actions" @click.stop>
 						<NcActions v-if="!isViewer">
@@ -132,7 +135,13 @@ const props = defineProps({
 	importOptions: { type: Object, default: () => ({}) },
 	/** (entry) => { title, subtitle } for the dialog header */
 	preview: { type: Function, default: (entry) => ({ title: entry.name ?? '', subtitle: '' }) },
+	/** (id) => address of the entry's own page; a click then opens that ("open") instead of the edit dialog */
+	pageHref: { type: Function, default: null },
 })
+
+defineEmits(['open'])
+
+const opensPage = computed(() => props.pageHref !== null)
 
 const rows = ref([])
 /** Nothing is listed, but there are archived entries */
@@ -325,6 +334,10 @@ async function remove(row) {
 
 .master-data__table td:first-child {
 	white-space: nowrap;
+}
+
+.master-data__table td a {
+	color: inherit;
 }
 
 .master-data__table tbody tr {

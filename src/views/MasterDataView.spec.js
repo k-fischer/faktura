@@ -52,6 +52,15 @@ describe('MasterDataView', () => {
 		expect(wrapper.text()).not.toContain('There are only archived entries')
 	})
 
+	it('opens the page of an entry that has one, instead of the dialog', async () => {
+		const wrapper = await open()
+		await wrapper.setProps({ pageHref: (id) => '#/things/' + id })
+		expect(wrapper.find('tbody a').attributes('href')).toBe('#/things/4')
+		await wrapper.find('tbody tr').trigger('click')
+		expect(wrapper.emitted('open')).toEqual([[4]])
+		expect(wrapper.findComponent({ name: 'EntityDialog' }).exists()).toBe(false)
+	})
+
 	it('offers a viewer nothing to save', async () => {
 		const wrapper = await open('viewer')
 		await wrapper.find('tbody tr').trigger('click')
