@@ -107,7 +107,12 @@ final class RzlWriter {
 			$b->vatCase === 'import_vat_account' => ['98', '4', '23'],
 			$b->taxType !== Booking::OWED_TAX => ['', '', ''],
 			$b->vatCase === OwedVat::GOODS_EU => [self::rateKey($b->rateE6), '3', $b->deducted ? '0' : '04'],
-			default => [self::rateKey($b->rateE6), '1', $b->deducted ? '05' : '06'],
+			default => [self::rateKey($b->rateE6), '1', match ($b->vatCase) {
+				OwedVat::CONSTRUCTION => $b->deducted ? '15' : '16',
+				OwedVat::COLLATERAL => $b->deducted ? '24' : '25',
+				OwedVat::SCRAP => $b->deducted ? '26' : '27',
+				default => $b->deducted ? '05' : '06',
+			}],
 		};
 		$text2 = $b->kind === 'private' ? 'Privatanteil' : (string)($b->reference ?? '');
 		return [

@@ -118,6 +118,13 @@ final class OwedVatTest extends TestCase {
 		yield 'AT goods, small business' => ['AT', true, 'goods_eu', '20', ['070' => [10000, 0], '072' => [10000, 2000], '095' => [0, 2000]]];
 		yield 'DE service from the EU' => ['DE', false, 'service_eu', '19', [46 => [10000, 1900], 67 => [0, 1900]]];
 		yield 'DE service from outside, small business' => ['DE', true, 'service_non_eu', '19', [84 => [10000, 1900], 83 => [0, 1900]]];
+		yield 'AT construction' => ['AT', false, 'construction', '20', ['048' => [0, 2000], '082' => [0, 2000]]];
+		yield 'AT construction, small business' => ['AT', true, 'construction', '20', ['048' => [0, 2000], '095' => [0, 2000]]];
+		yield 'AT scrap' => ['AT', false, 'scrap', '20', ['032' => [0, 2000], '089' => [0, 2000]]];
+		yield 'AT mobile phones' => ['AT', false, 'devices', '20', ['057' => [0, 2000], '066' => [0, 2000]]];
+		yield 'AT collateral' => ['AT', false, 'collateral', '20', ['044' => [0, 2000], '087' => [0, 2000]]];
+		yield 'DE construction' => ['DE', false, 'construction', '19', [84 => [10000, 1900], 67 => [0, 1900]]];
+		yield 'DE cleaning, small business' => ['DE', true, 'cleaning', '19', [84 => [10000, 1900], 83 => [0, 1900]]];
 		yield 'DE goods' => ['DE', false, 'goods_eu', '7', [93 => [10000, 700], 61 => [0, 700]]];
 	}
 
@@ -134,6 +141,22 @@ final class OwedVatTest extends TestCase {
 		// The discount lowers both in the month of the payment; the form takes no negative amounts
 		Server::get(ExpenseService::class)->pay(self::USER, $this->companyId, (int)$e->getId(), ['paidOn' => $this->today, 'amount' => '95', 'discount' => true]);
 		self::assertEquals(['090' => [0, -100], '067' => [0, -100]], $this->fields());
+	}
+
+	/** AT § 19 Abs. 2 Z 1 UStG: within the country an invoice after the month of the service postpones it. */
+	public function testDomesticReverseChargeWithALaterInvoice(): void {
+		$this->company('AT');
+		$before = LocalClock::date('Y-m-t', 'first day of last month');
+		$this->expense(['vatRate' => '20', 'category' => 'subcontractors'], ['vatCase' => 'construction', 'supplierCountry' => 'AT', 'supplierVatId' => 'ATU87654321', 'serviceOn' => $before]);
+		self::assertSame([], $this->fields($before));
+		self::assertEquals(['048' => [0, 2000], '082' => [0, 2000]], $this->fields());
+	}
+
+	public function testCasesOfTheOtherCountryAreRefused(): void {
+		$this->company('AT');
+		$this->draft(['vatRate' => '20'], ['vatCase' => 'scrap']);
+		$this->expectException(ValidationException::class);
+		$this->draft(['vatRate' => '20'], ['vatCase' => 'metals']);
 	}
 
 	public function testUnpaidExpenseReversed(): void {

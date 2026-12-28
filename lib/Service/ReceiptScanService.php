@@ -302,7 +302,7 @@ class ReceiptScanService {
 	}
 
 	/**
-	 * E-invoice from abroad without VAT because the buyer owes it: the case,
+	 * E-invoice without VAT because the buyer owes it: the case,
 	 * and the standard rate for the lines, as the invoice does not name one.
 	 *
 	 * @param array<string, mixed> $invoice

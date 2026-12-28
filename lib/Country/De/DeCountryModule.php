@@ -98,7 +98,9 @@ final class DeCountryModule extends AbstractCountryModule {
 			'inputTaxCorrectionField' => '64',
 			'importVatFields' => [ImportVat::CUSTOMS => '62'],
 			'payableField' => '83',
-			'owedInputFields' => [OwedVat::SERVICE_EU => '67', OwedVat::SERVICE_NON_EU => '67', OwedVat::GOODS_EU => '61'],
+			'owedInputFields' => [OwedVat::SERVICE_EU => '67', OwedVat::SERVICE_NON_EU => '67', OwedVat::GOODS_EU => '61',
+				// § 13b Abs. 2 Nr. 4, 8, 7, 11, 10 and 2 UStG; land (Nr. 3) has a field of its own (73)
+				OwedVat::CONSTRUCTION => '67', OwedVat::CLEANING => '67', OwedVat::SCRAP => '67', OwedVat::METALS => '67', OwedVat::DEVICES => '67', OwedVat::COLLATERAL => '67'],
 			'owedTotalFields' => [],
 			'owedTaxOnly' => [],
 			'owedInputCorrectionField' => null,

@@ -16,13 +16,29 @@ use OCA\Faktura\Db\ExpenseLine;
  * what is paid is the net amount (AT § 19 Abs. 1 second sentence and Art. 1
  * UStG 1994, DE §§ 13b and 1a UStG). Small businesses owe it too, but cannot
  * deduct it. Import VAT is no such case, see ImportVat. Not covered:
- * domestic reverse charge, triangular transactions and new vehicles.
+ * triangular transactions, new vehicles, and within the country transfers of
+ * land, gas, electricity, certificates, gold and telecommunication (DE).
  */
 final class OwedVat {
 	public const SERVICE_EU = 'service_eu';
 	public const SERVICE_NON_EU = 'service_non_eu';
 	public const GOODS_EU = 'goods_eu';
-	public const CASES = [self::SERVICE_EU, self::SERVICE_NON_EU, self::GOODS_EU];
+	// Reverse charge within the country (AT § 19 Abs. 1a, 1b, 1d and 1e UStG 1994, DE § 13b Abs. 2 UStG)
+	/** AT with the cleaning of buildings */
+	public const CONSTRUCTION = 'construction';
+	/** DE only */
+	public const CLEANING = 'cleaning';
+	/** Scrap and waste; AT also metals, laptops, tablets and game consoles */
+	public const SCRAP = 'scrap';
+	/** DE only */
+	public const METALS = 'metals';
+	/** Mobile phones and integrated circuits; DE also tablets and game consoles */
+	public const DEVICES = 'devices';
+	/** Goods owned as security; AT also property sold by court order */
+	public const COLLATERAL = 'collateral';
+	/** All cases; those a country has are the keys of its owedInputFields */
+	public const CASES = [self::SERVICE_EU, self::SERVICE_NON_EU, self::GOODS_EU,
+		self::CONSTRUCTION, self::CLEANING, self::SCRAP, self::METALS, self::DEVICES, self::COLLATERAL];
 
 	/** VAT categories of e-invoices without VAT that is due by the buyer: goods from the EU */
 	private const CATEGORY_GOODS = 'K';
@@ -41,12 +57,16 @@ final class OwedVat {
 
 	/**
 	 * Case of an e-invoice without VAT whose buyer owes the VAT; null when the
-	 * supplier is in the country of the company or not known.
+	 * supplier is not known. Within the country the invoice does not say which
+	 * case it is: construction work is by far the most common one.
 	 *
 	 * @param string $category VAT category of the invoice: K (goods from the EU) or AE
 	 */
 	public static function suggest(string $category, ?string $country, ?string $vatId, string $companyCountry): ?string {
 		$from = self::countries($country, $vatId);
+		if ($from === [$companyCountry] && $category !== self::CATEGORY_GOODS) {
+			return self::CONSTRUCTION;
+		}
 		if ($from === [] || in_array($companyCountry, $from, true)) {
 			return null;
 		}

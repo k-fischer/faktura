@@ -21,10 +21,12 @@ describe('accountGroups', () => {
 	})
 
 	it('names the tax keys for VAT the company owes itself', () => {
-		const groups = accountGroups({ bu_service_non_eu_19: '511', bu_goods_eu_no_input_7: '6702' }, [])
+		const groups = accountGroups({ bu_service_non_eu_19: '511', bu_goods_eu_no_input_7: '6702', bu_construction_19: '526', bu_scrap_no_input_7: '6547' }, [])
 		expect(groups).toEqual([{ title: 'Tax keys', items: [
 			{ key: 'bu_service_non_eu_19', label: 'BU key service from outside the EU 19 %' },
 			{ key: 'bu_goods_eu_no_input_7', label: 'BU key goods from the EU 7 %, not deductible' },
+			{ key: 'bu_construction_19', label: 'BU key Construction work 19 %' },
+			{ key: 'bu_scrap_no_input_7', label: 'BU key Scrap and waste 7 %, not deductible' },
 		] }])
 	})
 

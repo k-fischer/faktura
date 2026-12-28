@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Send by e-mail: add more attachments from Files or from the computer (#296)
 - Expenses: VAT owed as the customer, for services from abroad and goods from the EU (#301)
 - Expenses: import VAT on goods from outside the EU (#303)
+- Expenses: reverse charge within the country, e.g. for construction work (#304)
 
 ## [0.14.0] - 2026-12-28
 

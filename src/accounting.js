@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { n, t } from '@nextcloud/l10n'
+import { domesticVatCases } from './expenses.js'
 
 /**
  * Account keys of the booking export, grouped for the settings form.
@@ -30,7 +31,7 @@ export function accountGroups(accounts, categories) {
 			groups[2].items.push({ key, label: label.get(key.slice(8)) ?? key.slice(8) })
 		} else if (key.startsWith('bu_input_')) {
 			groups[3].items.push({ key, label: t('faktura', 'BU key input tax {rate} %', { rate: key.slice(9).replace('_', ',') }) })
-		} else if (/^bu_(service_eu|service_non_eu|goods_eu)_/.test(key)) {
+		} else if (key.startsWith('bu_')) {
 			groups[3].items.push({ key, label: owedKeyLabel(key) })
 		} else {
 			groups[0].items.push({ key, label: baseLabel(key) })
@@ -41,13 +42,13 @@ export function accountGroups(accounts, categories) {
 
 /** @param {string} key tax key for VAT the company owes itself, "bu_service_eu_no_input_19" */
 function owedKeyLabel(key) {
-	const [, vatCase, noInput, rate] = key.match(/^bu_(service_eu|service_non_eu|goods_eu)_(no_input_)?(.+)$/)
+	const [, vatCase, noInput, rate] = key.match(/^bu_(.+?)_(no_input_)?(\d.*)$/)
 	const params = { rate: rate.replace('_', ',') }
 	const label = {
 		service_eu: t('faktura', 'BU key service from the EU {rate} %', params),
 		service_non_eu: t('faktura', 'BU key service from outside the EU {rate} %', params),
 		goods_eu: t('faktura', 'BU key goods from the EU {rate} %', params),
-	}[vatCase]
+	}[vatCase] ?? t('faktura', 'BU key {what} {rate} %', { ...params, what: domesticVatCases('DE')[vatCase] ?? vatCase })
 	return noInput ? t('faktura', '{key}, not deductible', { key: label }) : label
 }
 
@@ -110,7 +111,7 @@ export function exportWarning(w) {
 		return t('faktura', '{document}: the customer had already paid the invoice. This file has the credit note on its own date, but its VAT counts in the month in which the money is paid back, as in the VAT return. Please tell your tax advisor.', { document: w.document })
 	}
 	if (w.code === 'reverse_charge') {
-		return t('faktura', '{document}: bought without VAT from abroad or from a subcontractor, but the expense does not say who owes the VAT. If your company owes it (reverse charge), please reverse the expense and enter it again with the VAT case. Reverse charge within the country is not covered.', { document: w.document })
+		return t('faktura', '{document}: bought without VAT from abroad or from a subcontractor, but the expense does not say who owes the VAT. If your company owes it (reverse charge), please reverse the expense and enter it again with the VAT case.', { document: w.document })
 	}
 	if (w.code === 'debtors_to_assign') {
 		return n('faktura', '%n customer gets a personal debtor account with this export.', '%n customers get a personal debtor account with this export.', Number(w.document))

@@ -125,6 +125,18 @@ a VAT case (`vat_case`), `Expense/OwedVat`:
 | Service from another EU country | 057, input tax 066 | 46/47, input tax 67 |
 | Service from outside the EU | 057, input tax 066 | 84/85, input tax 67 |
 | Goods from another EU country | 070, 072/073/008/125/088, input tax 065 | 89 or 93, input tax 61 |
+| `construction` | 048, input tax 082 (§ 19 Abs. 1a, cleaning of buildings included) | 84/85, input tax 67 (§ 13b Abs. 2 Nr. 4) |
+| `cleaning` of buildings | – | 84/85, input tax 67 (Nr. 8) |
+| `scrap` | 032, input tax 089 (§ 19 Abs. 1d: scrap BGBl. II 129/2007; metals, laptops, tablets, game consoles and others BGBl. II 369/2013) | 84/85, input tax 67 (Nr. 7) |
+| `metals` | – | 84/85, input tax 67 (Nr. 11) |
+| `devices` | 057, input tax 066 (§ 19 Abs. 1e: mobile phones, integrated circuits) | 84/85, input tax 67 (Nr. 10, also tablets and game consoles) |
+| `collateral` | 044, input tax 087 (§ 19 Abs. 1b) | 84/85, input tax 67 (Nr. 2) |
+
+The cases from `construction` on are reverse charge within the country. Each
+country has its own list (keys of `owedInputFields`), others are refused.
+Whether a case applies depends on things Faktura does not know (whether the
+company does construction work itself, EUR 5,000 for devices), so the form
+only says so.
 
 - The amount is what the supplier gets; tax and gross on the expense stay as on
   the invoice. The VAT is calculated with a rate of the own country and stored
@@ -133,7 +145,9 @@ a VAT case (`vat_case`), `Expense/OwedVat`:
   payments received. AT services: the service, or an earlier payment (§ 19
   Abs. 2 UStG 1994). DE services from the EU: the same (§ 13b Abs. 1 and 4
   UStG); from outside the EU: the invoice, at the latest the end of the month
-  after the service (§ 13b Abs. 2). Goods: the invoice, at the latest the 15th
+  after the service (§ 13b Abs. 2). Within the country: AT the service, with an
+  invoice after its month one month later at the most (§ 19 Abs. 2 Z 1), or a
+  payment before the service; DE as from outside the EU. Goods: the invoice, at the latest the 15th
   (AT, Art. 19 Abs. 2 Z 1) or the end (DE, § 13 Abs. 1 Nr. 6) of the month after
   the delivery. The input tax counts in the same period.
 - Without a date of service the receipt date is used.
@@ -142,7 +156,10 @@ a VAT case (`vat_case`), `Expense/OwedVat`:
   counts with the recorded payment to the tax office.
 - With the net method (AT) VAT that is not deductible counts with the expense.
   On an asset it is part of the cost.
-- Not covered: domestic reverse charge as the customer (construction, scrap …),
+- An e-invoice with reverse charge from a supplier in the country is suggested as
+  `construction`; it does not say which case it is, so the draft asks to check it.
+- Not covered: transfers of land (DE, Kz 73/74), gas, electricity, emission
+  certificates, gold and telecommunication within the country (DE),
   triangular transactions, new vehicles, an expense paid in part
   before the service (the day of the first payment counts for all of it).
 - Expenses from abroad without VAT and without a case are named in the VAT
@@ -422,7 +439,7 @@ Below it: VAT of the year less the recorded payments to the tax office for
 that year. The USt 2 A asks for the declared advance payments, which Faktura
 does not know, so a hint asks to compare them.
 
-Not included: domestic reverse charge as the customer and import VAT. A negative tax base in the U 1 becomes 0 and its VAT goes into
+A negative tax base in the U 1 becomes 0 and its VAT goes into
 KZ 090, as the guide U 30a asks for in the U 30. KZ 000 is lowered or raised with
 it, because the BMF checks that it fits the single fields and never lets it be
 negative (checks and XSD for the annual returns 2026).
@@ -509,7 +526,7 @@ When a receipt file is chosen, `ReceiptScanService` looks for data, best source 
 1. **E-invoice** (`InboundInvoiceReader`): CII XML (ZUGFeRD/Factur-X, XRechnung CII), also when it is
    embedded in a PDF/A-3, and UBL 2.1 Invoice/CreditNote (XRechnung UBL, Peppol BIS). The lines come
    from the VAT breakdown (BG-23, net per rate), which already contains document-level allowances
-   and charges. Reverse charge (AE) and intra-community acquisitions (K) from abroad are taken over with
+   and charges. Reverse charge (AE) and intra-community acquisitions (K) are taken over with
    the VAT case and the usual rate of the company's country, and a warning to check both. XML
    with a DOCTYPE is rejected.
 2. **Text layer of a PDF** (`ReceiptTextParser`, a heuristic): gross total, VAT rate (only rates of

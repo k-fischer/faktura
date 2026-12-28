@@ -26,7 +26,6 @@ use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
 use OCA\Faktura\Expense\InboundInvoiceReader;
-use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\FixedCost\Contract;
 use OCA\Faktura\FixedCost\FixedCostMatcher;
 use OCA\Faktura\FixedCost\SuggestionFinder;
@@ -896,8 +895,9 @@ class FixedCostService {
 		$fc->setPaymentMethod($v->oneOf('paymentMethod', Payment::METHODS));
 		$fc->setVariableAmount($v->bool('variableAmount', false));
 		$fc->setAmountsAreGross($v->bool('amountsAreGross', true));
+		$rules = $this->countries->get($this->companies->find($fc->getCompanyId())->getCountryCode());
 		if (array_key_exists('vatCase', $input)) {
-			$fc->setVatCase($v->oneOf('vatCase', OwedVat::CASES));
+			$fc->setVatCase($v->oneOf('vatCase', array_keys($rules->getVatReturnForm()['owedInputFields'])));
 		}
 		$notice = $v->int('noticeValue', 0, 999);
 		$fc->setNoticeValue($notice);
@@ -921,7 +921,6 @@ class FixedCostService {
 		$lines = [];
 		$gross = 0;
 		$amountsAreGross = (bool)$fc->getAmountsAreGross();
-		$rules = $this->countries->get($this->companies->find($fc->getCompanyId())->getCountryCode());
 		$noInputTax = $rules->getNoInputTaxCategories();
 		foreach (array_values($raw) as $i => $rawLine) {
 			$lv = new Validator(is_array($rawLine) ? $rawLine : []);

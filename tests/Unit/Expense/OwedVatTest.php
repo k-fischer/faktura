@@ -39,7 +39,9 @@ final class OwedVatTest extends TestCase {
 		yield 'OSS number of a supplier outside the EU' => [['AE', null, 'EU372000041', 'AT'], OwedVat::SERVICE_NON_EU];
 		yield 'goods from the EU' => [['K', 'DE', 'DE123456789', 'AT'], OwedVat::GOODS_EU];
 		yield 'goods from outside the EU' => [['K', 'CH', null, 'AT'], null];
-		yield 'domestic reverse charge' => [['AE', 'AT', 'ATU12345678', 'AT'], null];
+		yield 'domestic reverse charge' => [['AE', 'AT', 'ATU12345678', 'AT'], OwedVat::CONSTRUCTION];
+		yield 'domestic, only the VAT ID' => [['AE', null, 'DE123456789', 'DE'], OwedVat::CONSTRUCTION];
+		yield 'goods from the EU, supplier in the country' => [['K', 'AT', 'ATU12345678', 'AT'], null];
 		yield 'foreign address, domestic VAT ID' => [['AE', 'DE', 'ATU12345678', 'AT'], null];
 		yield 'unknown' => [['AE', null, null, 'AT'], null];
 	}
@@ -63,6 +65,14 @@ final class OwedVatTest extends TestCase {
 		yield 'DE service from outside: with the invoice' => ['DE', [OwedVat::SERVICE_NON_EU, '2026-04-10', '2026-03-31', null], '2026-04-10'];
 		yield 'DE service from outside: at the latest in the month after' => ['DE', [OwedVat::SERVICE_NON_EU, '2026-06-10', '2026-01-31', null], '2026-02-28'];
 		yield 'DE service from outside: paid before' => ['DE', [OwedVat::SERVICE_NON_EU, '2026-04-10', '2026-03-31', '2026-03-01'], '2026-03-01'];
+		yield 'AT domestic: invoice in the month of the service' => ['AT', [OwedVat::CONSTRUCTION, '2026-03-31', '2026-03-10', null], '2026-03-10'];
+		yield 'AT domestic: a later invoice postpones it' => ['AT', [OwedVat::CONSTRUCTION, '2026-04-10', '2026-03-31', '2026-04-20'], '2026-04-10'];
+		yield 'AT domestic: by one month at the most' => ['AT', [OwedVat::SCRAP, '2026-06-10', '2026-01-31', null], '2026-02-28'];
+		yield 'AT domestic: paid after the service, before the invoice' => ['AT', [OwedVat::CONSTRUCTION, '2026-04-10', '2026-03-10', '2026-03-20'], '2026-04-10'];
+		yield 'AT domestic: paid before the service' => ['AT', [OwedVat::CONSTRUCTION, '2026-04-10', '2026-03-10', '2026-02-20'], '2026-02-20'];
+		yield 'AT domestic: service not known' => ['AT', [OwedVat::DEVICES, '2026-04-10', null, '2026-04-20'], '2026-04-10'];
+		yield 'DE domestic: with the invoice' => ['DE', [OwedVat::CONSTRUCTION, '2026-04-10', '2026-03-31', null], '2026-04-10'];
+		yield 'DE domestic: at the latest in the month after' => ['DE', [OwedVat::CLEANING, '2026-06-10', '2026-01-31', null], '2026-02-28'];
 		yield 'AT goods: late invoice' => ['AT', [OwedVat::GOODS_EU, '2026-05-10', '2026-01-31', null], '2026-02-15'];
 		yield 'DE goods: late invoice' => ['DE', [OwedVat::GOODS_EU, '2026-05-10', '2026-01-31', null], '2026-02-28'];
 	}
@@ -70,7 +80,8 @@ final class OwedVatTest extends TestCase {
 	public function testFieldsExistInBothForms(): void {
 		foreach ([[new AtCountryModule(), ['20', '13', '10', '4.9', '19']], [new DeCountryModule(), ['19', '7']]] as [$country, $rates]) {
 			foreach ([$country->getVatReturnForm(), $country->getVatAnnualForm(2026)] as $form) {
-				foreach (OwedVat::CASES as $case) {
+				foreach (array_keys($form['owedInputFields']) as $case) {
+					self::assertContains($case, OwedVat::CASES);
 					self::assertArrayHasKey($form['owedInputFields'][$case], $form['fields']);
 					foreach ($rates as $rate) {
 						self::assertArrayHasKey((string)$country->getOwedVatField($case, (int)round((float)$rate * 1_000_000)), $form['fields']);
@@ -79,6 +90,7 @@ final class OwedVatTest extends TestCase {
 			}
 			self::assertNull($country->getOwedVatField(OwedVat::SERVICE_EU, 21_000_000));
 		}
+		self::assertNull((new AtCountryModule())->getOwedVatField(OwedVat::METALS, 20_000_000), 'part of scrap in Austria');
 	}
 
 	public function testPartPaymentsShareTheVatOwed(): void {

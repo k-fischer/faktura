@@ -95,12 +95,18 @@ final class AccountingWritersTest extends TestCase {
 			$row('service_eu', 19, true)[8], $row('service_eu', 7, false)[8], $row('service_non_eu', 19, true)[8], $row('service_non_eu', 7, false)[8],
 			$row('goods_eu', 19, true)[8], $row('goods_eu', 7, false)[8],
 		]);
+		$this->assertSame(['526', '6527', '551', '546', '566', '561', '6516'], [
+			$row('construction', 19, true)[8], $row('construction', 7, false)[8], $row('cleaning', 19, true)[8], $row('scrap', 19, true)[8],
+			$row('metals', 19, true)[8], $row('devices', 19, true)[8], $row('collateral', 19, false)[8],
+		]);
 		// The VAT ID only belongs to goods
 		$this->assertSame(['', 'IE6388047V'], [$row('service_eu', 19, true)[39], $row('goods_eu', 19, true)[39]]);
 
 		$rzl = static fn (string $case, bool $deducted): array => array_map(static fn (string $l): array => explode(';', $l), explode("\r\n", rtrim((new RzlWriter())->write([$booking($case, 20, $deducted)]))));
 		foreach ([['service_eu', true, ['20', '1', '05']], ['service_non_eu', true, ['20', '1', '05']], ['service_eu', false, ['20', '1', '06']],
-			['goods_eu', true, ['20', '3', '0']], ['goods_eu', false, ['20', '3', '04']]] as [$case, $deducted, $keys]) {
+			['goods_eu', true, ['20', '3', '0']], ['goods_eu', false, ['20', '3', '04']],
+			['construction', true, ['20', '1', '15']], ['construction', false, ['20', '1', '16']], ['collateral', true, ['20', '1', '24']], ['collateral', false, ['20', '1', '25']],
+			['scrap', true, ['20', '1', '26']], ['scrap', false, ['20', '1', '27']], ['devices', true, ['20', '1', '05']], ['devices', false, ['20', '1', '06']]] as [$case, $deducted, $keys]) {
 			$lines = $rzl($case, $deducted);
 			$this->assertSame([['100,00', '0,00', '20,00'], ['0,00', '100,00', '0,00']], [array_slice($lines[0], 6, 3), array_slice($lines[1], 6, 3)]);
 			$this->assertSame([$keys, $keys], [array_slice($lines[0], 16, 3), array_slice($lines[1], 16, 3)]);

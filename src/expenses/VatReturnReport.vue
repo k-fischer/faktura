@@ -160,7 +160,7 @@
 			<template v-if="report.owed?.length">
 				<h3>{{ t('faktura', 'VAT owed as the customer') }}</h3>
 				<p class="muted">
-					{{ t('faktura', 'Services from abroad and goods from other EU countries. They count in the period of the service or delivery, or of the invoice or payment, as the law says for each case; not when the VAT is paid. Reverse charge within the country is not included.') }}
+					{{ t('faktura', 'Services from abroad, goods from other EU countries and reverse charge within the country. They count in the period of the service or delivery, or of the invoice or payment, as the law says for each case; not when the VAT is paid.') }}
 				</p>
 				<ul>
 					<li v-for="(o, i) in report.owed" :key="i">

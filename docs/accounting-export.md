@@ -70,11 +70,13 @@ businesses have an account of their own. Defaults: SKR03 2406 (19 %), 2401
 7803 (4.9 %), 7807.
 
 VAT the company owes itself as the customer (services from abroad, goods from
-other EU countries) is not part of the amount; the program that reads the file
+other EU countries, reverse charge within the country) is not part of the amount; the program that reads the file
 books it from the tax key. DATEV: BU keys of document 0907049, one per VAT case
 and rate, with the prefix 6 where it cannot be deducted; they can be changed in
 the settings ("Tax keys"). Goods also carry the VAT ID of the supplier. RZL:
-tax code 1 (services) or 3 (goods) with the special code for input tax or none.
+tax code 1 (services) or 3 (goods) with the special code for input tax or none:
+05/06 services from abroad and KZ 057, 15/16 construction, 24/25 KZ 044, 26/27
+KZ 032.
 The private share is a booking of its own without input tax.
 
 Import VAT that is deducted goes to an account of its own without a tax key, on

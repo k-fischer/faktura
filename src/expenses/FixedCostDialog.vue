@@ -292,7 +292,6 @@ const frequencies = frequencyOptions().filter((f) => f.value !== 'weekly')
 const noticeUnits = noticeUnitOptions()
 const receiptOptions = receiptViaOptions()
 const paymentMethods = paymentMethodOptions()
-const vatCases = vatCaseOptions()
 
 const form = ref(fixedCostInput(props.fixedCost, props.vatRate))
 const categories = ref([])
@@ -324,6 +323,7 @@ const gross = computed(() => form.value.lines.reduce((sum, line) => {
 /** With the document of the old amount the next periods would have no valid invoice */
 const amountChanged = computed(() => props.fixedCost?.id && props.fixedCost.receiptVia === 'contract' && props.fixedCost.grossTotal !== gross.value)
 const country = computed(() => currentCompany.value?.countryCode)
+const vatCases = computed(() => vatCaseOptions(country.value))
 
 /** Lets the user pick the contract or standing invoice from Files. */
 async function chooseContract() {

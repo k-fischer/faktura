@@ -244,7 +244,7 @@
 							v-model="form.serviceOn"
 							class="expense__wide"
 							type="date"
-							:label="form.vatCase === 'goods_eu' ? t('faktura', 'Goods received on') : t('faktura', 'Date of the service')"
+							:label="form.vatCase === 'goods_eu' ? t('faktura', 'Goods received on') : t('faktura', 'Date of the service or delivery')"
 							:error="!!errors.serviceOn"
 							:helperText="form.vatCase === 'goods_eu'
 								? t('faktura', 'Can decide the month of the VAT return. Leave empty if it is the receipt date')
@@ -253,6 +253,9 @@
 					<NcNoteCard v-if="!readonly && mayOweVat(form, country)" type="info">
 						{{ t('faktura', 'The supplier is abroad and charges no VAT. In most cases your company then owes the VAT itself (reverse charge). If so, please choose the case under “VAT” above.') }}
 						{{ t('faktura', 'Goods from outside the EU are different: their import VAT is on the receipt of the customs office or the forwarder, please enter it there.') }}
+					</NcNoteCard>
+					<NcNoteCard v-else-if="!readonly && mayOweDomesticVat(form, country)" type="info">
+						{{ t('faktura', 'The subcontractor charges no VAT. Either it is a small business, then nothing has to be changed, or your company owes the VAT itself, for example for construction work. The invoice says so (“reverse charge” or “transfer of the tax liability”). If so, please choose the case under “VAT” above.') }}
 					</NcNoteCard>
 
 					<section class="sidecard">
@@ -506,7 +509,7 @@ import { periodWarning } from '../cashbook/cashBook.js'
 import { confirmAction } from '../confirm.js'
 import { expenseDateNotes, formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions } from '../dunning.js'
-import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, importVatLine, importVatOptions, isForeignRate, mayOweVat, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, setVatCase, splitLine, turnOfYearText, usualVatRate, vatCaseOptions, vatCaseText } from '../expenses.js'
+import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, importVatLine, importVatOptions, isForeignRate, mayOweDomesticVat, mayOweVat, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, setVatCase, splitLine, turnOfYearText, usualVatRate, vatCaseOptions, vatCaseText } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { formatDecimal, inputDecimal } from '../format.js'
 import { centsToDecimal, parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
@@ -556,8 +559,8 @@ const tripNote = ref('')
 const hasImportVat = computed(() => form.value.lines.some((l) => l.importVat))
 const booked = computed(() => expense.value?.status === 'booked')
 const canEdit = computed(() => !props.viewer)
-const vatCases = vatCaseOptions()
 const country = computed(() => currentCompany.value?.countryCode ?? '')
+const vatCases = computed(() => vatCaseOptions(country.value))
 const readonly = computed(() => !canEdit.value || booked.value)
 /** header fields and lines filled in from the last receipt scan, highlighted until saved */
 const scanned = ref(new Set())

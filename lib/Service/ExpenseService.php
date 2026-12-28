@@ -965,9 +965,10 @@ class ExpenseService {
 		}
 		$e->setPaymentMethod($v->oneOf('paymentMethod', Payment::METHODS));
 		$e->setNote($v->string('note', false, 4000));
+		$rules = $this->countries->get($company->getCountryCode());
 		// Clients that do not know these fields keep them
 		if (array_key_exists('vatCase', $input)) {
-			$e->setVatCase($v->oneOf('vatCase', OwedVat::CASES));
+			$e->setVatCase($v->oneOf('vatCase', array_keys($rules->getVatReturnForm()['owedInputFields'])));
 		}
 		if (array_key_exists('serviceOn', $input)) {
 			$e->setServiceOn($v->date('serviceOn'));
@@ -998,7 +999,6 @@ class ExpenseService {
 		}
 		$lines = [];
 		$net = $tax = $total = $deductible = 0;
-		$rules = $this->countries->get($company->getCountryCode());
 		$noInputTax = $rules->getNoInputTaxCategories();
 		$importVat = array_keys($rules->getVatReturnForm()['importVatFields']);
 		// Bought while no VAT was charged: no input tax, also when it is entered later

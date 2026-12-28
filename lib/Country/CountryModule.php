@@ -123,7 +123,7 @@ interface CountryModule {
 	 * The inputTaxCorrectionField takes corrections of input tax of earlier
 	 * years, less than zero if it is paid back.
 	 *
-	 * VAT owed as the customer: owedInputFields per case, owedTotalFields the
+	 * VAT owed as the customer: owedInputFields per case (only those the country has), owedTotalFields the
 	 * sum a field belongs to, owedTaxOnly the fields without a basis. Where
 	 * correctionField is set, input tax below zero goes to owedInputCorrectionField.
 	 *
