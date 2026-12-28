@@ -109,6 +109,18 @@ final class DunningServiceTest extends TestCase {
 		return $this->documents->get(self::USER, $this->companyId, $document->getId())['document'];
 	}
 
+	/** Also for an invoice from before the address was entered. */
+	public function testRemindersGoToTheAddressForInvoices(): void {
+		$invoice = $this->invoice();
+		self::assertSame('buchhaltung@example.org', $this->dunning->overdue(self::USER, $this->companyId)[0]['customerEmail']);
+		$customers = Server::get(CustomerService::class);
+		$data = $customers->get(self::USER, $this->companyId, $this->customerId)->jsonSerialize();
+		$customers->update(self::USER, $this->companyId, $this->customerId, ['billingEmail' => 'rechnungen@example.org'] + $data);
+		self::assertSame('rechnungen@example.org', $this->dunning->overdue(self::USER, $this->companyId)[0]['customerEmail']);
+		$reminder = $this->dunning->create(self::USER, $this->companyId, (int)$invoice->getId());
+		self::assertSame('rechnungen@example.org', $this->dunning->mailSuggestion(self::USER, $this->companyId, (int)$reminder->getId())['to']);
+	}
+
 	public function testPaymentsUpdateStatus(): void {
 		$invoice = $this->invoice();
 		self::assertSame(12000, $invoice->getGrossTotal());

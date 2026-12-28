@@ -4,6 +4,13 @@ Invoices, credit notes, quotes and payment reminders can be sent by e-mail
 from the document view ("Send by e-mail"), and recurring invoices can be
 sent automatically. There are two ways out:
 
+## Recipient
+
+Invoices, corrections and payment reminders go to the customer's "E-mail for
+invoices", if there is one, everything else to the normal e-mail address.
+The address stored now counts, also for invoices issued earlier. New
+e-invoices name it as electronic address of the buyer (BT-49).
+
 ## 1. The mail server of Nextcloud (default)
 
 Without further setup Faktura uses Nextcloud's own mailer, configured by an

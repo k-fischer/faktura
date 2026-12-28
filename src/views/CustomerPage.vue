@@ -92,6 +92,7 @@ const details = computed(() => {
 		{ label: t('faktura', 'Address'), text: [c.street, [place, c.countryCode].filter(Boolean).join(', ')].filter(Boolean).join('\n') },
 		{ label: t('faktura', 'Contact person'), text: c.contactName },
 		{ label: t('faktura', 'E-mail'), text: c.email, href: 'mailto:' + c.email },
+		{ label: t('faktura', 'E-mail for invoices'), text: c.billingEmail, href: 'mailto:' + c.billingEmail },
 		{ label: t('faktura', 'Phone'), text: c.phone, href: 'tel:' + (c.phone ?? '').replace(/[^\d+]/g, '') },
 		{ label: t('faktura', 'VAT ID'), text: c.vatId },
 		{ label: t('faktura', 'Notes'), text: c.notes },

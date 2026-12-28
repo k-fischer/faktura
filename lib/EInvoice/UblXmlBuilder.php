@@ -165,7 +165,7 @@ final class UblXmlBuilder {
 			if (self::str($d->seller['phone'] ?? null) === null) {
 				$missing['seller.phone'] = 'seller phone (BT-42)';
 			}
-			if (self::str($d->buyer['email'] ?? null) === null && PeppolId::parse($d->buyer['peppol_id'] ?? null) === null) {
+			if (self::str($d->buyer['billing_email'] ?? null) === null && self::str($d->buyer['email'] ?? null) === null && PeppolId::parse($d->buyer['peppol_id'] ?? null) === null) {
 				$missing['buyer.email'] = 'buyer e-mail or Peppol ID (BT-49)';
 			}
 		}
@@ -199,7 +199,7 @@ final class UblXmlBuilder {
 
 	/**
 	 * Electronic address: stored Peppol ID, else one derived from the VAT ID,
-	 * else (XRechnung only) the e-mail address.
+	 * else (XRechnung only) the e-mail address, for buyers the one for invoices.
 	 *
 	 * @param array<string, mixed> $party
 	 * @return ?array{string, string}
@@ -209,7 +209,7 @@ final class UblXmlBuilder {
 		if ($id !== null) {
 			return [$id->scheme, $id->id];
 		}
-		$email = self::str($party['email'] ?? null);
+		$email = self::str($party['billing_email'] ?? null) ?? self::str($party['email'] ?? null);
 		return $allowEmail && $email !== null ? ['EM', $email] : null;
 	}
 

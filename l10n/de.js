@@ -2208,6 +2208,8 @@ OC.L10N.register(
  "Create customer \"{name}\"": "Kunde „{name}“ anlegen",
  "Orders": "Aufträge",
  "With cash discount: the rest of up to {amount} counts as paid (agreed until {date})": "Mit Skonto: Der Rest bis {amount} gilt als bezahlt (vereinbart bis {date})",
+ "E-mail for invoices": "E-Mail für Rechnungen",
+ "For invoices and reminders. Empty: the address above": "Für Rechnungen und Mahnungen. Leer: die Adresse darüber",
  "Delete company": "Firma löschen",
  "Delete company?": "Firma löschen?",
  "Deletes all data of this company in Faktura. A backup is stored in the files first.": "Löscht alle Daten dieser Firma in Faktura. Vorher wird eine Sicherung in den Dateien abgelegt.",

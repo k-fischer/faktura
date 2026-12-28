@@ -162,6 +162,12 @@ final class UblXmlBuilderTest extends TestCase {
 		$this->assertSame('urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0', $this->value($xml, '/*/cbc:CustomizationID'));
 	}
 
+	public function testAddressForInvoicesIsTheEndpoint(): void {
+		$data = InvoiceFixtures::invoice('invoice', ['buyerReference' => '04011000-12345-67', 'buyer' => InvoiceFixtures::buyer(['vat_id' => null, 'billing_email' => 'rechnungen@kunde.example'])]);
+		$xml = $this->parse($this->builder->toXml($data, UblXmlBuilder::PROFILE_XRECHNUNG));
+		$this->assertSame('EM:rechnungen@kunde.example', $this->endpoint($xml, 'AccountingCustomerParty'));
+	}
+
 	public function testXrechnungRequiresLeitwegId(): void {
 		$this->expectException(EInvoiceException::class);
 		$this->builder->toXml(InvoiceFixtures::invoice(), UblXmlBuilder::PROFILE_XRECHNUNG);

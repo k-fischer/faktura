@@ -123,6 +123,7 @@ class DunningService {
 		$settings = self::settingsOf($this->companies->find($companyId));
 		$maxLevel = self::autoMaxLevel($settings);
 		$smallRestBelow = intdiv(ScaledDecimal::toInt($settings['smallRest']), 10_000);
+		$billing = $this->customers->billingEmails($companyId);
 		$rows = [];
 		$ready = [];
 		foreach ($this->documents->findOverdue($companyId, $today->format('Y-m-d')) as $document) {
@@ -134,6 +135,7 @@ class DunningService {
 			$since = $last !== null ? substr($last->getIssueDate(), 0, 10) : substr((string)$document->getDueDate(), 0, 10);
 			$dueOn = (new DateTimeImmutable($since))->modify(sprintf('+%d days', $level['days']));
 			$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
+			$email = trim((string)($billing[(int)$document->getCustomerId()] ?? $snapshot['email'] ?? ''));
 			$open = PaymentService::openAmount($document);
 			// A down payment has to be paid in full to be deducted from the final invoice
 			$smallRest = !$document->getPrepayment() && $open < $smallRestBelow && $this->paidByCustomer($document) > $open;
@@ -143,7 +145,7 @@ class DunningService {
 			$reason = AutoPolicy::reason(
 				$blocked, $directDebit, $smallRest, $last?->getLevel() ?? 0, $last?->getSentAt() !== null,
 				$last !== null ? substr($last->getDeadline(), 0, 10) : null, $reminderDue,
-				trim((string)($snapshot['email'] ?? '')) !== '', $maxLevel, $today,
+				$email !== '', $maxLevel, $today,
 			);
 			if ($reason === null || $reason === AutoPolicy::NO_EMAIL) {
 				$ready[] = $document;
@@ -152,7 +154,7 @@ class DunningService {
 				'documentId' => $document->getId(),
 				'number' => $document->getNumber(),
 				'customerName' => $snapshot['name'] ?? '',
-				'customerEmail' => $snapshot['email'] ?? null,
+				'customerEmail' => $email !== '' ? $email : null,
 				'dueDate' => substr((string)$document->getDueDate(), 0, 10),
 				'daysOverdue' => Interest::days(new DateTimeImmutable(substr((string)$document->getDueDate(), 0, 10)), $today),
 				'grossTotal' => $document->getGrossTotal(),
@@ -366,9 +368,11 @@ class DunningService {
 		$dunning = $this->dunnings->findInCompany($companyId, $dunningId);
 		$snapshot = json_decode($dunning->getSnapshot(), true);
 		$company = $this->companies->find($companyId);
+		/** @var Document $document */
+		$document = $this->documents->findInCompany($companyId, $dunning->getDocumentId());
 		$d = DunningTexts::texts($snapshot['lang']);
 		return [
-			'to' => (string)($snapshot['buyer']['email'] ?? ''),
+			'to' => $this->mail->billingAddress($document, $snapshot['buyer'] ?? []),
 			'cc' => '',
 			'subject' => sprintf($d['subject'], $snapshot['title'], $snapshot['invoiceNumber']) . ' – ' . $company->getName(),
 			'body' => $d['greeting'] . "\n\n" . $snapshot['letter'] . "\n\n" . $d['closing'] . "\n" . $company->getName(),

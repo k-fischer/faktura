@@ -223,6 +223,33 @@ final class DocumentMailServiceTest extends TestCase {
 		self::assertSame(['rechnung@beispiel.example'], $payload['to']);
 	}
 
+	public function testInvoicesGoToTheAddressForInvoices(): void {
+		[$companyId, $customerId] = $this->setUpCompany();
+		$invoice = $this->document($companyId, $customerId);
+		$this->documents->finalize(self::USER, $companyId, $invoice);
+		$quote = $this->document($companyId, $customerId, 'quote');
+
+		$customers = Server::get(CustomerService::class);
+		$data = $customers->get(self::USER, $companyId, $customerId)->jsonSerialize();
+		$customers->update(self::USER, $companyId, $customerId, ['email' => 'chefin@beispiel.example', 'billingEmail' => 'buchhaltung@beispiel.example'] + $data);
+
+		// Also an invoice issued before the address was entered
+		self::assertSame('buchhaltung@beispiel.example', $this->mail->suggestion(self::USER, $companyId, $invoice)['to']);
+		self::assertSame('chefin@beispiel.example', $this->mail->suggestion(self::USER, $companyId, $quote)['to']);
+		$this->mail->send(self::USER, $companyId, $quote, $this->mail->suggestion(self::USER, $companyId, $quote));
+		self::assertSame('chefin@beispiel.example', $this->mail->suggestion(self::USER, $companyId, $quote)['to']);
+
+		// The invoice itself names it, too
+		$next = $this->document($companyId, $customerId);
+		$this->documents->finalize(self::USER, $companyId, $next);
+		$snapshot = json_decode((string)Server::get(DocumentMapper::class)->findInCompany($companyId, $next)->getCustomerSnapshot(), true);
+		self::assertSame('buchhaltung@beispiel.example', $snapshot['billing_email']);
+
+		// Without it everything goes to the normal address again, for the invoice to the one it was issued with
+		$customers->update(self::USER, $companyId, $customerId, ['billingEmail' => ''] + $data);
+		self::assertSame('rechnung@beispiel.example', $this->mail->suggestion(self::USER, $companyId, $invoice)['to']);
+	}
+
 	public function testPublicSectorBuyerGetsXrechnungAttachment(): void {
 		[$companyId, $customerId] = $this->setUpCompany('public');
 		$id = $this->document($companyId, $customerId, 'invoice', ['buyerReference' => '04011000-12345-67']);

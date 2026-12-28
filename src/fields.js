@@ -155,6 +155,7 @@ export function customerFields() {
 		{ key: 'countryCode', label: t('faktura', 'Country'), type: 'select', options: countryOptions(), required: true, span: 2 },
 		{ key: 'section-contact', type: 'section', label: t('faktura', 'Contact') },
 		{ key: 'email', label: t('faktura', 'E-mail'), type: 'email' },
+		{ key: 'billingEmail', label: t('faktura', 'E-mail for invoices'), type: 'email', helper: t('faktura', 'For invoices and reminders. Empty: the address above') },
 		{ key: 'phone', label: t('faktura', 'Phone'), type: 'tel' },
 		{ key: 'notes', label: t('faktura', 'Notes'), type: 'textarea' },
 		{ key: 'section-tax', type: 'section', label: t('faktura', 'Tax and e-invoice') },

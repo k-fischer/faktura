@@ -79,7 +79,7 @@ class DocumentMailService {
 		$data = $this->invoiceData($document, $company);
 		$texts = MailTexts::suggest($data, $this->isXrechnung($document, $data), DocumentTexts::of($company)[$document->getType() . 'Mail'] ?? '');
 		return [
-			'to' => (string)($data->buyer['email'] ?? ''),
+			'to' => $document->isPaper() ? (string)($data->buyer['email'] ?? '') : $this->billingAddress($document, $data->buyer),
 			'cc' => '',
 			'subject' => $texts['subject'],
 			'body' => $texts['body'],
@@ -87,6 +87,18 @@ class DocumentMailService {
 			'replyTo' => $company->getEmail(),
 			'mailServer' => $this->mailServerStatus($userId, $company),
 		];
+	}
+
+	/**
+	 * Where invoices, corrections and reminders go: the address for invoices
+	 * the customer has now, else the address on the invoice.
+	 *
+	 * @param array<string, mixed> $buyer customer snapshot
+	 */
+	public function billingAddress(Document $document, array $buyer): string {
+		$current = $document->getCustomerId() !== null
+			? $this->customers->billingEmails($document->getCompanyId())[$document->getCustomerId()] ?? '' : '';
+		return $current !== '' ? $current : (string)($buyer['email'] ?? '');
 	}
 
 	/**

@@ -204,6 +204,7 @@ class CustomerService {
 		$c->setCity($v->string('city', false, 128));
 		$c->setCountryCode((string)$v->country('countryCode'));
 		$c->setEmail($v->email('email'));
+		$c->setBillingEmail($v->email('billingEmail'));
 		$c->setPhone($v->string('phone', false, 64));
 		$c->setVatId($v->vatId('vatId'));
 		$peppol = $v->string('peppolId', false, 120);

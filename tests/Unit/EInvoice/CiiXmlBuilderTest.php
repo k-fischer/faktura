@@ -192,6 +192,12 @@ final class CiiXmlBuilderTest extends TestCase {
 		$this->assertSame('04011000-12345-67', $this->value($xml, '//ram:BuyerReference'));
 	}
 
+	public function testAddressForInvoicesIsTheElectronicAddress(): void {
+		$buyer = ['email' => null, 'billing_email' => 'rechnungen@kunde.example'];
+		$xml = $this->parse($this->builder->toXml(InvoiceFixtures::invoice('invoice', ['buyerReference' => '04011000-12345-67', 'buyer' => InvoiceFixtures::buyer($buyer)]), CiiXmlBuilder::PROFILE_XRECHNUNG));
+		$this->assertSame('rechnungen@kunde.example', $this->value($xml, '//ram:BuyerTradeParty/ram:URIUniversalCommunication/ram:URIID'));
+	}
+
 	private function parse(string $xml): SimpleXMLElement {
 		$doc = new SimpleXMLElement($xml);
 		$doc->registerXPathNamespace('rsm', 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100');

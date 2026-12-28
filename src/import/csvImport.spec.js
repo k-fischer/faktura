@@ -32,6 +32,10 @@ describe('CSV files', () => {
 		expect(parseCsv('a;b\n5" Rohr;2')).toEqual([['a', 'b'], ['5" Rohr', '2']])
 	})
 
+	it.each(['Rechnungs-E-Mail', 'E-Mail für Rechnungen', 'billing_email', 'Invoice email'])('tells the address for invoices from the normal one (%s)', (name) => {
+		expect(read('customers', `Name;E-Mail;${name}\nMuster;a@example.org;b@example.org`)[0]).toMatchObject({ email: 'a@example.org', billingEmail: 'b@example.org' })
+	})
+
 	it('reads umlauts from Excel and from other programs', () => {
 		const latin = new Uint8Array([0x4B, 0xF6, 0x6E, 0x69, 0x67]).buffer
 		expect(decodeText(latin)).toBe('König')
