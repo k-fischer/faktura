@@ -13,6 +13,7 @@ use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DocumentSettingsService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
@@ -31,7 +32,7 @@ final class DocumentSettingsServiceTest extends TestCase {
 	protected function setUp(): void {
 		$this->settings = Server::get(DocumentSettingsService::class);
 		$this->documents = Server::get(DocumentService::class);
-		$this->year = date('Y');
+		$this->year = LocalClock::date('Y');
 		$this->id = Server::get(CompanyService::class)->create('alice', [
 			'name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678',
 			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',

@@ -21,8 +21,9 @@ use OCA\Faktura\Money\ScaledDecimal;
  * - line 2: column headings, line 3+: bookings (125 columns)
  * - Windows-1252, ";" separated, CRLF, texts in double quotes
  *
- * The batch is exported without Festschreibung (header field 21 = 0) so the
- * tax advisor can check it before it is fixed.
+ * The batch is exported without Festschreibung so the tax advisor can check
+ * it before it is fixed: header field 21 = 0, and column 114 = 0 in every
+ * booking, because DATEV fixes bookings where it is empty.
  */
 final class DatevWriter {
 	public const COLUMNS = [
@@ -100,6 +101,7 @@ final class DatevWriter {
 			if ($b->vatId !== null && in_array($b->vatCase, ['ic_supply', 'rc_eu'], true)) {
 				$row[39] = self::text($b->vatId, 15);
 			}
+			$row[113] = '0';
 			$lines[] = implode(';', $row);
 		}
 		$content = implode("\r\n", $lines) . "\r\n";

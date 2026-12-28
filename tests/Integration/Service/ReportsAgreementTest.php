@@ -32,6 +32,7 @@ use OCA\Faktura\Service\PaidTaxes;
 use OCA\Faktura\Service\PaymentService;
 use OCA\Faktura\Service\VatPaymentService;
 use OCA\Faktura\Service\VatReturnService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
 use OCP\IDBConnection;
@@ -53,7 +54,7 @@ final class ReportsAgreementTest extends TestCase {
 		if (!$users->userExists(self::USER)) {
 			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
 		}
-		$this->today = date('Y-m-d');
+		$this->today = LocalClock::date('Y-m-d');
 		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
 			'name' => 'Muster IT', 'countryCode' => 'DE', 'vatId' => 'DE123456789', 'street' => 'Hauptstraße 1', 'postalCode' => '10115', 'city' => 'Berlin',
 		])->getId();
@@ -116,17 +117,17 @@ final class ReportsAgreementTest extends TestCase {
 
 	/** @return array<string, mixed> with the fields by number */
 	private function vatReturn(): array {
-		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y'), date('m'));
+		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)LocalClock::date('Y'), LocalClock::date('m'));
 		return ['fields' => array_column($r['fields'], null, 'key')] + $r;
 	}
 
-	private function summary(): array {
-		return Server::get(CashBasisService::class)->year(self::USER, $this->companyId, (int)date('Y'));
+	private function summary(?int $year = null): array {
+		return Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year ?? (int)LocalClock::date('Y'));
 	}
 
 	/** @return list<list<string>> amount, side, account, contra account, tax key */
 	private function export(): array {
-		$content = Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'datev', (int)date('Y'), date('m'))['content'];
+		$content = Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), LocalClock::date('m'))['content'];
 		$lines = array_slice(explode("\r\n", rtrim(mb_convert_encoding($content, 'UTF-8', 'Windows-1252'))), 2);
 		return array_map(static function (string $l): array {
 			$r = str_getcsv($l, ';', '"', '');
@@ -135,7 +136,7 @@ final class ReportsAgreementTest extends TestCase {
 	}
 
 	private function warnings(): array {
-		return Server::get(AccountingExportService::class)->preview(self::USER, $this->companyId, 'datev', (int)date('Y'), date('m'))['warnings'];
+		return Server::get(AccountingExportService::class)->preview(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), LocalClock::date('m'))['warnings'];
 	}
 
 	public function testCreditNoteOfOneRateLeavesTheVatOfTheOther(): void {
@@ -285,7 +286,7 @@ final class ReportsAgreementTest extends TestCase {
 		// The account of the customer is even, or has what was paid back too much
 		$export = Server::get(AccountingExportService::class);
 		$tooMuch = max(0, -$balance);
-		self::assertSame($tooMuch > 0 ? ['overpaid'] : [], array_values(array_intersect(['overpaid'], array_column($export->preview(self::USER, $this->companyId, $country === 'DE' ? 'datev' : 'rzl', (int)date('Y'), date('m'))['warnings'], 'code'))));
+		self::assertSame($tooMuch > 0 ? ['overpaid'] : [], array_values(array_intersect(['overpaid'], array_column($export->preview(self::USER, $this->companyId, $country === 'DE' ? 'datev' : 'rzl', (int)LocalClock::date('Y'), LocalClock::date('m'))['warnings'], 'code'))));
 		if ($country === 'DE') {
 			$account = 0;
 			foreach ($this->export() as [$amount, $side, $debit, $contra]) {
@@ -295,7 +296,7 @@ final class ReportsAgreementTest extends TestCase {
 			self::assertSame($tooMuch, $account);
 		} else {
 			$items = [];
-			foreach (explode("\r\n", trim((string)$export->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'))['content'])) as $line) {
+			foreach (explode("\r\n", trim((string)$export->export(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), LocalClock::date('m'))['content'])) as $line) {
 				$r = explode(';', $line);
 				if ($r[0] === '20000') {
 					$items[$r[2]] = ($items[$r[2]] ?? 0) + (int)str_replace(',', '', $r[6]) - (int)str_replace(',', '', $r[7]);
@@ -312,13 +313,13 @@ final class ReportsAgreementTest extends TestCase {
 	/** The discount was reported for one month, the credit note takes it back when the money is paid back */
 	public function testDiscountIsTakenBackWithTheRefund(): void {
 		$this->change(static fn ($c) => $c->setVatCashBasis(false));
-		$first = date('Y-m-15', (int)strtotime('first day of last month'));
+		$first = LocalClock::date('Y-m-15', 'first day of last month');
 		$report = fn (string $date): array => array_column(Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)substr($date, 0, 4), substr($date, 5, 2))['fields'], null, 'key');
 		$late = fn (string $date): array => array_map(static fn (array $r): array => [$r['kind'], $r['date'], $r['amount']],
 			Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)substr($date, 0, 4), substr($date, 5, 2))['late']['records'] ?? []);
 		$customer = $this->customer('DE');
 		$payments = Server::get(PaymentService::class);
-		$before = date('Y-m-15', (int)strtotime('first day of -2 month'));
+		$before = LocalClock::date('Y-m-15', 'first day of -2 month');
 		$invoice = $this->document($customer, [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => $before, 'discountPercent' => '2', 'discountDays' => '10']);
 		$paid = $payments->add(self::USER, $this->companyId, $invoice, ['amount' => '1166.20', 'paidOn' => $before, 'withDiscount' => true]);
 		self::assertSame([98000, 18620], [$report($before)['81']['base'], $report($before)['81']['tax']]);
@@ -352,7 +353,7 @@ final class ReportsAgreementTest extends TestCase {
 	/** Paid with cash discount in January, entered after the exports: the return of February changes as well, as the 19 % were credited there */
 	public function testAnEarlierDiscountEnteredAfterTheExportIsListed(): void {
 		$this->change(static fn ($c) => $c->setVatCashBasis(false));
-		[$first, $second] = array_map(static fn (int $ago): string => date('Y-m-15', (int)strtotime("first day of -$ago month")), [2, 1]);
+		[$first, $second] = array_map(static fn (int $ago): string => LocalClock::date('Y-m-15', "first day of -$ago month"), [2, 1]);
 		$report = fn (string $date): array => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)substr($date, 0, 4), substr($date, 5, 2));
 		$late = static fn (array $r): array => array_map(static fn (array $r): array => [$r['kind'], $r['date'], $r['amount']], $r['late']['records']);
 		$customer = $this->customer('DE');
@@ -406,7 +407,7 @@ final class ReportsAgreementTest extends TestCase {
 		$assets = Server::get(AssetService::class);
 		$assets->create(self::USER, $this->companyId, ['name' => 'Laptop', 'acquiredOn' => $this->today, 'cost' => $small ? '2380' : '2000', 'usefulLifeYears' => 3, 'method' => 'linear',
 			'expenseLineId' => $assets->candidates(self::USER, $this->companyId)[0]['expenseLineId']]);
-		$year = (int)date('Y');
+		$year = (int)LocalClock::date('Y');
 		$old = ['acquiredOn' => ($year - 1) . '-02-01', 'usefulLifeYears' => 5, 'method' => 'linear', 'disposedOn' => $this->today, 'privatePercent' => '20'];
 		foreach ([['Säge', '5000', 'sold', '700'], ['Kamera', '1500', 'withdrawn', '400'], ['Rad', '1200', 'destroyed', '']] as [$name, $cost, $kind, $proceeds]) {
 			$assets->create(self::USER, $this->companyId, $old + ['name' => $name, 'cost' => $cost, 'disposalKind' => $kind, 'proceeds' => $proceeds]);
@@ -458,7 +459,7 @@ final class ReportsAgreementTest extends TestCase {
 			$c->setVatCashBasis($cashBasis);
 		});
 		$customer = $this->customer($country);
-		[$first, $second] = [(int)date('Y') - 2, (int)date('Y') - 1];
+		[$first, $second] = [(int)LocalClock::date('Y') - 2, (int)LocalClock::date('Y') - 1];
 		$standard = [['1000', 'standard']];
 		$both = [['1000', 'standard'], ['200', $country === 'AT' ? 'reduced_10' : 'reduced_7']];
 		foreach ([[$both, "$first-03-05", "$first-03-10", "$second-02-10"], [$standard, "$first-12-28", "$second-01-04", null],
@@ -652,7 +653,7 @@ final class ReportsAgreementTest extends TestCase {
 		}, $vat);
 
 		// The year has the VAT of the four returns, and the account of the customer is even
-		$income = $this->summary()['income'];
+		$income = $this->summary(2026)['income'];
 		self::assertSame([1076900, array_sum(array_column($vat, 0))], [$income['net'], $income['tax']]);
 		self::assertSame($at ? [0, 1282490, -979000, -97900] : [0, 1269763, -979000 - 186010, -97900 - 6853],
 			$at ? [$export['20000'], $export['2800'], $export['4000'], $export['4010']] : [$export['10000'], $export['1200'], $export['8400'], $export['8300']]);
@@ -712,7 +713,7 @@ final class ReportsAgreementTest extends TestCase {
 			$c->setVatCashBasis($cashBasis);
 			$c->setSmallBusiness($small);
 		});
-		$year = (int)date('Y') - 1;
+		$year = (int)LocalClock::date('Y') - 1;
 		$rate = $country === 'DE' ? 19 : 20;
 		$gross = $small ? 1000 : 1000 + 10 * $rate;
 		$payments = Server::get(PaymentService::class);
@@ -778,7 +779,7 @@ final class ReportsAgreementTest extends TestCase {
 			$c->setVatCashBasis($cashBasis);
 			$c->setSmallBusiness($small);
 		});
-		$year = (int)date('Y') - 1;
+		$year = (int)LocalClock::date('Y') - 1;
 		$vat = $small ? 0 : ($country === 'DE' ? 19 : 20);
 		$gross = 1000 + 10 * $vat;
 		$payments = Server::get(PaymentService::class);
@@ -863,7 +864,7 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame([510, 0], $state());
 		$payments->keepOverpaid(self::USER, $this->companyId, $invoice, true);
 		// Paid back after all: the next surplus is a new one
-		$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '5.10', 'paidOn' => date('Y-m-d'), 'refund' => true]);
+		$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '5.10', 'paidOn' => LocalClock::date('Y-m-d'), 'refund' => true]);
 		self::assertSame([0, 0], $state());
 	}
 
@@ -884,7 +885,7 @@ final class ReportsAgreementTest extends TestCase {
 			$c->setSmallBusiness($small);
 			$c->setAccountingSettings($country === 'AT' ? null : $c->getAccountingSettings());
 		});
-		$year = (int)date('Y') - 1;
+		$year = (int)LocalClock::date('Y') - 1;
 		// 1,000 at the standard rate and 500 at the reduced one
 		$vat = $small ? 0 : ($country === 'DE' ? 19000 + 3500 : 20000 + 5000);
 		$gross = 150000 + $vat;
@@ -908,7 +909,7 @@ final class ReportsAgreementTest extends TestCase {
 		// Paid in part, the rest is lost
 		$pay((int)($gross / 5), '02');
 		$rest = $gross - (int)($gross / 5);
-		foreach ([['writtenOffOn' => "$year-01-04"], ['writtenOffOn' => date('Y-m-d', time() + 3 * 86400)], ['reason' => ' '], ['amount' => $euro($rest + 1)], ['amount' => '0']] as $wrong) {
+		foreach ([['writtenOffOn' => "$year-01-04"], ['writtenOffOn' => LocalClock::date('Y-m-d', '+3 days')], ['reason' => ' '], ['amount' => $euro($rest + 1)], ['amount' => '0']] as $wrong) {
 			try {
 				$writeOff($wrong);
 				self::fail(json_encode($wrong));
@@ -984,7 +985,7 @@ final class ReportsAgreementTest extends TestCase {
 			$c->setVatCashBasis($cashBasis);
 			$c->setSmallBusiness($small);
 		});
-		$year = (int)date('Y') - 1;
+		$year = (int)LocalClock::date('Y') - 1;
 		$payments = Server::get(PaymentService::class);
 		$customer = $this->customer($country);
 		$line = [['1000', $small ? 'exempt' : 'standard']];
@@ -1012,7 +1013,7 @@ final class ReportsAgreementTest extends TestCase {
 
 	/** Reminder fees are damages without VAT, whatever else was paid too much. */
 	public function testReminderFeesPaidWithTheInvoice(): void {
-		$invoice = $this->document($this->customer('DE'), [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => date('Y-m-d', (int)strtotime('-60 days'))]);
+		$invoice = $this->document($this->customer('DE'), [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => LocalClock::date('Y-m-d', '-60 days')]);
 		$dunning = Server::get(DunningService::class);
 		$settings = $dunning->settings(self::USER, $this->companyId);
 		$settings['levels'][0]['fee'] = '5';
@@ -1117,7 +1118,7 @@ final class ReportsAgreementTest extends TestCase {
 			'expenseLineId' => $assets->candidates(self::USER, $this->companyId)[0]['expenseLineId']]);
 
 		$export = Server::get(AccountingExportService::class);
-		$content = $export->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'))['content'];
+		$content = $export->export(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), LocalClock::date('m'))['content'];
 		$net = [];
 		foreach (explode("\r\n", rtrim((string)$content)) as $line) {
 			$f = explode(';', $line);
@@ -1127,14 +1128,14 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame(['0,00', '200,00', ''], $net['4195'], 'services outside the EU');
 		self::assertSame('2000,00', $net['0600'][0], 'fixed asset');
 
-		$warnings = array_values(array_filter($export->preview(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'))['warnings'],
+		$warnings = array_values(array_filter($export->preview(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), LocalClock::date('m'))['warnings'],
 			static fn (array $w): bool => $w['code'] === 'foreign_vat_rate'));
 		self::assertCount(1, $warnings);
 		self::assertStringEndsWith('(19 %)', $warnings[0]['document']);
 	}
 
 	public function testRecordsBookedAfterTheExportAreListed(): void {
-		$date = date('Y-m-15', (int)strtotime('first day of last month'));
+		$date = LocalClock::date('Y-m-15', 'first day of last month');
 		[$year, $month] = [(int)substr($date, 0, 4), substr($date, 5, 2)];
 		$export = Server::get(AccountingExportService::class);
 		$this->expense(['category' => 'office', 'amount' => '119'], $date);
@@ -1153,7 +1154,7 @@ final class ReportsAgreementTest extends TestCase {
 
 	/** The tax advisor still has it in the file. */
 	public function testAPaymentDeletedAfterTheExportIsListed(): void {
-		$date = date('Y-m-15', (int)strtotime('first day of last month'));
+		$date = LocalClock::date('Y-m-15', 'first day of last month');
 		[$year, $month] = [(int)substr($date, 0, 4), substr($date, 5, 2)];
 		$export = Server::get(AccountingExportService::class);
 		$payments = Server::get(PaymentService::class);
@@ -1280,7 +1281,7 @@ final class ReportsAgreementTest extends TestCase {
 		$this->pay($credit, '950');
 
 		$items = [];
-		$content = (string)Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'))['content'];
+		$content = (string)Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), LocalClock::date('m'))['content'];
 		foreach (explode("\r\n", trim($content)) as $line) {
 			$r = explode(';', $line);
 			$items[$r[0]][$r[2]] = ($items[$r[0]][$r[2]] ?? 0) + (int)str_replace(',', '', $r[6]) - (int)str_replace(',', '', $r[7]);
@@ -1400,7 +1401,7 @@ final class ReportsAgreementTest extends TestCase {
 		$credit = (int)$documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, $down, 'credit_note')->getId())->getId();
 		$this->pay($credit, '400');
 		self::assertSame(0, $this->vatReturn()['outputTax']);
-		self::assertContains('overpaid', array_column(Server::get(AccountingExportService::class)->preview(self::USER, $this->companyId, 'datev', (int)date('Y'), date('m'))['warnings'], 'code'));
+		self::assertContains('overpaid', array_column(Server::get(AccountingExportService::class)->preview(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), LocalClock::date('m'))['warnings'], 'code'));
 	}
 
 	/** Two credit notes of 595 after a payment of 1,166.20 and 23.80 discount: the second one takes the discount back, whatever was refunded before. */
@@ -1429,7 +1430,7 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame([57120, 0], $open($first, (int)$second->getId()));
 
 		// The last one by date, as in the reports and the export
-		$date = static fn (int $days): string => date('Y-m-d', (int)strtotime("-$days days"));
+		$date = static fn (int $days): string => LocalClock::date('Y-m-d', "-$days days");
 		$invoice = $this->document($customer, [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => $date(20), 'discountPercent' => '2', 'discountDays' => '10']);
 		$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '1166.20', 'paidOn' => $date(15), 'withDiscount' => true]);
 		[$later, $earlier] = array_map(fn (int $days): int => $this->document($customer, $half, ['type' => 'credit_note', 'referencedDocumentId' => $invoice, 'issueDate' => $date($days)]), [5, 10]);
@@ -1471,7 +1472,7 @@ final class ReportsAgreementTest extends TestCase {
 
 	/** With accrual taxation the VAT still follows the payments of a down payment and cash discounts. */
 	public function testDownPaymentOnThePersonalAccountAndDeletedAfterTheExport(): void {
-		$date = date('Y-m-15', (int)strtotime('first day of last month'));
+		$date = LocalClock::date('Y-m-15', 'first day of last month');
 		[$year, $month] = [(int)substr($date, 0, 4), substr($date, 5, 2)];
 		$documents = Server::get(DocumentService::class);
 		$payments = Server::get(PaymentService::class);
@@ -1529,7 +1530,7 @@ final class ReportsAgreementTest extends TestCase {
 
 	/** A reversal from before the update, on a day before the receipt date: its input tax counts in the month of the receipt. */
 	public function testALateReversalIsListedInTheMonthItsTaxBelongsTo(): void {
-		[$paid, $receipt] = array_map(static fn (string $m): string => date('Y-m-15', (int)strtotime('first day of ' . $m)), ['-2 months', 'last month']);
+		[$paid, $receipt] = array_map(static fn (string $m): string => LocalClock::date('Y-m-15', 'first day of ' . $m), ['-2 months', 'last month']);
 		$expenses = Server::get(ExpenseService::class);
 		$export = Server::get(AccountingExportService::class);
 		$id = (int)$expenses->create(self::USER, $this->companyId, ['supplierName' => 'Händler', 'receiptDate' => $receipt, 'paidOn' => $paid, 'lines' => [['category' => 'office', 'amount' => '119', 'vatRate' => '19']]])->getId();
@@ -1552,7 +1553,7 @@ final class ReportsAgreementTest extends TestCase {
 
 	/** What was filed for a past period may differ from what the reports show since the update. */
 	public function testPeriodsWithOtherFiguresSinceTheUpdateNameTheInvoices(): void {
-		[$date, $refunded] = array_map(static fn (string $m): string => date('Y-m-15', (int)strtotime('first day of ' . $m)), ['-2 months', 'last month']);
+		[$date, $refunded] = array_map(static fn (string $m): string => LocalClock::date('Y-m-15', 'first day of ' . $m), ['-2 months', 'last month']);
 		$customer = $this->customer('DE');
 		$payments = Server::get(PaymentService::class);
 		$pay = fn (int $id, string $amount, string $on, array $more = []) => $payments->add(self::USER, $this->companyId, $id, $more + ['amount' => $amount, 'paidOn' => $on]);
@@ -1597,7 +1598,7 @@ final class ReportsAgreementTest extends TestCase {
 			$c->setVatCashBasis(false);
 			$c->setSmallBusiness(1);
 		});
-		$year = (int)date('Y') - 1;
+		$year = (int)LocalClock::date('Y') - 1;
 		$customer = $this->customer('DE');
 		$invoice = $this->document($customer, [['1000', 'exempt']], ['type' => 'invoice', 'issueDate' => "$year-01-10", 'discountPercent' => '2', 'discountDays' => '14']);
 		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $invoice, ['amount' => '980', 'paidOn' => "$year-01-15", 'withDiscount' => true]);
@@ -1628,7 +1629,7 @@ final class ReportsAgreementTest extends TestCase {
 			$c->setCountryCode($country);
 			$c->setVatCashBasis($cashBasis);
 		});
-		$year = (int)date('Y') - 1;
+		$year = (int)LocalClock::date('Y') - 1;
 		$customer = $this->customer($country);
 		$payments = Server::get(PaymentService::class);
 		$export = Server::get(AccountingExportService::class);
@@ -1664,7 +1665,7 @@ final class ReportsAgreementTest extends TestCase {
 
 	/** Supplies to other EU countries go by the invoice with both methods, and by the refund in Germany (§ 18b UStG). */
 	public function testEuSupplyCreditedAfterThePaymentWithCashBasis(): void {
-		$year = (int)date('Y') - 1;
+		$year = (int)LocalClock::date('Y') - 1;
 		$customer = $this->customer('FR');
 		$payments = Server::get(PaymentService::class);
 		$invoice = $this->document($customer, [['1000', 'intra_community']], ['type' => 'invoice', 'issueDate' => "$year-01-05"]);

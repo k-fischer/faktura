@@ -42,7 +42,7 @@ class AuditAnchorService {
 		if ($latest === null) {
 			return null;
 		}
-		$now = (new \DateTimeImmutable('@' . $this->time->getTime()));
+		$now = LocalDate::now($this->time);
 		$name = sprintf('audit-%s-%d.json', $now->format('Y-m-d'), $latest->getId());
 		if ($this->lastAnchoredId($companyId) >= $latest->getId()) {
 			return null;

@@ -43,6 +43,7 @@
 				</div>
 			</form>
 			<RestoreBackup v-if="isNew" />
+			<DeleteCompany v-else-if="canEdit" :company="company" @deleted="$emit('deleted')" />
 		</template>
 		<DesignSettings
 			v-else-if="activeTab === 'design'"
@@ -76,6 +77,7 @@ import EntityForm from '../components/EntityForm.vue'
 import DunningSettings from '../dunning/DunningSettings.vue'
 import InboxSettings from '../inbox/InboxSettings.vue'
 import MailAccountSettings from '../mail/MailAccountSettings.vue'
+import DeleteCompany from './DeleteCompany.vue'
 import DesignSettings from './DesignSettings.vue'
 import DocumentSettings from './DocumentSettings.vue'
 import MemberSettings from './MemberSettings.vue'
@@ -94,7 +96,7 @@ const props = defineProps({
 	tab: { type: String, default: 'company' },
 })
 
-const emit = defineEmits(['saved'])
+const emit = defineEmits(['saved', 'deleted'])
 
 const tabs = [
 	{ value: 'company', label: t('faktura', 'Company') },

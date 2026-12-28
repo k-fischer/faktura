@@ -19,6 +19,7 @@ use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\VatReturnService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -496,27 +497,27 @@ final class AssetServiceTest extends TestCase {
 		$asset = $this->assets->create(self::USER, $this->companyId, $machine);
 		$cash = Server::get(CashBasisService::class);
 
-		// Not decided yet: only a hint with the possible amount, 20 % of the business share
+		// Not decided yet: only a hint with the possible amount, 20 % of the full cost despite the private share
 		$open = $cash->year(self::USER, $this->companyId, 2026)['allowances'];
-		self::assertSame([['name' => 'Maschine', 'percent' => 20, 'amount' => 180000]], $open['open']);
+		self::assertSame([['name' => 'Maschine', 'percent' => 20, 'amount' => 200000]], $open['open']);
 		self::assertSame([], $open['claimed']);
 
-		$this->assets->update(self::USER, $this->companyId, $asset['id'], $machine + ['allowance' => 'standard']);
+		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['confirmPastYears' => true] + $machine + ['allowance' => 'standard']);
 		$report = $cash->year(self::USER, $this->companyId, 2026);
 		// The depreciation stays, the allowance comes on top
 		self::assertSame(180000, array_column($report['expenses'], null, 'category')['depreciation']['amount']);
 		$a = $report['allowances'];
 		self::assertSame([], $a['open']);
-		self::assertSame(180000, $a['claimed'][0]['amount']);
+		self::assertSame(200000, $a['claimed'][0]['amount']);
 		self::assertStringStartsWith('9344', $a['claimed'][0]['field']);
 		self::assertSame(495000, $a['basic']);
-		self::assertSame($report['profit'] - 180000 - 495000, $a['profit']);
+		self::assertSame($report['profit'] - 200000 - 495000, $a['profit']);
 
 		// Sold within four years: added back, but not after an accident
 		$sold = $machine + ['allowance' => 'standard', 'disposedOn' => '2028-05-01', 'proceeds' => '1000'];
-		$this->assets->update(self::USER, $this->companyId, $asset['id'], $sold + ['disposalKind' => 'sold']);
-		self::assertSame([['name' => 'Maschine', 'amount' => 180000]], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
-		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['proceeds' => ''] + $sold + ['disposalKind' => 'destroyed']);
+		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['confirmPastYears' => true] + $sold + ['disposalKind' => 'sold']);
+		self::assertSame([['name' => 'Maschine', 'amount' => 200000]], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
+		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['confirmPastYears' => true] + ['proceeds' => ''] + $sold + ['disposalKind' => 'destroyed']);
 		self::assertSame([], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
 
 		$reports = Server::get(AnnualReportService::class);
@@ -566,11 +567,11 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame([], $warnings(2027));
 		self::assertSame([['reason' => 'private_since', 'asset' => 'Maschine']], $warnings(2028));
 		// Taken out as asked: no warning, and the allowance is added back
-		$this->assets->update(self::USER, $this->companyId, $id, $machine + ['disposedOn' => '2028-01-01', 'disposalKind' => 'withdrawn', 'proceeds' => '5000']);
+		$this->assets->update(self::USER, $this->companyId, $id, ['confirmPastYears' => true] + $machine + ['disposedOn' => '2028-01-01', 'disposalKind' => 'withdrawn', 'proceeds' => '5000']);
 		self::assertSame([], $warnings(2028));
 		self::assertSame(200000, $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack'][0]['amount']);
 
-		$this->assets->update(self::USER, $this->companyId, $id, ['allowance' => null, 'privatePercent' => '60', 'privateByYear' => [], 'disposedOn' => '2028-01-01', 'disposalKind' => 'scrapped'] + $machine);
+		$this->assets->update(self::USER, $this->companyId, $id, ['confirmPastYears' => true] + ['allowance' => null, 'privatePercent' => '60', 'privateByYear' => [], 'disposedOn' => '2028-01-01', 'disposalKind' => 'scrapped'] + $machine);
 		self::assertSame([['reason' => 'private_always', 'asset' => 'Maschine']], $warnings(2028));
 	}
 
@@ -626,7 +627,7 @@ final class AssetServiceTest extends TestCase {
 	}
 
 	public function testChangesOfPastYearsAreConfirmed(): void {
-		$past = (int)date('Y') - 1;
+		$past = (int)LocalClock::date('Y') - 1;
 		$input = ['name' => 'Server', 'acquiredOn' => $past . '-03-01', 'cost' => '3000', 'usefulLifeYears' => 3, 'method' => 'linear'];
 		$id = $this->assets->create(self::USER, $this->companyId, $input)['id'];
 		// The name and a disposal this year leave the past alone

@@ -597,6 +597,8 @@ class BankImportService {
 			if ($entry->getAmount() >= 0) {
 				throw new FinalizationException('no_debit', 'Only outgoing money can be an expense.');
 			}
+			// Not later than the payment recorded below: reopen() tells by this whether it belongs to this entry
+			$now = $this->time->getTime();
 			$date = (string)self::day($entry->getBookingDate());
 			if ($expenseId === null) {
 				$expense = $this->expenses->createDraft($companyId, $userId, $this->expenseInput($entry, $date));
@@ -606,7 +608,7 @@ class BankImportService {
 				if ($expense->getStatus() === 'draft') {
 					$expense->setPaidOn($date);
 					$expense->setPaymentMethod($expense->getPaymentMethod() ?? 'transfer');
-					$expense->setUpdatedAt($this->time->getTime());
+					$expense->setUpdatedAt($now);
 					$expense = $this->expenseMapper->update($expense);
 				} elseif ($expense->getPaidOn() === null) {
 					$expense = $this->expenses->recordPayment($userId, $companyId, $expenseId, $date, 'transfer', -$entry->getAmount(), !self::isPartOf($entry, $expense), $entryId);
@@ -615,7 +617,7 @@ class BankImportService {
 			$entry->setExpenseId((int)$expense->getId());
 			$entry->setStatus(BankEntry::STATUS_BOOKED);
 			$entry->setResolvedBy($userId);
-			$entry->setResolvedAt($this->time->getTime());
+			$entry->setResolvedAt($now);
 			$entry = $this->entries->update($entry);
 			$this->audit->record($companyId, $userId, 'expense', (int)$expense->getId(), 'bank_link', ['bank_entry_id' => $entryId, 'paid_on' => $date]);
 			return $entry;

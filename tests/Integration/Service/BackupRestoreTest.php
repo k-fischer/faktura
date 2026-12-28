@@ -43,6 +43,7 @@ use OCA\Faktura\Service\InboxService;
 use OCA\Faktura\Service\LockService;
 use OCA\Faktura\Service\NumberRangeService;
 use OCA\Faktura\Service\PaymentService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\File;
@@ -336,7 +337,7 @@ final class BackupRestoreTest extends TestCase {
 
 	public function testRestoredCashBookIsCompleteAndIntact(): void {
 		$cashBook = Server::get(CashBookService::class);
-		$last = (new \DateTimeImmutable('first day of last month'))->format('Y-m');
+		$last = LocalClock::date('Y-m', 'first day of last month');
 		$cashBook->start(self::USER, $this->companyId, ['startDate' => $last . '-01', 'openingBalance' => '100']);
 		$invoice = $this->finalizedInvoice();
 		$payment = Server::get(PaymentService::class)->record($this->companyId, $invoice->getId(), 5000, $last . '-10', 'cash', null, null, self::USER);
@@ -762,7 +763,7 @@ final class BackupRestoreTest extends TestCase {
 				$out = stream_get_contents($pipes[1]);
 				$err = stream_get_contents($pipes[2]);
 				self::assertSame(0, proc_close($proc), $err);
-				self::assertSame('RK-2026-0001', $out);
+				self::assertSame('RK-' . LocalClock::date('Y') . '-0001', $out);
 			}
 			return Server::get(ITempManager::class)->getTemporaryFile($suffix);
 		});

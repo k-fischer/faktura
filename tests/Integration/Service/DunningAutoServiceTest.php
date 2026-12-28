@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Tests\Integration\Service;
 
-use DateTimeImmutable;
 use OCA\Faktura\Db\AuditLogEntryMapper;
 use OCA\Faktura\Db\BankConnection;
 use OCA\Faktura\Db\BankConnectionMapper;
@@ -39,6 +38,7 @@ use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\LockService;
 use OCA\Faktura\Service\OpenItems;
 use OCA\Faktura\Service\PaymentService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
@@ -144,7 +144,7 @@ final class DunningAutoServiceTest extends TestCase {
 	}
 
 	private function invoice(int $overdueDays = 40, ?int $customerId = null): Document {
-		$due = (new DateTimeImmutable('today'))->modify(sprintf('-%d days', $overdueDays))->format('Y-m-d');
+		$due = LocalClock::date('Y-m-d', sprintf('-%d days', $overdueDays));
 		$draft = $this->documents->create(self::USER, $this->companyId, [
 			'type' => 'invoice', 'customerId' => $customerId ?? $this->customerId, 'dueDate' => $due,
 			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '100', 'vatRateKey' => 'standard']],
@@ -437,12 +437,12 @@ final class DunningAutoServiceTest extends TestCase {
 	public function testMoneyFromBeforeTheInvoiceDoesNotHoldTheReminder(): void {
 		$this->mode('send');
 		$this->invoice(40);
-		$this->bankEntry(12000, 'Danke', 'Beispiel GmbH', ['date' => (new DateTimeImmutable('today'))->modify('-3 days')->format('Y-m-d')]);
+		$this->bankEntry(12000, 'Danke', 'Beispiel GmbH', ['date' => LocalClock::date('Y-m-d', '-3 days')]);
 		self::assertCount(1, $this->auto->runAll($this->companyId, true)[0]['sent']);
 
 		// Paid in advance: it names the invoice
 		$prepaid = $this->invoice(40);
-		$this->bankEntry(12000, 'Rechnung ' . $prepaid->getNumber(), 'Beispiel GmbH', ['date' => (new DateTimeImmutable('today'))->modify('-3 days')->format('Y-m-d')]);
+		$this->bankEntry(12000, 'Rechnung ' . $prepaid->getNumber(), 'Beispiel GmbH', ['date' => LocalClock::date('Y-m-d', '-3 days')]);
 		self::assertSame([], $this->auto->runAll($this->companyId, true)[0]['sent']);
 	}
 
@@ -502,7 +502,7 @@ final class DunningAutoServiceTest extends TestCase {
 		$rest = $this->invoice(40);
 		$unpaid = $this->invoice(40);
 		$payments = Server::get(PaymentService::class);
-		$payments->record($this->companyId, (int)$rest->getId(), $rest->getGrossTotal() - 1, date('Y-m-d'), 'transfer', null, null, self::USER);
+		$payments->record($this->companyId, (int)$rest->getId(), $rest->getGrossTotal() - 1, LocalClock::date('Y-m-d'), 'transfer', null, null, self::USER);
 		$rows = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId');
 		self::assertSame(['small_rest', true, false], [$rows[$rest->getId()]['autoReason'], $rows[$rest->getId()]['smallRest'], $rows[$rest->getId()]['reminderDue']]);
 		// Corrected down to a small amount, but the customer has paid nothing
@@ -521,7 +521,7 @@ final class DunningAutoServiceTest extends TestCase {
 	public function testTheLimitForSmallRestsCanBeChanged(): void {
 		$this->mode('send');
 		$rest = $this->invoice(40);
-		Server::get(PaymentService::class)->record($this->companyId, (int)$rest->getId(), $rest->getGrossTotal() - 700, date('Y-m-d'), 'transfer', null, null, self::USER);
+		Server::get(PaymentService::class)->record($this->companyId, (int)$rest->getId(), $rest->getGrossTotal() - 700, LocalClock::date('Y-m-d'), 'transfer', null, null, self::USER);
 		$settings = $this->dunning->settings(self::USER, $this->companyId);
 		self::assertSame('5', $settings['smallRest']);
 		$smallRest = fn (): bool => $this->dunning->overdue(self::USER, $this->companyId)[0]['smallRest'];
@@ -550,7 +550,7 @@ final class DunningAutoServiceTest extends TestCase {
 		$document = $mapper->findInCompany($this->companyId, (int)$down->getId());
 		$document->setPrepayment(true);
 		$mapper->update($document);
-		Server::get(PaymentService::class)->record($this->companyId, (int)$down->getId(), $down->getGrossTotal() - 1, date('Y-m-d'), 'transfer', null, null, self::USER);
+		Server::get(PaymentService::class)->record($this->companyId, (int)$down->getId(), $down->getGrossTotal() - 1, LocalClock::date('Y-m-d'), 'transfer', null, null, self::USER);
 		$row = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId')[$down->getId()];
 		self::assertSame([1, false, true], [$row['openAmount'], $row['smallRest'], $row['reminderDue']]);
 	}

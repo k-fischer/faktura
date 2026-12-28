@@ -24,6 +24,8 @@ use OCA\Faktura\Money\VatBreakdown;
 use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Service\DirectDebitTerms;
 use OCA\Faktura\Service\DocumentFinalizer;
+use OCA\Faktura\Service\LocalDate;
+use OCP\AppFramework\Utility\ITimeFactory;
 
 /**
  * Builds InvoiceData from a document. Finalized documents use only frozen data
@@ -37,6 +39,7 @@ class InvoiceDataFactory {
 		private DocumentTaxMapper $taxes,
 		private CountryRegistry $countries,
 		private DirectDebitTerms $directDebitTerms,
+		private ITimeFactory $time,
 	) {
 	}
 
@@ -66,11 +69,11 @@ class InvoiceDataFactory {
 		// today, so the preview has the payment box and QR code of the real invoice
 		$dueDate = null;
 		if ($d->getType() === 'invoice' && $d->getDueDate() === null) {
-			$dueDate = self::daysAfterIssue($d, DocumentFinalizer::paymentDays($company, $customer));
+			$dueDate = $this->daysAfterIssue($d, DocumentFinalizer::paymentDays($company, $customer));
 		}
 		$validUntil = null;
 		if ($d->getType() === 'quote' && $d->getStatus() === 'draft' && $company->getQuoteValidDays() !== null) {
-			$validUntil = self::daysAfterIssue($d, $company->getQuoteValidDays());
+			$validUntil = $this->daysAfterIssue($d, $company->getQuoteValidDays());
 		}
 		return $this->build($d, $d->getNumber() ?? $placeholderNumber, DocumentFinalizer::companySnapshot($company), $buyer, $notes, $dueDate, $validUntil);
 	}
@@ -131,7 +134,7 @@ class InvoiceDataFactory {
 		return new InvoiceData(
 			type: $d->getType(),
 			number: $number,
-			issueDate: self::date($d->getIssueDate()) ?? new DateTimeImmutable('today'),
+			issueDate: $this->issueDate($d),
 			currency: $currency,
 			language: $d->getLanguage() ?: 'de',
 			seller: $seller,
@@ -153,24 +156,29 @@ class InvoiceDataFactory {
 			referencedNumber: $referenced?->getNumber(),
 			referencedIssueDate: self::date($referenced?->getIssueDate()),
 			validUntil: self::date($d->getValidUntil()) ?? $validUntil,
-			cashDiscount: is_array($buyer['sepa_direct_debit'] ?? null) ? null : self::cashDiscount($d),
+			cashDiscount: is_array($buyer['sepa_direct_debit'] ?? null) ? null : $this->cashDiscount($d),
 			prepayment: (bool)$d->getPrepayment(),
 		);
 	}
 
 	/** @return ?array{percent: string, days: int, until: DateTimeImmutable, amount: Money} */
-	private static function cashDiscount(Document $d): ?array {
+	private function cashDiscount(Document $d): ?array {
 		$amount = CashDiscount::amount($d);
 		return $amount === 0 ? null : [
 			'percent' => ScaledDecimal::toString((int)$d->getDiscountPercentE6()),
 			'days' => (int)$d->getDiscountDays(),
-			'until' => self::daysAfterIssue($d, (int)$d->getDiscountDays()),
+			'until' => $this->daysAfterIssue($d, (int)$d->getDiscountDays()),
 			'amount' => Money::ofMinor($amount, $d->getCurrency()),
 		];
 	}
 
-	private static function daysAfterIssue(Document $d, int $days): DateTimeImmutable {
-		return (self::date($d->getIssueDate()) ?? new DateTimeImmutable('today'))->modify('+' . $days . ' days');
+	private function daysAfterIssue(Document $d, int $days): DateTimeImmutable {
+		return $this->issueDate($d)->modify('+' . $days . ' days');
+	}
+
+	/** A draft without a date is issued today at the earliest. */
+	private function issueDate(Document $d): DateTimeImmutable {
+		return self::date($d->getIssueDate()) ?? new DateTimeImmutable(LocalDate::today($this->time));
 	}
 
 	private static function date(?string $value): ?DateTimeImmutable {

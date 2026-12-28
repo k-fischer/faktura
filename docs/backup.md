@@ -57,6 +57,23 @@ occ faktura:backup:verify /path/to/Faktura-Sicherung-F3-2026-12-11_030512.zip
 The MCP group "Backup" (off by default) offers the same: settings, back up
 now, list and check backups.
 
+## Deleting a company
+
+Company settings → Company → **Delete company** (owners only) removes all
+records of a company from the database, also finalized invoices, booked
+expenses and the audit log. As these may have to be kept by law, a backup is
+written into the target folder first, whether the schedule is on or not. If
+that fails, or if something is recorded while the backup is being written,
+nothing is deleted.
+
+The files stay as they are: archived invoices, receipts and all backups. The
+company can be restored from the backup as a new company (see Restore). The
+other members are notified, and the server log notes the deletion. Running
+bank connections are ended.
+
+If the account that held the file archive was deleted, no backup can be
+stored. Another owner has to take over the archive under Members first.
+
 ## Format (version 1)
 
 ```

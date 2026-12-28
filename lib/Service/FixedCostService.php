@@ -84,8 +84,8 @@ class FixedCostService {
 	private const USUAL_CENTS = 1000;
 	/** Day of the month for the "receipts missing" reminder, before the VAT return deadline */
 	private const DIGEST_DAY = ['AT' => 8, 'DE' => 3];
-	private const CONFIG_DISMISSED = 'fixed_cost_dismissed_';
-	private const CONFIG_DIGEST = 'fixed_cost_digest_';
+	public const CONFIG_DISMISSED = 'fixed_cost_dismissed_';
+	public const CONFIG_DIGEST = 'fixed_cost_digest_';
 
 	public function __construct(
 		private FixedCostMapper $fixedCosts,

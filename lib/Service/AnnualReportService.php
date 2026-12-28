@@ -154,7 +154,7 @@ class AnnualReportService {
 			'title' => $country === 'DE' ? 'Einnahmenüberschussrechnung ' . $year : 'Einnahmen-Ausgaben-Rechnung ' . $year,
 			'subtitle' => $country === 'DE' ? 'Übersicht für die Anlage EÜR' : 'Übersicht für die Beilage E 1a',
 			'period' => sprintf('01.01.%d – 31.12.%d', $year, $year),
-			'created' => $f->date((new DateTimeImmutable())->setTimestamp($this->time->getTime())),
+			'created' => $f->date(LocalDate::now($this->time)),
 			'company' => [
 				'name' => (string)$company->getName(),
 				'address' => trim($company->getStreet() . ', ' . $company->getPostalCode() . ' ' . $company->getCity(), ', '),

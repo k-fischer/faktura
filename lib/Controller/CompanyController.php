@@ -11,6 +11,7 @@ use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\PdfTexts;
 use OCA\Faktura\Service\ArticleService;
+use OCA\Faktura\Service\CompanyDeletionService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\SmallBusinessMonitor;
 use OCP\AppFramework\Controller;
@@ -36,6 +37,7 @@ class CompanyController extends Controller {
 	public function __construct(
 		IRequest $request,
 		private CompanyService $companies,
+		private CompanyDeletionService $deletion,
 		private ArticleService $articles,
 		private SmallBusinessMonitor $smallBusiness,
 		private IUserSession $session,
@@ -68,6 +70,20 @@ class CompanyController extends Controller {
 	#[FrontpageRoute(verb: 'PUT', url: '/api/companies/{companyId}')]
 	public function update(int $companyId): Response {
 		return $this->handle(fn () => $this->companies->update($this->userId(), $companyId, $this->request->getParams()));
+	}
+
+	/** What deleting the company would delete, for the question before. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/deletion')]
+	public function deletion(int $companyId): Response {
+		return $this->handle(fn () => $this->deletion->preview($this->userId(), $companyId));
+	}
+
+	/** @param string $name name of the company, typed in to confirm */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/companies/{companyId}')]
+	public function destroy(int $companyId, string $name = ''): Response {
+		return $this->handle(fn () => $this->deletion->delete($this->userId(), $companyId, $name));
 	}
 
 	/** Choices the forms need: VAT rates of the company's country and units. */

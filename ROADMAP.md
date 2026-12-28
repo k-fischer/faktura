@@ -1,5 +1,17 @@
 # Roadmap
 
+## Towards 1.0
+
+Faktura is still a beta. Version 1.0.0 will be released when it has proven itself in daily use, not on a fixed date. Until then, the focus is on fixing bugs and on reliability rather than on large new features.
+
+- [ ] Four weeks in a row without a new serious bug or security issue
+- [x] Updates from the last four minor versions work through the Nextcloud web interface (tested automatically before each release)
+- [ ] A real year-end closing done with Faktura
+- [ ] DATEV and RZL exports imported successfully into the original programs, or clearly marked as untested
+- [ ] Bank sync verified with a real bank account
+
+Not required for 1.0: BMD export, the German 1 % rule for company cars, ebInterface 7.0.
+
 ## Phase 0 – Foundation
 - [x] App skeleton (Nextcloud 34–35, PHP 8.2+, Vue 3, Vite)
 - [x] Docker dev environment (PHP tooling, Nextcloud 34)

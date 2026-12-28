@@ -14,6 +14,7 @@ use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\PaymentService;
+use OCA\Faktura\Tests\Integration\LocalClock;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -33,7 +34,7 @@ final class AccountingExportServiceTest extends TestCase {
 		if (!$users->userExists(self::USER)) {
 			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
 		}
-		$this->today = date('Y-m-d');
+		$this->today = LocalClock::date('Y-m-d');
 	}
 
 	protected function tearDown(): void {
@@ -91,10 +92,10 @@ final class AccountingExportServiceTest extends TestCase {
 		$this->assertSame(['rzl'], $settings['formats']);
 		$this->assertSame('EKR', $settings['settings']['chart']);
 
-		$preview = $service->preview(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'));
+		$preview = $service->preview(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), LocalClock::date('m'));
 		$this->assertSame(4, $preview['count']);
-		$result = $service->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), 'year');
-		$this->assertStringStartsWith('RZL_Buchungen_' . date('Y') . '-Jahr', $result['name']);
+		$result = $service->export(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), 'year');
+		$this->assertStringStartsWith('RZL_Buchungen_' . LocalClock::date('Y') . '-Jahr', $result['name']);
 		$rows = self::rows($result['content']);
 		$this->assertCount(8, $rows);
 		$byKind = [];
@@ -133,7 +134,7 @@ final class AccountingExportServiceTest extends TestCase {
 		$credit = $finalize('credit_note', ['referencedDocumentId' => $invoice->getId()]);
 		$payments->add(self::USER, $this->companyId, $credit->getId(), ['amount' => '1176', 'paidOn' => $this->today]);
 
-		$rows = self::rows(Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), 'year')['content']);
+		$rows = self::rows(Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), 'year')['content']);
 		$of = static fn (string $number): array => array_values(array_filter($rows, static fn (array $r): bool => $r[14] === $number && $r[0] === '20000'));
 		$paid = $of($invoice->getNumber());
 		$this->assertSame([['1200,00', '0,00', '0'], ['0,00', '24,00', '99'], ['0,00', '1176,00', '99']], array_map(static fn (array $r): array => [$r[6], $r[7], $r[18]], $paid));
@@ -149,13 +150,13 @@ final class AccountingExportServiceTest extends TestCase {
 		$this->setUpCompany('DE');
 		$service = Server::get(AccountingExportService::class);
 		try {
-			$service->export(self::USER, $this->companyId, 'datev', (int)date('Y'), date('m'));
+			$service->export(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), LocalClock::date('m'));
 			$this->fail('consultant number missing');
 		} catch (ValidationException $e) {
 			$this->assertArrayHasKey('consultantNumber', $e->errors);
 		}
 		try {
-			$service->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'));
+			$service->export(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), LocalClock::date('m'));
 			$this->fail('RZL is not offered in Germany');
 		} catch (ValidationException $e) {
 			$this->assertArrayHasKey('format', $e->errors);
@@ -167,7 +168,7 @@ final class AccountingExportServiceTest extends TestCase {
 		$this->assertSame('1810', $saved['settings']['accounts']['bank']);
 		$this->assertSame(['SKR03', 'SKR04'], array_keys($saved['charts']));
 
-		$result = $service->export(self::USER, $this->companyId, 'datev', (int)date('Y'), 'Q' . (intdiv((int)date('n') - 1, 3) + 1));
+		$result = $service->export(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), 'Q' . (intdiv((int)LocalClock::date('n') - 1, 3) + 1));
 		$rows = self::rows($result['content']);
 		$this->assertSame(['EXTF', '700', '21', 'Buchungsstapel'], array_slice($rows[0], 0, 4));
 		$this->assertSame(['1234567', '815'], array_slice($rows[0], 10, 2));
@@ -206,14 +207,14 @@ final class AccountingExportServiceTest extends TestCase {
 			'chart' => 'SKR03', 'consultantNumber' => '1234567', 'clientNumber' => '815', 'accountLength' => '4',
 			'fiscalYearStartMonth' => '1', 'personalDebtors' => true, 'firstDebtorAccount' => '10001',
 		]);
-		$quarter = 'Q' . (intdiv((int)date('n') - 1, 3) + 1);
+		$quarter = 'Q' . (intdiv((int)LocalClock::date('n') - 1, 3) + 1);
 
 		// The preview announces the new account but does not store it
-		$preview = $service->preview(self::USER, $this->companyId, 'datev', (int)date('Y'), $quarter);
+		$preview = $service->preview(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), $quarter);
 		$this->assertContains(['code' => 'debtors_to_assign', 'document' => '1'], $preview['warnings']);
 		$this->assertNull($customers->get(self::USER, $this->companyId, $local->getId())->getDebtorAccount());
 
-		$result = $service->export(self::USER, $this->companyId, 'datev', (int)date('Y'), $quarter);
+		$result = $service->export(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), $quarter);
 		$this->assertContains(['code' => 'debtors_assigned', 'document' => '1'], $result['warnings']);
 		$this->assertSame('10002', $customers->get(self::USER, $this->companyId, $local->getId())->getDebtorAccount(), 'next free number');
 		$accounts = array_map(fn ($r) => [$r[6], $r[7]], array_slice(self::rows($result['content']), 2));
@@ -223,7 +224,7 @@ final class AccountingExportServiceTest extends TestCase {
 
 		// Accounts with the wrong length for DATEV are reported
 		$customers->update(self::USER, $this->companyId, $eu->getId(), ['name' => $eu->getName(), 'countryCode' => 'FR', 'debtorAccount' => '1234']);
-		$warnings = $service->preview(self::USER, $this->companyId, 'datev', (int)date('Y'), $quarter)['warnings'];
+		$warnings = $service->preview(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), $quarter)['warnings'];
 		$this->assertContains(['code' => 'debtor_length', 'document' => '1234'], $warnings);
 	}
 
@@ -243,13 +244,13 @@ final class AccountingExportServiceTest extends TestCase {
 			'chart' => 'SKR03', 'consultantNumber' => '1234567', 'clientNumber' => '815', 'accountLength' => '4',
 			'fiscalYearStartMonth' => '1', 'personalCreditors' => true,
 		]);
-		$quarter = 'Q' . (intdiv((int)date('n') - 1, 3) + 1);
+		$quarter = 'Q' . (intdiv((int)LocalClock::date('n') - 1, 3) + 1);
 
-		$preview = $service->preview(self::USER, $this->companyId, 'datev', (int)date('Y'), $quarter);
+		$preview = $service->preview(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), $quarter);
 		$this->assertContains(['code' => 'creditors_to_assign', 'document' => '2'], $preview['warnings']);
 		$this->assertSame([], $service->listCreditors(self::USER, $this->companyId), 'preview stores nothing');
 
-		$result = $service->export(self::USER, $this->companyId, 'datev', (int)date('Y'), $quarter);
+		$result = $service->export(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), $quarter);
 		$this->assertContains(['code' => 'creditors_assigned', 'document' => '2'], $result['warnings']);
 		$creditors = $service->listCreditors(self::USER, $this->companyId);
 		$this->assertSame(['70001', '70002'], array_map(fn ($c) => $c->getAccount(), $creditors));
@@ -274,7 +275,7 @@ final class AccountingExportServiceTest extends TestCase {
 		} catch (ValidationException $e) {
 			$this->assertArrayHasKey('account', $e->errors);
 		}
-		$again = $service->export(self::USER, $this->companyId, 'datev', (int)date('Y'), $quarter);
+		$again = $service->export(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), $quarter);
 		$this->assertNotContains('creditors_assigned', array_column($again['warnings'], 'code'));
 		$this->assertStringContainsString('70100', $again['content']);
 	}
@@ -283,7 +284,7 @@ final class AccountingExportServiceTest extends TestCase {
 		$this->setUpCompany('AT');
 		$service = Server::get(AccountingExportService::class);
 		$service->updateSettings(self::USER, $this->companyId, ['chart' => 'EKR', 'personalCreditors' => true]);
-		$result = $service->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), 'year');
+		$result = $service->export(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), 'year');
 		$byKind = [];
 		foreach (self::rows($result['content']) as $row) {
 			$byKind[$row[13]][] = $row;
@@ -305,7 +306,7 @@ final class AccountingExportServiceTest extends TestCase {
 		$service->updateSettings(self::USER, $this->companyId, [
 			'chart' => 'SKR03', 'consultantNumber' => '1234567', 'clientNumber' => '815', 'accountLength' => '4', 'fiscalYearStartMonth' => '1',
 		]);
-		$result = $service->export(self::USER, $this->companyId, 'datev', (int)date('Y'), 'year', true);
+		$result = $service->export(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), 'year', true);
 		$this->assertStringEndsWith('.zip', $result['name']);
 		// The expense of the fixture has no receipt file
 		$this->assertContains('receipt_missing', array_column($result['warnings'], 'code'));
@@ -314,8 +315,8 @@ final class AccountingExportServiceTest extends TestCase {
 		file_put_contents($path, $result['content']);
 		$zip = new \ZipArchive();
 		$this->assertTrue($zip->open($path));
-		$csv = (string)$zip->getFromName('EXTF_Buchungsstapel_' . date('Y') . '-Jahr.csv');
-		$inner = (string)$zip->getFromName('Belegbilder_' . date('Y') . '-Jahr.zip');
+		$csv = (string)$zip->getFromName('EXTF_Buchungsstapel_' . LocalClock::date('Y') . '-Jahr.csv');
+		$inner = (string)$zip->getFromName('Belegbilder_' . LocalClock::date('Y') . '-Jahr.zip');
 		$zip->close();
 		$this->assertNotSame('', $csv);
 		file_put_contents($path, $inner);
@@ -338,7 +339,7 @@ final class AccountingExportServiceTest extends TestCase {
 			$this->assertContains('BEDI "' . $guid . '"', $links);
 		}
 		// A second export uses the same GUIDs
-		$again = $service->export(self::USER, $this->companyId, 'datev', (int)date('Y'), 'year', true);
+		$again = $service->export(self::USER, $this->companyId, 'datev', (int)LocalClock::date('Y'), 'year', true);
 		$this->assertSame(1, preg_match('/BEDI ""' . $m[1][0] . '""/', mb_convert_encoding($this->csvOf($again['content']), 'UTF-8', 'Windows-1252')));
 	}
 

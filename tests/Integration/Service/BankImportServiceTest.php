@@ -25,6 +25,7 @@ use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\PaymentService;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -592,6 +593,32 @@ final class BankImportServiceTest extends TestCase {
 		$this->bank->assignExpense(self::USER, $this->companyId, $entry, $exact);
 		$this->bank->reopen(self::USER, $this->companyId, $entry);
 		self::assertSame('2026-12-07', substr((string)$expenses->get(self::USER, $this->companyId, $exact)['expense']->getPaidOn(), 0, 10));
+	}
+
+	/** The clock moves on while the payment is recorded */
+	public function testReopeningUndoesAPaymentThatTookAMoment(): void {
+		$expenses = Server::get(ExpenseService::class);
+		$id = (int)$expenses->create(self::USER, $this->companyId, ['supplierName' => 'Büro AG', 'receiptDate' => '2026-08-01', 'lines' => [['category' => 'office', 'amount' => '120', 'vatRate' => '20']]])->getId();
+		$expenses->book(self::USER, $this->companyId, $id, unpaid: true);
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::debit('120.00', 'D1')));
+		$entry = $this->bank->entries(self::USER, $this->companyId, 'open')[0]['id'];
+
+		$clock = $this->createMock(ITimeFactory::class);
+		$clock->method('getTime')->willReturnCallback(function () use ($expenses, $id): int {
+			$paid = $expenses->get(self::USER, $this->companyId, $id)['expense']->getPaidOn() !== null;
+			return time() + ($paid ? 5 : 0);
+		});
+		$property = new \ReflectionProperty(BankImportService::class, 'time');
+		$real = $property->getValue($this->bank);
+		$property->setValue($this->bank, $clock);
+		try {
+			$this->bank->assignExpense(self::USER, $this->companyId, $entry, $id);
+		} finally {
+			$property->setValue($this->bank, $real);
+		}
+		self::assertSame('2026-12-08', substr((string)$expenses->get(self::USER, $this->companyId, $id)['expense']->getPaidOn(), 0, 10));
+		$this->bank->reopen(self::USER, $this->companyId, $entry);
+		self::assertNull($expenses->get(self::USER, $this->companyId, $id)['expense']->getPaidOn());
 	}
 
 	public function testDebitPaysPartOfAnExpense(): void {

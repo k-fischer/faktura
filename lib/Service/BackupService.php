@@ -16,6 +16,7 @@ use OCA\Faktura\Backup\BackupVerifier;
 use OCA\Faktura\Backup\BackupWriter;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
@@ -108,6 +109,27 @@ class BackupService {
 		$this->run($companyId, $userId);
 		$view = $this->view($this->companies->find($companyId));
 		return ['ok' => $view['state']['lastError'] === null] + $view;
+	}
+
+	/**
+	 * The last backup of a company that is about to be deleted.
+	 *
+	 * @return array{path: string, fileId: int} in the files of the archive user
+	 * @throws FinalizationException if there is none
+	 */
+	public function runBeforeDeletion(string $userId, int $companyId): array {
+		$this->access->requireOwner($userId, $companyId);
+		$this->run($companyId, $userId);
+		$state = $this->state($this->companies->find($companyId));
+		if (($state['lastError'] ?? null) !== null) {
+			throw new FinalizationException('backup_failed', 'The backup failed, so nothing was deleted: ' . $state['lastError']);
+		}
+		return ['path' => (string)$state['lastFile'], 'fileId' => (int)$state['lastFileId']];
+	}
+
+	/** Target folder of the backups, relative to the files of the archive user. */
+	public function folderOf(Company $company): string {
+		return $this->folderPath($company, BackupSettings::fromJson($company->getBackupSettings()));
 	}
 
 	/**
