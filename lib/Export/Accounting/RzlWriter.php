@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Export\Accounting;
 
+use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Money\ScaledDecimal;
 
 /**
@@ -26,7 +27,9 @@ use OCA\Faktura\Money\ScaledDecimal;
  * the manual: rate + code 2 for output tax, rate + code 1 for input tax,
  * 01/02/03 for export, intra-community supply and EU services, special
  * codes 14 (reverse charge on domestic supplies), 22 (small business) and
- * 13 (other tax-free supplies).
+ * 13 (other tax-free supplies). VAT owed as the customer: services from abroad
+ * code 1 with special code 05, without input tax 06; goods from the EU code 3,
+ * without input tax with special code 04.
  */
 final class RzlWriter {
 	private const FIELDS = 41;
@@ -97,7 +100,12 @@ final class RzlWriter {
 	/** @return list<list<string>> */
 	private function expense(Booking $b): array {
 		$sign = $b->reversal ? -1 : 1;
-		$keys = $b->taxType === Booking::INPUT_TAX ? [self::rateKey($b->rateE6), '1', '0'] : ['', '', ''];
+		$keys = match (true) {
+			$b->taxType === Booking::INPUT_TAX => [self::rateKey($b->rateE6), '1', '0'],
+			$b->taxType !== Booking::OWED_TAX => ['', '', ''],
+			$b->vatCase === OwedVat::GOODS_EU => [self::rateKey($b->rateE6), '3', $b->deducted ? '0' : '04'],
+			default => [self::rateKey($b->rateE6), '1', $b->deducted ? '05' : '06'],
+		};
 		$text2 = $b->kind === 'private' ? 'Privatanteil' : (string)($b->reference ?? '');
 		return [
 			self::line(

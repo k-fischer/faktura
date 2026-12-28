@@ -14,6 +14,9 @@ use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\Expense;
+use OCA\Faktura\Db\ExpenseLineMapper;
+use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Db\VatPayment;
 use OCA\Faktura\Db\VatPaymentMapper;
@@ -45,6 +48,9 @@ class CashBasisService {
 		private ChangedFigures $changed,
 		private TurnOfYearService $turnOfYear,
 		private IncomeTurnOfYearService $incomeTurn,
+		private InputTax $inputTax,
+		private ExpenseMapper $allExpenses,
+		private ExpenseLineMapper $expenseLines,
 	) {
 	}
 
@@ -53,7 +59,7 @@ class CashBasisService {
 	 *   year: int, currency: string, vatMethod: string,
 	 *   income: array{field: string, net: int, tax: int, gross: int, count: int, taxFree: int, taxFreeField: string, small: int, smallField: string, assets: int, assetsField: string},
 	 *   vat: array{incomeField: string, received: int, inputTaxField: string, inputTax: int},
-	 *   vatPayments: array{paidField: string, paid: int, paidCount: int, refundField: string, refunded: int, refundCount: int},
+	 *   vatPayments: array{paidField: string, paid: int, paidCount: int, refundField: string, refunded: int, refundCount: int, notExpense: int},
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
 	 *   expenseTotal: int, profit: int,
 	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
@@ -180,6 +186,10 @@ class CashBasisService {
 				}
 				// Business share of the gross amount without the deductible input tax
 				$amount = ExpenseCalculator::businessShare($line->getNet() + $line->getTax(), $private) - $deductible;
+				if ($rules['vatPaidField'] === '') {
+					// VAT the company owes itself and cannot deduct. Where payments to the tax office count, it is in these.
+					$amount += ExpenseCalculator::businessShare($line->getOwedTax(), $private) - $line->getOwedDeductible();
+				}
 				$plate = (string)$line->getVehicle();
 				if ($plate !== '' || $key === 'vehicle') {
 					$perVehicle[$plate] ??= ['amount' => 0, 'count' => 0];
@@ -258,6 +268,15 @@ class CashBasisService {
 			}
 		}
 
+		$settled['notExpense'] = 0;
+		foreach ($settled['paidField'] === '' || $vatPayments === [] ? [] : $this->owedVatNotExpense($company, $year, $assetLines) as $part) {
+			$settled['notExpense'] += $part['amount'];
+			$refund = $rules['vatNetted'] && $balance < 0;
+			$settled[$refund ? 'refunded' : 'paid'] += $refund ? $part['amount'] : -$part['amount'];
+			$entries[] = ['date' => $part['date'], 'kind' => $refund ? 'income' : 'expense', 'reference' => $part['reference'], 'category' => '',
+				'field' => $settled[$refund ? 'refundField' : 'paidField'], 'net' => 0, 'tax' => $refund ? $part['amount'] : -$part['amount'], 'amount' => $refund ? $part['amount'] : -$part['amount']];
+		}
+
 		$order = array_flip(array_keys(array_merge(array_slice(ExpenseCategories::LABELS, 0, 4), ['depreciation_declining' => 0, 'asset_book_value' => 0], ExpenseCategories::LABELS)));
 		uasort($categories, static fn (array $a, array $b): int => ($order[$a['category']] ?? 99) <=> ($order[$b['category']] ?? 99));
 		$expenseTotal = array_sum(array_column($categories, 'amount'));
@@ -296,6 +315,50 @@ class CashBasisService {
 			'vehicles' => $this->vehicleCosts($companyId, $perVehicle),
 			'entries' => $entries,
 		];
+	}
+
+	/**
+	 * VAT the company owes itself as the customer, paid to the tax office with
+	 * the payments that count in the year, but no expense: what belongs to the
+	 * cost of an asset is written off with it, and the private share is no
+	 * expense at all. It belongs to the first payment for its period.
+	 *
+	 * @param array<int, int> $assetLines lines whose purchase is written off, by id
+	 * @return list<array{date: string, reference: string, amount: int}>
+	 */
+	private function owedVatNotExpense(Company $company, int $year, array $assetLines): array {
+		$companyId = (int)$company->getId();
+		$payments = [];
+		foreach ([$year - 1, $year, $year + 1] as $vatYear) {
+			foreach ($this->vatPayments->findConcerning($companyId, $vatYear) as $p) {
+				if ($p->getPeriod() !== 'special') {
+					$payments[(int)$p->getId()] = $p;
+				}
+			}
+		}
+		// The advance return comes before the annual one
+		usort($payments, static fn (VatPayment $a, VatPayment $b): int => [$a->getPeriod() === 'year', $a->getPaidOn(), $a->getId()] <=> [$b->getPeriod() === 'year', $b->getPaidOn(), $b->getId()]);
+		$expenses = $this->allExpenses->findWithOwedVat($companyId);
+		$lines = $this->expenseLines->findByExpenses($companyId, array_map(static fn (Expense $e): int => (int)$e->getId(), $expenses));
+		$found = [];
+		foreach ($expenses as $e) {
+			$amount = 0;
+			foreach ($lines[(int)$e->getId()] ?? [] as $line) {
+				$notDeducted = $line->getOwedTax() - $line->getOwedDeductible();
+				$amount += isset($assetLines[(int)$line->getId()]) ? $notDeducted : $line->getOwedTax() - ExpenseCalculator::businessShare($line->getOwedTax(), $line->getPrivatePercentE6());
+			}
+			$day = $amount === 0 ? null : $this->inputTax->day($company, $e);
+			foreach ($day === null ? [] : $payments as $p) {
+				[$from, $to] = VatReturnService::range($p->getVatYear(), $p->getPeriod());
+				if ($day >= $from && $day < $to) {
+					if ($p->getCountYear() === $year) {
+						$found[] = ['date' => $p->getPaidOn(), 'reference' => 'USt auf Anlagen und Privatanteile ' . $e->getNumber(), 'amount' => $amount];
+					}
+					break;
+				}
+			}
+		}
+		return $found;
 	}
 
 	/**

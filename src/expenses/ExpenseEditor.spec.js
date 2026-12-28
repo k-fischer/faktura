@@ -61,6 +61,19 @@ describe('ExpenseEditor', () => {
 		expect(api.expenses.create.mock.calls[0]).toMatchObject([2, { lines: [{ amount: '120', vatRate: '20' }] }])
 	})
 
+	it('leaves the VAT the company owes itself out of the amount', async () => {
+		api.expenses.create.mockResolvedValue({ expense: { id: 7, status: 'draft' }, lines: [], fileName: null })
+		await wrapper.setProps({ options: { vatRates: [{ key: 'standard', rate: '20' }] } })
+		await wrapper.find('.eline__amount input').setValue('100')
+		wrapper.findAllComponents({ name: 'NcSelect' }).find((s) => s.props('inputLabel') === 'VAT').vm.$emit('update:modelValue', 'service_eu')
+		await flushPromises()
+		const totals = wrapper.find('.totals').text()
+		expect(totals).toMatch(/Gross\D*100[.,]00/)
+		expect(totals).toMatch(/VAT owed to the tax office\D*20[.,]00/)
+		await click('Save draft')
+		expect(api.expenses.create.mock.calls[0][1]).toMatchObject({ vatCase: 'service_eu', serviceOn: null, amountsAreGross: false, lines: [{ amount: '100', vatRate: '20' }] })
+	})
+
 	it('hints at a VAT rate that is a typing error', async () => {
 		await wrapper.setProps({ options: { vatRates: [{ key: 'standard', rate: '19' }], knownVatRates: ['19', '7', '16', '5'] } })
 		const rate = wrapper.findAll('.eline__small input')[0]

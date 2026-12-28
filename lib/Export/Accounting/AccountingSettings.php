@@ -24,7 +24,9 @@ use OCA\Faktura\Expense\ExpenseCategories;
  * DATEV: the revenue accounts of the defaults are "automatic accounts"
  * (Automatikkonten) with a fixed VAT rate, so revenue lines carry no
  * BU-Schlüssel. Expense accounts are plain accounts; the input tax comes
- * from the BU-Schlüssel (9 = 19 %, 8 = 7 %).
+ * from the BU-Schlüssel (9 = 19 %, 8 = 7 %). VAT the company owes itself has
+ * keys of its own, for small businesses and private shares those without
+ * input tax (DATEV document 0907049).
  */
 final class AccountingSettings {
 	public const CHARTS = ['DE' => ['SKR03', 'SKR04'], 'AT' => ['EKR']];
@@ -47,6 +49,9 @@ final class AccountingSettings {
 			'expense_interest' => '2100', 'expense_social_insurance' => '1800', 'expense_office' => '4930',
 			'expense_telecom' => '4920', 'expense_insurance' => '4360', 'expense_fees' => '4380', 'expense_other' => '4900',
 			'bu_input_19' => '9', 'bu_input_7' => '8',
+			'bu_service_eu_19' => '506', 'bu_service_eu_7' => '507', 'bu_service_eu_no_input_19' => '6506', 'bu_service_eu_no_input_7' => '6507',
+			'bu_service_non_eu_19' => '511', 'bu_service_non_eu_7' => '512', 'bu_service_non_eu_no_input_19' => '6511', 'bu_service_non_eu_no_input_7' => '6512',
+			'bu_goods_eu_19' => '701', 'bu_goods_eu_7' => '702', 'bu_goods_eu_no_input_19' => '6701', 'bu_goods_eu_no_input_7' => '6702',
 		],
 		'SKR04' => [
 			'debtors' => '10000', 'creditors' => '70000', 'bank' => '1800', 'cash' => '1600', 'private' => '2100', 'fixed_assets' => '0690',
@@ -62,6 +67,9 @@ final class AccountingSettings {
 			'expense_interest' => '7300', 'expense_social_insurance' => '2100', 'expense_office' => '6815',
 			'expense_telecom' => '6805', 'expense_insurance' => '6400', 'expense_fees' => '6420', 'expense_other' => '6300',
 			'bu_input_19' => '9', 'bu_input_7' => '8',
+			'bu_service_eu_19' => '506', 'bu_service_eu_7' => '507', 'bu_service_eu_no_input_19' => '6506', 'bu_service_eu_no_input_7' => '6507',
+			'bu_service_non_eu_19' => '511', 'bu_service_non_eu_7' => '512', 'bu_service_non_eu_no_input_19' => '6511', 'bu_service_non_eu_no_input_7' => '6512',
+			'bu_goods_eu_19' => '701', 'bu_goods_eu_7' => '702', 'bu_goods_eu_no_input_19' => '6701', 'bu_goods_eu_no_input_7' => '6702',
 		],
 		'EKR' => [
 			'debtors' => '20000', 'creditors' => '33000', 'bank' => '2800', 'cash' => '2700', 'private' => '9600', 'fixed_assets' => '0600',

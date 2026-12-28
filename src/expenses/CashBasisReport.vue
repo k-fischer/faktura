@@ -178,6 +178,9 @@
 					</tfoot>
 				</table>
 			</div>
+			<p v-if="report.vatPayments?.notExpense" class="muted">
+				{{ t('faktura', 'VAT you owed yourself as the customer: {amount} of what was paid to the tax office is left out above. It belongs to assets, whose cost is written off, or to the private share.', { amount: money(report.vatPayments.notExpense) }) }}
+			</p>
 			<TurnOfYear
 				:companyId="companyId"
 				:turn="report.turnOfYear"

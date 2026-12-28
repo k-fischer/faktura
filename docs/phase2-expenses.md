@@ -114,6 +114,39 @@ receipt date, because their VAT returns are filed.
 Not modelled: the transfer of the VAT credit to the supplier under § 215 Abs. 4
 BAO, after which it is deductible without payment.
 
+### VAT owed as the customer
+
+Some suppliers charge no VAT because the customer owes it. The expense then has
+a VAT case (`vat_case`), `Expense/OwedVat`:
+
+| Case | AT (U 30) | DE (UStVA) |
+|---|---|---|
+| Service from another EU country | 057, input tax 066 | 46/47, input tax 67 |
+| Service from outside the EU | 057, input tax 066 | 84/85, input tax 67 |
+| Goods from another EU country | 070, 072/073/008/125/088, input tax 065 | 89 or 93, input tax 61 |
+
+- The amount is what the supplier gets; tax and gross on the expense stay as on
+  the invoice. The VAT is calculated with a rate of the own country and stored
+  apart (`owed_tax`, `owed_deductible`), per line.
+- Period (`getOwedVatDay()`), independent of the payment and of taxation on
+  payments received. AT services: the service, or an earlier payment (§ 19
+  Abs. 2 UStG 1994). DE services from the EU: the same (§ 13b Abs. 1 and 4
+  UStG); from outside the EU: the invoice, at the latest the end of the month
+  after the service (§ 13b Abs. 2). Goods: the invoice, at the latest the 15th
+  (AT, Art. 19 Abs. 2 Z 1) or the end (DE, § 13 Abs. 1 Nr. 6) of the month after
+  the delivery. The input tax counts in the same period.
+- Without a date of service the receipt date is used.
+- Small businesses owe the VAT too, but cannot deduct it. The first such expense
+  shows the VAT return in the navigation. In the cash-basis summary the VAT
+  counts with the recorded payment to the tax office.
+- With the net method (AT) VAT that is not deductible counts with the expense.
+  On an asset it is part of the cost.
+- Not covered: domestic reverse charge as the customer (construction, scrap …),
+  import VAT, triangular transactions, new vehicles, an expense paid in part
+  before the service (the day of the first payment counts for all of it).
+- Expenses from abroad without VAT and without a case are named in the VAT
+  return. Booked expenses are not changed.
+
 ### Reversal
 
 A booked expense is only taken back by a reversal. It is not dated before the
@@ -324,7 +357,8 @@ backup, changes are in the audit log.
   them the balance of the year counts, payments in KZ 9230, a surplus of
   refunds in KZ 9090 (E 2, no. 18.3). It counts in the year of the payment, also
   in January for the year before (EStR 2000 Rz 760). The sources do not name
-  VAT owed as the customer, but do not exclude it either.
+  VAT owed as the customer, but do not exclude it either. What belongs to an
+  asset or to the private share is taken out of the payment.
 - The special prepayment (Sondervorauszahlung, 1/11) is an advance payment on
   the VAT of the year (BFH VII R 17/08): it counts when it is paid (guide to the
   Anlage EÜR 2026, line 59). When it is set off in the last return of the year
@@ -359,8 +393,7 @@ Below it: VAT of the year less the recorded payments to the tax office for
 that year. The USt 2 A asks for the declared advance payments, which Faktura
 does not know, so a hint asks to compare them.
 
-Not included: VAT owed as the customer (reverse charge, intra-Community
-acquisitions). A negative tax base in the U 1 becomes 0 and its VAT goes into
+Not included: domestic reverse charge as the customer and import VAT. A negative tax base in the U 1 becomes 0 and its VAT goes into
 KZ 090, as the guide U 30a asks for in the U 30. KZ 000 is lowered or raised with
 it, because the BMF checks that it fits the single fields and never lets it be
 negative (checks and XSD for the annual returns 2026).
@@ -447,8 +480,8 @@ When a receipt file is chosen, `ReceiptScanService` looks for data, best source 
 1. **E-invoice** (`InboundInvoiceReader`): CII XML (ZUGFeRD/Factur-X, XRechnung CII), also when it is
    embedded in a PDF/A-3, and UBL 2.1 Invoice/CreditNote (XRechnung UBL, Peppol BIS). The lines come
    from the VAT breakdown (BG-23, net per rate), which already contains document-level allowances
-   and charges. Reverse charge (AE) and intra-community acquisitions (K) are taken over at 0 % with
-   a warning; the buyer's own VAT liability is not booked (open tax question, see ROADMAP). XML
+   and charges. Reverse charge (AE) and intra-community acquisitions (K) from abroad are taken over with
+   the VAT case and the usual rate of the company's country, and a warning to check both. XML
    with a DOCTYPE is rejected.
 2. **Text layer of a PDF** (`ReceiptTextParser`, a heuristic): gross total, VAT rate (only rates of
    the company's country), date, receipt number, VAT ID. One gross line, marked "guessed".

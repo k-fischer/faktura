@@ -21,6 +21,7 @@ use OCA\Faktura\Expense\Ai\ReceiptAiPrompt;
 use OCA\Faktura\Expense\Ai\ReceiptAiSettings;
 use OCA\Faktura\Expense\InboundInvoiceReader;
 use OCA\Faktura\Expense\LimitedPdfParser;
+use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Expense\ReceiptTextParser;
 use OCA\Faktura\Expense\SupplierMemory;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -128,7 +129,7 @@ class ReceiptScanService {
 		$content = $file->getContent();
 		$invoice = $this->einvoices->read($content);
 		if ($invoice !== null) {
-			return $this->checkOwn($companyId, $invoice);
+			return $this->checkOwn($companyId, $this->withOwedVat($companyId, $invoice));
 		}
 		$text = str_starts_with($content, '%PDF') ? $this->pdfText($content, $cut) : '';
 		if ($ai && $this->ai->usesAnthropic()) {
@@ -298,6 +299,27 @@ class ReceiptScanService {
 			$rates[] = str_contains($rate->rate, '.') ? rtrim(rtrim($rate->rate, '0'), '.') : $rate->rate;
 		}
 		return array_values(array_unique($rates));
+	}
+
+	/**
+	 * E-invoice from abroad without VAT because the buyer owes it: the case,
+	 * and the standard rate for the lines, as the invoice does not name one.
+	 *
+	 * @param array<string, mixed> $invoice
+	 * @return array<string, mixed>
+	 */
+	private function withOwedVat(int $companyId, array $invoice): array {
+		$category = $invoice['buyerLiable'] ?? null;
+		unset($invoice['buyerLiable']);
+		$country = $this->companies->find($companyId)->getCountryCode();
+		$case = $category === null ? null : OwedVat::suggest($category, $invoice['supplierCountry'] ?? null, $invoice['supplierVatId'] ?? null, $country);
+		if ($case === null || array_filter($invoice['lines'], static fn (array $l): bool => (float)$l['vatRate'] !== 0.0) !== []) {
+			return $invoice;
+		}
+		foreach ($invoice['lines'] as $i => $line) {
+			$invoice['lines'][$i]['vatRate'] = $this->rates($companyId)[0];
+		}
+		return ['vatCase' => $case] + $invoice;
 	}
 
 	/**

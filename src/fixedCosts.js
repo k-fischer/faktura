@@ -80,6 +80,7 @@ export function fixedCostInput(fc, vatRate = '') {
 		endDate: fc?.endDate ?? '',
 		paymentMethod: fc?.paymentMethod ?? 'direct_debit',
 		amountsAreGross: fc?.amountsAreGross ?? true,
+		vatCase: fc?.vatCase ?? null,
 		variableAmount: fc?.variableAmount ?? false,
 		contractEnd: fc?.contractEnd ?? '',
 		noticeValue: fc?.noticeValue ?? '',
@@ -114,6 +115,7 @@ export function fixedCostFromExpense(expense, lines) {
 		supplierCountry: expense.supplierCountry,
 		paymentMethod: expense.paymentMethod ?? 'direct_debit',
 		amountsAreGross: false,
+		vatCase: expense.vatCase ?? null,
 		startDate: nextMonthSameDay(expense.paidOn ?? expense.receiptDate ?? localToday()),
 		lines: lines.map((l) => ({
 			category: l.category,

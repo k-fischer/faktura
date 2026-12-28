@@ -52,6 +52,14 @@ use OCP\AppFramework\Db\Entity;
  * @method void setGrossTotal(int $grossTotal)
  * @method int getDeductibleTax() input tax that can be deducted, cents
  * @method void setDeductibleTax(int $deductibleTax)
+ * @method ?string getVatCase() OwedVat::CASES: the company owes the VAT itself; null: it does not
+ * @method void setVatCase(?string $vatCase)
+ * @method ?string getServiceOn() "Y-m-d", last day of the service or delivery, only with a VAT case; null: receipt date
+ * @method void setServiceOn(?string $serviceOn)
+ * @method int getOwedTax() VAT the company owes itself, not part of the totals, cents
+ * @method void setOwedTax(int $owedTax)
+ * @method int getOwedDeductible() the part of it that can be deducted as input tax, cents
+ * @method void setOwedDeductible(int $owedDeductible)
  * @method ?int getFileId() receipt in Nextcloud files
  * @method void setFileId(?int $fileId)
  * @method ?int getSourceFileId() the user's original receipt file (file_id becomes the archived copy)
@@ -100,6 +108,10 @@ class Expense extends Entity implements \JsonSerializable {
 	protected int $taxTotal = 0;
 	protected int $grossTotal = 0;
 	protected int $deductibleTax = 0;
+	protected ?string $vatCase = null;
+	protected ?string $serviceOn = null;
+	protected int $owedTax = 0;
+	protected int $owedDeductible = 0;
 	protected ?int $fileId = null;
 	protected ?int $sourceFileId = null;
 	protected ?int $reversesId = null;
@@ -142,6 +154,10 @@ class Expense extends Entity implements \JsonSerializable {
 		$this->addType('taxTotal', 'integer');
 		$this->addType('grossTotal', 'integer');
 		$this->addType('deductibleTax', 'integer');
+		$this->addType('vatCase', 'string');
+		$this->addType('serviceOn', 'string');
+		$this->addType('owedTax', 'integer');
+		$this->addType('owedDeductible', 'integer');
 		$this->addType('fileId', 'integer');
 		$this->addType('sourceFileId', 'integer');
 		$this->addType('reversesId', 'integer');
@@ -164,7 +180,7 @@ class Expense extends Entity implements \JsonSerializable {
 				$data[$field] = $this->$field;
 			}
 		}
-		foreach (['receiptDate', 'paidOn', 'dueOn', 'fixedCostDue'] as $date) {
+		foreach (['receiptDate', 'paidOn', 'dueOn', 'serviceOn', 'fixedCostDue'] as $date) {
 			if (isset($data[$date]) && is_string($data[$date])) {
 				$data[$date] = substr($data[$date], 0, 10);
 			}

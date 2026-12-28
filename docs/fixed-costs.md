@@ -48,7 +48,7 @@ the expense of each period.
      booked at once – or on its due date, if that is still ahead.
    - **Any doubt** (amount differs; amount, date or receipt number
      unreadable; several totals; a PDF too large to be read completely; another VAT rate, unless the fixed cost has
-     none; foreign currency; reverse charge; possible duplicate): it stays a draft marked "Please check", and a
+     none; foreign currency; reverse charge, unless the fixed cost says so; possible duplicate): it stays a draft marked "Please check", and a
      notification says why. If the price has changed for good, change the
      fixed cost too.
    - **Amount varies**: the invoice's amount is taken; a notification

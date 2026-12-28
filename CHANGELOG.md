@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Customers: a page per customer with contact details and all documents (#297)
 - Customers: separate e-mail address for invoices and reminders (#295)
 - Send by e-mail: add more attachments from Files or from the computer (#296)
+- Expenses: VAT owed as the customer, for services from abroad and goods from the EU (#301)
 
 ## [0.14.0] - 2026-12-28
 

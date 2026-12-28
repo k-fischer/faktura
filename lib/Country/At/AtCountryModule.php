@@ -14,6 +14,7 @@ use OCA\Faktura\Asset\InputTaxCorrection;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\InvoiceData;
+use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Money\Money;
 
 /**
@@ -103,8 +104,18 @@ final class AtCountryModule extends AbstractCountryModule {
 				'029' => 'KZ 029 Ermäßigter Steuersatz 10 %',
 				'006' => 'KZ 006 Ermäßigter Steuersatz 13 %',
 				'124' => 'KZ 124 Ermäßigter Steuersatz 4,9 %',
+				'057' => 'KZ 057 Steuerschuld gemäß § 19 Abs. 1 zweiter Satz UStG (sonstige Leistungen aus dem Ausland)',
+				'070' => 'KZ 070 Gesamtbetrag der Bemessungsgrundlagen für innergemeinschaftliche Erwerbe',
+				'072' => 'KZ 072 Innergemeinschaftliche Erwerbe 20 %',
+				'073' => 'KZ 073 Innergemeinschaftliche Erwerbe 10 %',
+				'008' => 'KZ 008 Innergemeinschaftliche Erwerbe 13 %',
+				'125' => 'KZ 125 Innergemeinschaftliche Erwerbe 4,9 %',
+				'088' => 'KZ 088 Innergemeinschaftliche Erwerbe 19 % (Jungholz und Mittelberg)',
 				'090' => 'KZ 090 Sonstige Berichtigungen (Minderungen über den Umsatz des Steuersatzes hinaus)',
 				'060' => 'KZ 060 Gesamtbetrag der Vorsteuern',
+				'065' => 'KZ 065 Vorsteuern aus dem innergemeinschaftlichen Erwerb',
+				'066' => 'KZ 066 Vorsteuern betreffend die Steuerschuld gemäß § 19 Abs. 1 zweiter Satz UStG',
+				'067' => 'KZ 067 Berichtigung der Vorsteuer gemäß § 16 UStG',
 				'063' => 'KZ 063 Berichtigung der Vorsteuer gemäß § 12 Abs. 10 und 11 UStG (+ zusätzlich abziehbar, − zurückzuzahlen)',
 				'095' => 'KZ 095 Vorauszahlung (+) / Überschuss (−)',
 			],
@@ -117,6 +128,11 @@ final class AtCountryModule extends AbstractCountryModule {
 			'inputTaxCorrectionField' => '063',
 			'payableField' => '095',
 			'smallBusinessField' => '016',
+			'owedInputFields' => [OwedVat::SERVICE_EU => '066', OwedVat::SERVICE_NON_EU => '066', OwedVat::GOODS_EU => '065'],
+			'owedTotalFields' => ['072' => '070', '073' => '070', '008' => '070', '125' => '070', '088' => '070'],
+			'owedTaxOnly' => ['057'],
+			// Guide U 30a: 066 not above 057; corrections of input tax in 067
+			'owedInputCorrectionField' => '067',
 		];
 	}
 
@@ -150,6 +166,28 @@ final class AtCountryModule extends AbstractCountryModule {
 			'E' => '020',
 			default => null,
 		};
+	}
+
+	public function getOwedVatField(string $case, int $rateE6): ?string {
+		$goods = match ($rateE6) {
+			20_000_000 => '072',
+			10_000_000 => '073',
+			13_000_000 => '008',
+			4_900_000 => '125',
+			19_000_000 => '088',
+			default => null,
+		};
+		return $goods !== null && $case !== OwedVat::GOODS_EU ? '057' : $goods;
+	}
+
+	public function getOwedVatDay(string $case, string $receipt, ?string $service, ?string $paid): string {
+		if ($case === OwedVat::GOODS_EU) {
+			// Art. 19 Abs. 2 Z 1 UStG: with the invoice, at the latest on the 15th of the month after the acquisition
+			return $service === null ? $receipt
+				: max($service, min($receipt, (new DateTimeImmutable($service))->modify('first day of next month')->format('Y-m-15')));
+		}
+		// § 19 Abs. 2 Z 1 UStG: month of the service, a later invoice postpones nothing (U 1a no. 19); if paid before, month of the payment
+		return min($service ?? $receipt, $paid ?? '9999-12-31');
 	}
 
 	public function getDownPaymentTiming(string $category, string $buyerCountry): string {

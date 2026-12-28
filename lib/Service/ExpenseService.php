@@ -26,6 +26,7 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -322,8 +323,21 @@ class ExpenseService {
 				'file_sha256' => $archived !== null ? hash('sha256', $archived->getContent()) : null,
 			]);
 			$this->cash->recordExpense($expense, $lines, $userId, requestId: $requestId);
+			$this->showVatReturn($userId, $expense);
 			return $expense;
 		}, $this->db);
+	}
+
+	/** A small business that owes VAT itself needs the VAT return, which is hidden for it otherwise. */
+	private function showVatReturn(string $userId, Expense $expense): void {
+		$company = $this->companies->find($expense->getCompanyId());
+		if ($expense->getOwedTax() === 0 || !$company->getSmallBusiness() || $company->getShowVatReturn()) {
+			return;
+		}
+		$company->setShowVatReturn(true);
+		$company->setUpdatedAt($this->time->getTime());
+		$this->companies->update($company);
+		$this->audit->record($expense->getCompanyId(), $userId, 'company', $expense->getCompanyId(), 'update', ['changes' => ['showVatReturn' => [false, true]]]);
 	}
 
 	/**
@@ -651,7 +665,7 @@ class ExpenseService {
 		$companyId = $expense->getCompanyId();
 		$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, (bool)$this->companies->find($companyId)->getSmallBusiness());
 		$discount = new Expense();
-		foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'currency', 'fileId', 'paidOn', 'paidAt', 'inputTaxRule'] as $field) {
+		foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'currency', 'fileId', 'paidOn', 'paidAt', 'inputTaxRule', 'vatCase'] as $field) {
 			$discount->{'set' . ucfirst($field)}($expense->{'get' . ucfirst($field)}());
 		}
 		$copies = [];
@@ -661,7 +675,7 @@ class ExpenseService {
 			$covered += $line->getNet() + $line->getTax();
 			$part = (int)round($rest * $covered / $expense->getGrossTotal()) - $given;
 			$given += $part;
-			$split = ExpenseCalculator::split(-$part, $line->getVatRateE6(), true);
+			$split = $expense->getVatCase() !== null ? ['net' => -$part, 'tax' => 0] : ExpenseCalculator::split(-$part, $line->getVatRateE6(), true);
 			$copy = new ExpenseLine();
 			$copy->setCategory($line->getCategory());
 			$copy->setDescription($line->getDescription());
@@ -671,6 +685,11 @@ class ExpenseService {
 			$copy->setDeductible($line->getDeductible());
 			$copy->setPrivatePercentE6($line->getPrivatePercentE6());
 			$copy->setVehicle($line->getVehicle());
+			if ($expense->getVatCase() !== null) {
+				[$owed, $input] = OwedVat::of($split['net'], $line->getVatRateE6(), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), $line->getOwedDeductible() === 0);
+				$copy->setOwedTax($owed);
+				$copy->setOwedDeductible($input);
+			}
 			$copies[] = $copy;
 			$net += $split['net'];
 			$tax += $split['tax'];
@@ -684,6 +703,7 @@ class ExpenseService {
 		$discount->setTaxTotal($tax);
 		$discount->setGrossTotal($net + $tax);
 		$discount->setDeductibleTax($deductible);
+		OwedVat::setTotals($discount, $copies);
 		$discount->setNote('Skonto ' . $expense->getNumber());
 		$discount->setNumber($this->numbers->next($companyId, 'expense', new DateTimeImmutable(LocalDate::today($this->time))));
 		$discount->setStatus('booked');
@@ -711,7 +731,7 @@ class ExpenseService {
 		$companyId = $original->getCompanyId();
 		$id = (int)$original->getId();
 		$reversal = new Expense();
-		foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'receiptDate', 'paymentMethod', 'currency', 'fileId', 'inputTaxRule'] as $field) {
+		foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'receiptDate', 'paymentMethod', 'currency', 'fileId', 'inputTaxRule', 'vatCase', 'serviceOn'] as $field) {
 			$reversal->{'set' . ucfirst($field)}($original->{'get' . ucfirst($field)}());
 		}
 		$reversal->setCompanyId($companyId);
@@ -725,6 +745,8 @@ class ExpenseService {
 		$reversal->setTaxTotal(-$original->getTaxTotal());
 		$reversal->setGrossTotal(-$original->getGrossTotal());
 		$reversal->setDeductibleTax(-$original->getDeductibleTax());
+		$reversal->setOwedTax(-$original->getOwedTax());
+		$reversal->setOwedDeductible(-$original->getOwedDeductible());
 		$reversal->setReversesId($id);
 		$reversal->setNote('Storno ' . $original->getNumber() . ($reason !== null ? ': ' . $reason : ''));
 		$reversal->setNumber($this->numbers->next($companyId, 'expense', new DateTimeImmutable($today)));
@@ -743,6 +765,8 @@ class ExpenseService {
 			$copy->setNet(-$line->getNet());
 			$copy->setVatRateE6($line->getVatRateE6());
 			$copy->setTax(-$line->getTax());
+			$copy->setOwedTax(-$line->getOwedTax());
+			$copy->setOwedDeductible(-$line->getOwedDeductible());
 			$copy->setDeductible($line->getDeductible());
 			$copy->setPrivatePercentE6($line->getPrivatePercentE6());
 			$copy->setVehicle($line->getVehicle());
@@ -934,6 +958,16 @@ class ExpenseService {
 		}
 		$e->setPaymentMethod($v->oneOf('paymentMethod', Payment::METHODS));
 		$e->setNote($v->string('note', false, 4000));
+		// Clients that do not know these fields keep them
+		if (array_key_exists('vatCase', $input)) {
+			$e->setVatCase($v->oneOf('vatCase', OwedVat::CASES));
+		}
+		if (array_key_exists('serviceOn', $input)) {
+			$e->setServiceOn($v->date('serviceOn'));
+		}
+		if ($e->getVatCase() === null) {
+			$e->setServiceOn(null);
+		}
 		$gross = $v->bool('amountsAreGross', true);
 
 		$path = $v->string('filePath', false, 4096);
@@ -960,7 +994,8 @@ class ExpenseService {
 		}
 		$lines = [];
 		$net = $tax = $total = $deductible = 0;
-		$noInputTax = $this->countries->get($company->getCountryCode())->getNoInputTaxCategories();
+		$rules = $this->countries->get($company->getCountryCode());
+		$noInputTax = $rules->getNoInputTaxCategories();
 		// Bought while no VAT was charged: no input tax, also when it is entered later
 		$smallBusiness = $e->getReceiptDate() === null ? (bool)$company->getSmallBusiness() : TaxHistory::smallBusinessOn($company, substr($e->getReceiptDate(), 0, 10));
 		foreach (array_values($raw) as $i => $rawLine) {
@@ -973,6 +1008,8 @@ class ExpenseService {
 			$rate = $lv->decimalE6('vatRate') ?? 0;
 			if ($rate < 0 || $rate > 100_000_000) {
 				$lv->addError('vatRate', 'Out of range');
+			} elseif ($e->getVatCase() !== null && $rate !== 0 && $rules->getOwedVatField($e->getVatCase(), $rate) === null) {
+				$lv->addError('vatRate', 'VAT you owe yourself has a rate of your own country.');
 			}
 			$private = $lv->decimalE6('privatePercent') ?? 0;
 			if ($private < 0 || $private > 100_000_000) {
@@ -996,7 +1033,13 @@ class ExpenseService {
 			if ($lv->errors() !== []) {
 				continue;
 			}
-			$split = ExpenseCalculator::split($amount, $rate, $gross);
+			// The supplier charges no VAT, so what is paid is the net amount
+			$split = $e->getVatCase() !== null ? ['net' => $amount, 'tax' => 0, 'gross' => $amount] : ExpenseCalculator::split($amount, $rate, $gross);
+			if ($e->getVatCase() !== null) {
+				[$owed, $input] = OwedVat::of($amount, $rate, (bool)$line->getDeductible(), $private, $smallBusiness);
+				$line->setOwedTax($owed);
+				$line->setOwedDeductible($input);
+			}
 			$line->setNet($split['net']);
 			$line->setTax($split['tax']);
 			$net += $split['net'];
@@ -1010,6 +1053,7 @@ class ExpenseService {
 		$e->setTaxTotal($tax);
 		$e->setGrossTotal($total);
 		$e->setDeductibleTax($deductible);
+		OwedVat::setTotals($e, $lines);
 		return $lines;
 	}
 
@@ -1062,6 +1106,10 @@ class ExpenseService {
 				// Only where there is one: hashes from before the vehicles stay valid
 				...($l->getVehicle() !== null ? [$l->getVehicle()] : []),
 			], $lines),
-		];
+			// Likewise only where the company owes the VAT itself
+		] + ($e->getVatCase() === null ? [] : [
+			'vat_case' => $e->getVatCase(), 'service_on' => $e->getServiceOn(), 'owed_tax' => $e->getOwedTax(), 'owed_deductible' => $e->getOwedDeductible(),
+			'owed' => array_map(static fn (ExpenseLine $l): array => [$l->getOwedTax(), $l->getOwedDeductible()], $lines),
+		]);
 	}
 }

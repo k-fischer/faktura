@@ -29,6 +29,7 @@
 
 ### Bookkeeping
 - **Expenses** with receipt preview; a **receipt inbox** imports invoices from IMAP mailboxes and Nextcloud folders (e-invoices are read automatically); plain PDFs are read by rules that learn per supplier, optionally by an AI (Nextcloud Assistant or Claude API, off by default); a list shows which supplier invoices are still to be paid
+- **VAT owed as the customer** (reverse charge) for services from abroad and goods from other EU countries, also for small businesses
 - **Fixed costs** (phone contract, rent, subscriptions): the expense is created on each due date, the arriving invoice is attached and booked, the bank debit assigned; reminders for missing receipts, invoices to fetch from a portal and notice periods
 - **Cash-basis accounting** (Einnahmen-Ausgaben-Rechnung, E1a / EÜR) and **VAT returns** (UVA U30 / UStVA, whole year for U 1 / USt 2 A) as values to transfer
 - **Cash book** (Kassenbuch) with automatic entries from cash payments and expenses, cash count, monthly closing and PDF (not a cash register)
@@ -63,6 +64,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 
 ### Buchhaltung
 - **Ausgaben** mit Belegvorschau; der **Belegeingang** holt Rechnungen aus IMAP-Postfächern und Nextcloud-Ordnern (E-Rechnungen werden automatisch ausgelesen); einfache PDFs liest ein Regelwerk, das je Lieferant dazulernt, auf Wunsch eine KI (Nextcloud-Assistent oder Claude-API, standardmäßig aus); eine Liste zeigt, welche Lieferantenrechnungen noch zu zahlen sind
+- **Umsatzsteuer, die Sie als Kunde schulden** (Reverse Charge), für Leistungen aus dem Ausland und Waren aus anderen EU-Ländern, auch für Kleinunternehmer
 - **Fixkosten** (Handyvertrag, Miete, Abos): die Ausgabe entsteht zu jedem Fälligkeitstag, die eintreffende Rechnung wird angehängt und festgeschrieben, die Abbuchung zugeordnet; Erinnerungen an fehlende Belege, Rechnungen zum Abholen im Portal und Kündigungsfristen
 - **Einnahmen-Ausgaben-Rechnung** (E1a / EÜR) und **Umsatzsteuervoranmeldung** (UVA U30 / UStVA, ganzes Jahr für U 1 / USt 2 A) als Werte zum Übertragen
 - **Kassenbuch** mit automatischen Einträgen aus Barzahlungen und Ausgaben, Kassensturz, Monatsabschluss und PDF (keine Registrierkasse)

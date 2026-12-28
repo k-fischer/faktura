@@ -172,6 +172,18 @@ class ExpenseMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** @return list<Expense> booked expenses, with reversals, for which the company owes the VAT itself */
+	public function findWithOwedVat(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('booked')))
+			->andWhere($qb->expr()->isNotNull('vat_case'))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
 	/** @return list<Expense> booked expenses that are not paid yet, the first due first */
 	public function findUnpaid(int $companyId): array {
 		$qb = $this->db->getQueryBuilder();

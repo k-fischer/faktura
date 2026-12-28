@@ -20,7 +20,7 @@
 				? t('faktura', 'VAT paid to the tax office counts as an expense in the cash-basis summary, a refund as income. Please do not enter these payments as expenses as well.')
 				: t('faktura', 'VAT paid to the tax office and refunds do not change the profit (net method). Recording them shows what you have already paid for the year. Please do not enter these payments as expenses.') }}
 			<template v-if="currentCompany?.smallBusiness">
-				{{ t('faktura', 'VAT that you owe for buying a fixed asset is part of its cost: please add it there instead.') }}
+				{{ t('faktura', 'VAT that you owe for buying a fixed asset is part of its cost. Faktura takes this into account if the expense says that you owe the VAT; otherwise please add it there instead.') }}
 			</template>
 		</p>
 		<NcNoteCard v-if="error" type="error" :text="error" />

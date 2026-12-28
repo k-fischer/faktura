@@ -141,3 +141,12 @@ it('VAT return: names the assets whose input tax is corrected, and those left to
 	expect(text).toContain('§ 12 Abs. 11 UStG, KZ 063')
 	expect(text).not.toContain('§ 15a')
 })
+
+it('VAT return: names what the company owes as the customer, and expenses that do not say it', async () => {
+	const wrapper = mount(VatReturnReport, { props: { companyId: 1 }, shallow: true, global: { renderStubDefaultSlot: true } })
+	answers[0].resolve({ form: 'U 30', fields: [], unreported: [], payable: 2000, year: 2026, currency: 'EUR', from: '2026-11-01', to: '2026-11-30', smallBusiness: true, owedTax: 2000, owed: [{ id: 5, number: 'E-5', supplierName: 'Cloud Ltd', case: 'service_eu', date: '2026-11-30', base: 10000, tax: 2000, inputTax: 0 }], unclearExpenses: [{ id: 6, number: 'E-6', supplierName: 'Host Inc', amount: 900 }] })
+	await flushPromises()
+	expect(wrapper.text()).toContain('15th of the second month')
+	expect(wrapper.text()).toContain('Cloud Ltd')
+	expect(wrapper.find('a[href="#/expenses/6"]').text()).toBe('E-6')
+})

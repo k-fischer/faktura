@@ -69,11 +69,15 @@ businesses have an account of their own. Defaults: SKR03 2406 (19 %), 2401
 (7 %), 2400; SKR04 6936, 6931, 6930; EKR 7804 (20 %), 7806 (13 %), 7805 (10 %),
 7803 (4.9 %), 7807.
 
-Reverse charge on purchases is not supported yet: the VAT the company owes
-itself is neither in this file nor in the VAT return. Purchases without VAT
-from a foreign supplier (country or VAT ID) or in the category
-"Subcontractors" are therefore reported as a warning (`reverse_charge`), so
-that the tax advisor can book it. If neither the country nor the VAT ID of the
+VAT the company owes itself as the customer (services from abroad, goods from
+other EU countries) is not part of the amount; the program that reads the file
+books it from the tax key. DATEV: BU keys of document 0907049, one per VAT case
+and rate, with the prefix 6 where it cannot be deducted; they can be changed in
+the settings ("Tax keys"). Goods also carry the VAT ID of the supplier. RZL:
+tax code 1 (services) or 3 (goods) with the special code for input tax or none.
+The private share is a booking of its own without input tax. Without the VAT
+case, purchases without VAT from a foreign supplier (country or VAT ID) or in
+the category "Subcontractors" are reported as a warning (`reverse_charge`). If neither the country nor the VAT ID of the
 supplier is entered, a purchase from abroad is not recognised.
 
 Entries dated in a period but booked after the last export of that whole

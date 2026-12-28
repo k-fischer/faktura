@@ -85,6 +85,28 @@ final class AccountingWritersTest extends TestCase {
 		$writer->write([], $settings, '2026-01-01', '2026-12-31', 'x', new DateTimeImmutable());
 	}
 
+	/** VAT owed as the customer is not in the amount; the program books it from the key. */
+	public function testKeysForVatOwedAsTheCustomer(): void {
+		$booking = static fn (string $case, int $rate, bool $deducted): Booking => new Booking('expense', '2026-03-07', 'E-17', '4920', '1200', true, 10000, 10000, $rate * 100, $rate * 1000000,
+			Booking::OWED_TAX, $case, 'Cloud Ltd', 'IE6388047V', 'R1', deducted: $deducted);
+		$row = static fn (string $case, int $rate, bool $deducted): array => str_getcsv(explode("\r\n", (new DatevWriter())->write([$booking($case, $rate, $deducted)], self::datevSettings(), '2026-03-01', '2026-03-31', 'x', new DateTimeImmutable()))[2], ';', '"', '');
+		$this->assertSame('100,00', $row('service_eu', 19, true)[0]);
+		$this->assertSame(['506', '6507', '511', '6512', '701', '6702'], [
+			$row('service_eu', 19, true)[8], $row('service_eu', 7, false)[8], $row('service_non_eu', 19, true)[8], $row('service_non_eu', 7, false)[8],
+			$row('goods_eu', 19, true)[8], $row('goods_eu', 7, false)[8],
+		]);
+		// The VAT ID only belongs to goods
+		$this->assertSame(['', 'IE6388047V'], [$row('service_eu', 19, true)[39], $row('goods_eu', 19, true)[39]]);
+
+		$rzl = static fn (string $case, bool $deducted): array => array_map(static fn (string $l): array => explode(';', $l), explode("\r\n", rtrim((new RzlWriter())->write([$booking($case, 20, $deducted)]))));
+		foreach ([['service_eu', true, ['20', '1', '05']], ['service_non_eu', true, ['20', '1', '05']], ['service_eu', false, ['20', '1', '06']],
+			['goods_eu', true, ['20', '3', '0']], ['goods_eu', false, ['20', '3', '04']]] as [$case, $deducted, $keys]) {
+			$lines = $rzl($case, $deducted);
+			$this->assertSame([['100,00', '0,00', '20,00'], ['0,00', '100,00', '0,00']], [array_slice($lines[0], 6, 3), array_slice($lines[1], 6, 3)]);
+			$this->assertSame([$keys, $keys], [array_slice($lines[0], 16, 3), array_slice($lines[1], 16, 3)]);
+		}
+	}
+
 	public function testFiscalYearStart(): void {
 		$this->assertSame('2025-07-01', DatevWriter::fiscalYearStart('2026-03-15', 7)->format('Y-m-d'));
 		$this->assertSame('2026-07-01', DatevWriter::fiscalYearStart('2026-07-01', 7)->format('Y-m-d'));

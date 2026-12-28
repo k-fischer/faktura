@@ -26,6 +26,7 @@ use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
 use OCA\Faktura\Expense\InboundInvoiceReader;
+use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\FixedCost\Contract;
 use OCA\Faktura\FixedCost\FixedCostMatcher;
 use OCA\Faktura\FixedCost\SuggestionFinder;
@@ -280,7 +281,7 @@ class FixedCostService {
 		}
 		$expense = $this->expenseService->createDraft($companyId, $fc->getRunAs(), [
 			'supplierName' => $fc->getSupplierName(), 'supplierVatId' => $fc->getSupplierVatId(), 'supplierCountry' => $fc->getSupplierCountry(),
-			'paidOn' => $due, 'paymentMethod' => $fc->getPaymentMethod(), 'amountsAreGross' => (bool)$fc->getAmountsAreGross(),
+			'paidOn' => $due, 'paymentMethod' => $fc->getPaymentMethod(), 'vatCase' => $fc->getVatCase(), 'amountsAreGross' => (bool)$fc->getAmountsAreGross(),
 			'note' => Schedule::fill($fc->getName() . ' {period}', $from, $to, 'de', $country), 'lines' => $lines,
 		]);
 		$expense->setFixedCostId((int)$fc->getId());
@@ -506,6 +507,11 @@ class FixedCostService {
 			$known[] = 'several_rates';
 		}
 		$reasons = array_values(array_diff($warnings, $known));
+		if ($fc->getVatCase() !== null) {
+			// The receipt shows no VAT, the rate is that of the template
+			$reasons = array_values(array_diff($reasons, ['reverse_charge']));
+			return ($suggestion['vatCase'] ?? null) === null && array_filter($found) !== [] ? [...$reasons, 'vat_differs'] : $reasons;
+		}
 		if (in_array('guessed', $warnings, true)) {
 			// 0 only says that no rate was recognised
 			$found = array_values(array_filter($found));
@@ -568,7 +574,7 @@ class FixedCostService {
 			'supplierName' => $e->getSupplierName(), 'supplierVatId' => $e->getSupplierVatId(), 'supplierCountry' => $e->getSupplierCountry(),
 			'receiptNumber' => $e->getReceiptNumber(), 'receiptDate' => $e->getReceiptDate() !== null ? substr($e->getReceiptDate(), 0, 10) : null,
 			'paidOn' => $e->getPaidOn() !== null ? substr($e->getPaidOn(), 0, 10) : null, 'paymentMethod' => $e->getPaymentMethod(),
-			'note' => $e->getNote(), 'amountsAreGross' => (bool)$fc->getAmountsAreGross(), 'lines' => $lines,
+			'note' => $e->getNote(), 'vatCase' => $fc->getVatCase(), 'amountsAreGross' => (bool)$fc->getAmountsAreGross(), 'lines' => $lines,
 		];
 	}
 
@@ -890,6 +896,9 @@ class FixedCostService {
 		$fc->setPaymentMethod($v->oneOf('paymentMethod', Payment::METHODS));
 		$fc->setVariableAmount($v->bool('variableAmount', false));
 		$fc->setAmountsAreGross($v->bool('amountsAreGross', true));
+		if (array_key_exists('vatCase', $input)) {
+			$fc->setVatCase($v->oneOf('vatCase', OwedVat::CASES));
+		}
 		$notice = $v->int('noticeValue', 0, 999);
 		$fc->setNoticeValue($notice);
 		$fc->setNoticeUnit($notice !== null ? $v->oneOf('noticeUnit', Contract::NOTICE_UNITS, 'months') : null);
@@ -912,7 +921,8 @@ class FixedCostService {
 		$lines = [];
 		$gross = 0;
 		$amountsAreGross = (bool)$fc->getAmountsAreGross();
-		$noInputTax = $this->countries->get($this->companies->find($fc->getCompanyId())->getCountryCode())->getNoInputTaxCategories();
+		$rules = $this->countries->get($this->companies->find($fc->getCompanyId())->getCountryCode());
+		$noInputTax = $rules->getNoInputTaxCategories();
 		foreach (array_values($raw) as $i => $rawLine) {
 			$lv = new Validator(is_array($rawLine) ? $rawLine : []);
 			$category = (string)$lv->string('category', true, 32);
@@ -923,6 +933,8 @@ class FixedCostService {
 			$rate = $lv->decimalE6('vatRate') ?? 0;
 			if ($rate < 0 || $rate > 100_000_000) {
 				$lv->addError('vatRate', 'Out of range');
+			} elseif ($fc->getVatCase() !== null && $rate !== 0 && $rules->getOwedVatField($fc->getVatCase(), $rate) === null) {
+				$lv->addError('vatRate', 'VAT you owe yourself has a rate of your own country.');
 			}
 			$private = $lv->decimalE6('privatePercent') ?? 0;
 			if ($private < 0 || $private > 100_000_000) {
@@ -940,7 +952,7 @@ class FixedCostService {
 			if ($lv->errors() !== []) {
 				continue;
 			}
-			$gross += ExpenseCalculator::split($amount, $rate, $amountsAreGross)['gross'];
+			$gross += $fc->getVatCase() !== null ? $amount : ExpenseCalculator::split($amount, $rate, $amountsAreGross)['gross'];
 			$lines[] = [
 				'category' => $category, 'description' => $description, 'amount' => ScaledDecimal::toString($amount * 10000),
 				'vatRate' => ScaledDecimal::toString($rate), 'privatePercent' => ScaledDecimal::toString($private), 'deductible' => $deductible,

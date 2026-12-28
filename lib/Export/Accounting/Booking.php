@@ -20,6 +20,8 @@ namespace OCA\Faktura\Export\Accounting;
 final class Booking {
 	public const OUTPUT_TAX = 'output';
 	public const INPUT_TAX = 'input';
+	/** VAT the company owes itself; the program books it from the tax key, it is not in the amount */
+	public const OWED_TAX = 'owed';
 	public const NO_TAX = 'none';
 
 	/**
@@ -28,8 +30,9 @@ final class Booking {
 	 * @param bool $openItem the contra account is a personal account whose open item this booking creates (RZL OP number)
 	 * @param bool $revenue the contra account is a revenue account (cash income)
 	 * @param bool $creditNote the payment or discount belongs to a credit note (RZL: open item of its own)
-	 * @param string $taxType output | input | none
-	 * @param string $vatCase standard | ic_supply | export | rc_eu | rc_domestic | small_business | exempt | zero_rate | not_taxable | non_deductible
+	 * @param string $taxType output | input | owed | none
+	 * @param string $vatCase standard | ic_supply | export | rc_eu | rc_domestic | small_business | exempt | zero_rate | not_taxable | non_deductible; for owed tax a case of OwedVat
+	 * @param bool $deducted owed tax is input tax at the same time
 	 */
 	public function __construct(
 		public readonly string $kind,
@@ -53,6 +56,7 @@ final class Booking {
 		public readonly ?string $receipt = null,
 		public readonly bool $revenue = false,
 		public readonly bool $creditNote = false,
+		public readonly bool $deducted = false,
 	) {
 	}
 }

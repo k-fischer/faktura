@@ -11,6 +11,7 @@ use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Expense\OwedVat;
 
 /**
  * When the input tax of an expense counts. With the service and the invoice,
@@ -19,6 +20,9 @@ use OCA\Faktura\Db\ExpenseMapper;
  * well (§ 12 Abs. 1 Z 1 lit. a UStG 1994). That does not apply in years after
  * one with a turnover above EUR 2,000,000; the user enters these years, as
  * Faktura may not know the whole turnover.
+ *
+ * Input tax from VAT the company owes itself (Expense::getVatCase()) counts
+ * together with that VAT, whether the invoice is paid or not.
  *
  * Used by the VAT return and the booking export, so both contain the same.
  */
@@ -50,6 +54,9 @@ class InputTax {
 	 * @return ?string "Y-m-d", null as long as the payment is missing
 	 */
 	public function day(Company $company, Expense $expense): ?string {
+		if ($expense->getVatCase() !== null) {
+			return $this->owedDay($company, $expense);
+		}
 		$received = $expense->taxDate();
 		if ($expense->getReversesId() !== null || $expense->getInputTaxRule() === null || !$this->needsPayment($company, $received)) {
 			return $received;
@@ -60,10 +67,27 @@ class InputTax {
 		return $paid === null || $change === null ? $paid ?? $change : min($paid, $change);
 	}
 
+	/**
+	 * Day on which the company owes the VAT itself. A reversal counts on its
+	 * own day, but not before the expense: that is paid by then, unless it was
+	 * reversed unpaid or the payment does not matter for the case.
+	 */
+	private function owedDay(Company $company, Expense $e): string {
+		$day = static fn (?string $d): ?string => $d === null ? null : substr($d, 0, 10);
+		$case = (string)$e->getVatCase();
+		$country = $this->countries->get($company->getCountryCode());
+		$of = static fn (?string $paid): string => $country->getOwedVatDay($case, (string)$day($e->getReceiptDate()), $day($e->getServiceOn()), $paid);
+		$paid = $e->movedMoney() ? $day($e->getPaidOn()) : null;
+		if ($e->getReversesId() === null) {
+			return $of($paid);
+		}
+		return $paid !== null && $case !== OwedVat::GOODS_EU ? $paid : max($of(null), (string)$day($e->getPaidOn()));
+	}
+
 	/** Whether the input tax counts because the method changed while the expense was unpaid. */
 	public function countsByChange(Company $company, Expense $expense): bool {
 		$day = $this->day($company, $expense);
-		return $expense->getReversesId() === null && $day !== null && $day !== $expense->taxDate()
+		return $expense->getReversesId() === null && $expense->getVatCase() === null && $day !== null && $day !== $expense->taxDate()
 			&& ($expense->getPaidOn() === null || $day < substr($expense->getPaidOn(), 0, 10));
 	}
 
@@ -74,15 +98,19 @@ class InputTax {
 	 */
 	public function between(Company $company, string $from, string $to): array {
 		$companyId = (int)$company->getId();
-		$found = $this->expenses->findForInputTax($companyId, $from, $to);
-		if (!$this->mayNeedPayment($company)) {
-			return $found;
-		}
-		$found = [...array_filter($found, static fn (Expense $e): bool => $e->getReversesId() !== null), ...$this->expenses->findForInputTaxByPayment($companyId, $from, $to)];
-		$found = array_filter($this->byPayment($company, $found), function (Expense $e) use ($company, $from, $to): bool {
+		$counts = function (Expense $e) use ($company, $from, $to): bool {
 			$day = $this->day($company, $e);
 			return $day !== null && $day >= $from && $day < $to;
-		});
+		};
+		$owed = array_filter($this->expenses->findWithOwedVat($companyId), $counts);
+		$charged = static fn (Expense $e): bool => $e->getVatCase() === null;
+		$found = array_filter($this->expenses->findForInputTax($companyId, $from, $to), $charged);
+		if ($this->mayNeedPayment($company)) {
+			$found = [...array_filter($found, static fn (Expense $e): bool => $e->getReversesId() !== null),
+				...array_filter($this->expenses->findForInputTaxByPayment($companyId, $from, $to), $charged)];
+			$found = array_filter($this->byPayment($company, $found), $counts);
+		}
+		$found = [...$found, ...$owed];
 		usort($found, static fn (Expense $a, Expense $b): int => $a->getId() <=> $b->getId());
 		return $found;
 	}

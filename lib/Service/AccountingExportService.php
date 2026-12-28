@@ -250,7 +250,7 @@ class AccountingExportService {
 		if ($format === 'datev') {
 			$withoutKey = [];
 			foreach ($result['bookings'] as $b) {
-				if ($b->taxType === Booking::INPUT_TAX && DatevWriter::taxKey($b, $settings['accounts']) === '') {
+				if (in_array($b->taxType, [Booking::INPUT_TAX, Booking::OWED_TAX], true) && DatevWriter::taxKey($b, $settings['accounts']) === '') {
 					$withoutKey[$b->number . ' (' . ScaledDecimal::toString($b->rateE6) . ' %)'] = true;
 				}
 			}

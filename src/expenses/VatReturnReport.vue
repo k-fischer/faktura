@@ -34,14 +34,27 @@
 			</NcNoteCard>
 			<NcNoteCard v-if="report.smallBusiness && report.annual" type="info">
 				{{ report.annual.country === 'DE'
-					? t('faktura', 'Small businesses usually do not have to file an annual VAT return, unless they owe VAT anyway or the tax office asks for it. VAT that you owe as the customer (reverse charge) is not included: please add it yourself.')
-					: t('faktura', 'Small businesses only have to file an annual VAT return if their turnover is above EUR 55,000 or they owe VAT. VAT that you owe as the customer (reverse charge) is not included: please add it yourself.') }}
+					? t('faktura', 'Small businesses usually do not have to file an annual VAT return, unless they owe VAT anyway or the tax office asks for it.')
+					: t('faktura', 'Small businesses only have to file an annual VAT return if their turnover is above EUR 55,000 or they owe VAT.') }}
 			</NcNoteCard>
 			<NcNoteCard v-else-if="report.smallBusiness" type="info">
-				{{ t('faktura', 'The company is a small business: usually no advance VAT return is required. It is needed when you owe VAT anyway, e.g. for services from other EU countries (reverse charge) or intra-Community acquisitions above the threshold. Faktura does not include such purchases yet: add them to the return yourself.') }}
+				{{ t('faktura', 'The company is a small business: usually no advance VAT return is required. It is needed when you owe VAT anyway, e.g. for services from abroad (reverse charge) or goods from other EU countries above the threshold.') }}
+				<template v-if="report.owedTax > 0">
+					{{ country === 'DE'
+						? t('faktura', 'You owe VAT in this period: please file the advance return by the 10th day after its end and pay the amount.')
+						: t('faktura', 'You owe VAT in this period: please pay it by the 15th of the second month after its end. If you pay in full and on time and your turnover is at most EUR 55,000, no advance return has to be filed; the annual return is still due.') }}
+					{{ t('faktura', 'Then record the payment below, so that it counts as an expense.') }}
+				</template>
 			</NcNoteCard>
-			<NcNoteCard v-else type="info">
-				{{ t('faktura', 'VAT that you owe yourself as the customer is not included: services from abroad and other reverse charge purchases, and goods bought in other EU countries. Please add them to the return yourself.') }}
+			<NcNoteCard v-if="report.unclearExpenses?.length" type="warning">
+				<p>
+					{{ t('faktura', 'These expenses come from suppliers abroad and have no VAT. In most cases your company then owes the VAT itself, but the expense does not say so, and nothing is included for it. If that applies, please reverse the expense and enter it again with the right choice under “VAT”:') }}
+				</p>
+				<ul>
+					<li v-for="e in report.unclearExpenses" :key="e.id">
+						<a :href="'#/expenses/' + e.id" class="vat-return__link">{{ e.number }}</a> · {{ e.supplierName }} · {{ money(e.amount) }}
+					</li>
+				</ul>
 			</NcNoteCard>
 			<DraftNote :drafts="report.drafts" :currency="report.currency" />
 			<NcNoteCard v-if="report.turnoverByReceipt" type="warning">
@@ -143,6 +156,17 @@
 					</tbody>
 				</table>
 			</div>
+			<template v-if="report.owed?.length">
+				<h3>{{ t('faktura', 'VAT owed as the customer') }}</h3>
+				<p class="muted">
+					{{ t('faktura', 'Services from abroad and goods from other EU countries. They count in the period of the service or delivery, or of the invoice or payment, as the law says for each case; not when the VAT is paid. Reverse charge within the country and import VAT are not included.') }}
+				</p>
+				<ul>
+					<li v-for="(o, i) in report.owed" :key="i">
+						{{ formatDate(o.date) }} · <a :href="'#/expenses/' + o.id" class="vat-return__link">{{ o.number }}</a> · {{ o.supplierName }} · {{ t('faktura', '{amount}, VAT {vat}, deductible {input}', { amount: money(o.base), vat: money(o.tax), input: money(o.inputTax) }) }}
+					</li>
+				</ul>
+			</template>
 			<InputTaxCorrections :corrections="report.inputTaxCorrections" :currency="report.currency" />
 			<template v-if="report.earlierYears?.length">
 				<h3>{{ t('faktura', 'Reductions for earlier years') }}</h3>
@@ -304,6 +328,7 @@ function money(cents) {
 
 const saving = ref(false)
 const canEdit = computed(() => currentCompany.value?.role !== 'viewer')
+const country = computed(() => currentCompany.value?.countryCode)
 
 const choiceFields = computed(() => [...new Set(report.value.downPayments.choices.map((d) => d.field))])
 const choiceHints = {

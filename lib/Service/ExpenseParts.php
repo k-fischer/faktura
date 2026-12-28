@@ -15,6 +15,7 @@ use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\ExpensePart;
 use OCA\Faktura\Db\ExpensePartMapper;
 use OCA\Faktura\Expense\ExpenseCalculator;
+use OCA\Faktura\Expense\OwedVat;
 
 /**
  * Splits an expense paid in parts into one expense per payment, each with its
@@ -112,7 +113,7 @@ class ExpenseParts {
 		$gross = $expense->getGrossTotal();
 		$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, $smallBusiness);
 		$covered = 0;
-		$given = array_fill(0, count($lines), ['net' => 0, 'tax' => 0]);
+		$given = array_fill(0, count($lines), ['net' => 0, 'tax' => 0, 'owed' => 0, 'input' => 0]);
 		$out = [];
 		foreach ([...$parts, null] as $part) {
 			// Rounded up to here, so that the shares add up to the expense
@@ -126,7 +127,11 @@ class ExpenseParts {
 				$netUntil = self::shareOf($line->getNet(), $covered, $gross);
 				$copy->setNet($netUntil - $given[$i]['net']);
 				$copy->setTax($sum - $netUntil - $given[$i]['tax']);
-				$given[$i] = ['net' => $netUntil, 'tax' => $sum - $netUntil];
+				$owed = self::shareOf($line->getOwedTax(), $covered, $gross);
+				$input = self::shareOf($line->getOwedDeductible(), $covered, $gross);
+				$copy->setOwedTax($owed - $given[$i]['owed']);
+				$copy->setOwedDeductible($input - $given[$i]['input']);
+				$given[$i] = ['net' => $netUntil, 'tax' => $sum - $netUntil, 'owed' => $owed, 'input' => $input];
 				$share->lines[] = $copy;
 				$net += $copy->getNet();
 				$tax += $copy->getTax();
@@ -136,6 +141,7 @@ class ExpenseParts {
 			$share->setTaxTotal($tax);
 			$share->setGrossTotal($net + $tax);
 			$share->setDeductibleTax($deductible);
+			OwedVat::setTotals($share, $share->lines);
 			if ($part !== null) {
 				$share->isPart = true;
 				$share->setPaidOn($part->getPaidOn());
