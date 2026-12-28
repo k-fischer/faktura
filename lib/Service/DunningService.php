@@ -26,6 +26,7 @@ use OCA\Faktura\EInvoice\PdfTexts;
 use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Mail\ExtraAttachments;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Payment\Matching\PaymentMatcher;
@@ -382,8 +383,12 @@ class DunningService {
 		];
 	}
 
-	/** Sends the reminder with the invoice attached. */
-	public function send(string $userId, int $companyId, int $dunningId, array $input, bool $automatic = false): Dunning {
+	/**
+	 * Sends the reminder with the invoice attached.
+	 *
+	 * @param list<array{name: string, content: string, mime: string}> $extra more files, see ExtraAttachments
+	 */
+	public function send(string $userId, int $companyId, int $dunningId, array $input, bool $automatic = false, array $extra = []): Dunning {
 		$this->access->requireEditor($userId, $companyId);
 		[$to, $cc] = $this->mail->recipients($input['to'] ?? null, $input['cc'] ?? null);
 		$v = new Validator($input);
@@ -400,10 +405,10 @@ class DunningService {
 			throw new EInvoiceException('file_changed', 'The stored reminder letter was changed after it was issued, so it is not sent. Please restore the original version in Files, or delete the changed file: the letter is then created again.');
 		}
 		$invoice = $this->export->exportUnchanged($companyId, $dunning->getDocumentId(), $userId)['pdf'];
-		$attachments = [
+		$attachments = ExtraAttachments::append([
 			['name' => $letter['filename'], 'content' => $letter['pdf'], 'mime' => 'application/pdf'],
 			['name' => $invoice->getName(), 'content' => $invoice->getContent(), 'mime' => 'application/pdf'],
-		];
+		], $extra);
 		$this->mail->deliver($this->companies->find($companyId), $to, $cc, $subject, $body, $copy, $attachments, $dunning->getDocumentId());
 
 		return $this->atomic(function () use ($userId, $companyId, $dunningId, $to, $attachments, $automatic): Dunning {

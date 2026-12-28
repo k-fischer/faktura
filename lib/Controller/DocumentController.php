@@ -17,6 +17,7 @@ use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Export\EbInterface\EbInterfaceExporter;
 use OCA\Faktura\Export\Ubl\UblExporter;
+use OCA\Faktura\Mail\ExtraAttachments;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentFinalizer;
@@ -55,6 +56,7 @@ class DocumentController extends Controller {
 		private EbInterfaceExporter $ebInterface,
 		private UblExporter $ubl,
 		private CustomerMapper $customers,
+		private ExtraAttachments $extra,
 		private IUserSession $session,
 		private LoggerInterface $logger,
 	) {
@@ -226,7 +228,7 @@ class DocumentController extends Controller {
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/mail')]
 	public function sendMail(int $companyId, int $id): Response {
 		return $this->handle(function () use ($companyId, $id): array {
-			$this->mail->send($this->userId(), $companyId, $id, $this->request->getParams());
+			$this->mail->send($this->userId(), $companyId, $id, $this->request->getParams(), $this->extra->fromRequest($this->userId(), $this->request));
 			return $this->full($companyId, $id);
 		});
 	}

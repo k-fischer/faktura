@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Controller;
 
 use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Mail\ExtraAttachments;
 use OCA\Faktura\Service\DunningAutoService;
 use OCA\Faktura\Service\DunningService;
 use OCP\AppFramework\Controller;
@@ -31,6 +32,7 @@ class DunningController extends Controller {
 		IRequest $request,
 		private DunningService $dunning,
 		private DunningAutoService $auto,
+		private ExtraAttachments $extra,
 		private IUserSession $session,
 	) {
 		parent::__construct(Application::APP_ID, $request);
@@ -122,6 +124,8 @@ class DunningController extends Controller {
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/dunnings/{dunningId}/mail')]
 	public function sendMail(int $companyId, int $dunningId): Response {
-		return $this->handle(fn () => $this->dunning->send($this->userId(), $companyId, $dunningId, $this->request->getParams()));
+		return $this->handle(fn () => $this->dunning->send(
+			$this->userId(), $companyId, $dunningId, $this->request->getParams(), extra: $this->extra->fromRequest($this->userId(), $this->request),
+		));
 	}
 }

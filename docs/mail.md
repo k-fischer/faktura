@@ -11,6 +11,14 @@ invoices", if there is one, everything else to the normal e-mail address.
 The address stored now counts, also for invoices issued earlier. New
 e-invoices name it as electronic address of the buyer (BT-49).
 
+## More attachments
+
+Files from Nextcloud or from the computer can be added in the send dialog, at
+most 10 files and 15 MB together (`Mail\ExtraAttachments`). They are sent but
+not stored; the audit log records name and SHA-256 of every file sent. Files
+shared without permission to download are refused. The MCP tools cannot add
+files.
+
 ## 1. The mail server of Nextcloud (default)
 
 Without further setup Faktura uses Nextcloud's own mailer, configured by an
