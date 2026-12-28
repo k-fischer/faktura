@@ -82,9 +82,11 @@ The private share is a booking of its own without input tax.
 Import VAT that is deducted goes to an account of its own without a tax key, on
 the day of the import. DATEV: 1588 (SKR03) or 1433 (SKR04), whose function
 puts it into field 62. RZL: key 98 with code 4, for KZ 083 with special code 23
-(manual, example 34). The accounts can be changed in the settings; the default
-for KZ 083 (2512) is that of the manual, the one for KZ 061 (2511) is an
-assumption. Import VAT that is not deducted stays on the account of its category.
+(manual, example 34). The accounts can be changed in the settings; RZL
+prescribes no numbers. The default for KZ 083 (2512) is the example in its
+manual, the one for KZ 061 (2510) is what several other Austrian programs use.
+In RZL both accounts have to be stored as "Pflichtkonten" for the VAT return,
+otherwise the fields stay empty. Import VAT that is not deducted stays on the account of its category.
 
 Without the VAT case, purchases without VAT from a foreign supplier (country or VAT ID) or in
 the category "Subcontractors" are reported as a warning (`reverse_charge`). If neither the country nor the VAT ID of the

@@ -187,6 +187,11 @@ is the tax. Duty and fees are ordinary lines.
   part of the amount payable of the VAT return, only its deduction is.
 - Taken back in a later period, the form in Austria gets it in 067.
 - A cash discount does not lower it.
+- Small businesses in Austria may have it booked to the account at the tax
+  office too: § 26 Abs. 3 Z 2 asks for an entrepreneur registered for VAT who
+  imports for the business, not for the right to deduct. UStR 2000 Rz 1874a
+  allows it for exempt turnover without deduction, without naming small
+  businesses.
 - Small businesses cannot deduct it, it is part of the expense. On a fixed asset
   it is offered to the asset register as a line of its own, because the goods
   are on the invoice of the supplier.

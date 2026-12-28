@@ -30,7 +30,8 @@ use OCA\Faktura\Expense\ExpenseCategories;
  *
  * Import VAT has an account of its own: in DATEV one with a function for Kz 62
  * (F 35000), so without a BU-Schlüssel; for RZL the "Pflichtkonto" of KZ 061 or
- * 083 (2512 is that of the manual, 2511 beside it is only an assumption).
+ * 083. RZL prescribes no numbers: 2512 is the example of its manual, 2510 is
+ * what several other Austrian programs use for KZ 061.
  */
 final class AccountingSettings {
 	public const CHARTS = ['DE' => ['SKR03', 'SKR04'], 'AT' => ['EKR']];
@@ -92,7 +93,7 @@ final class AccountingSettings {
 		'EKR' => [
 			'debtors' => '20000', 'creditors' => '33000', 'bank' => '2800', 'cash' => '2700', 'private' => '9600', 'fixed_assets' => '0600',
 			'private_deposit' => '9600', 'cash_transit' => '2880', 'cash_surplus' => '4880', 'cash_shortage' => '7890',
-			'import_vat_customs' => '2511', 'import_vat_account' => '2512',
+			'import_vat_customs' => '2510', 'import_vat_account' => '2512',
 			'revenue_20' => '4000', 'revenue_13' => '4013', 'revenue_10' => '4010', 'revenue_4_9' => '4049', 'revenue_ic_supply' => '4150',
 			'revenue_export' => '4100', 'revenue_rc_eu' => '4160', 'revenue_rc_domestic' => '4170',
 			'revenue_small_business' => '4180', 'revenue_exempt' => '4190', 'revenue_not_taxable' => '4195',

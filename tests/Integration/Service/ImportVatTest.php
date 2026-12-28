@@ -213,4 +213,15 @@ final class ImportVatTest extends TestCase {
 		self::assertSame([['2512', '200,00', '0,00', '0,00', '98', '4', '23'], ['33000', '0,00', '200,00', '0,00', '98', '4', '23']], $rows($this->before));
 		self::assertContains(['33000', '312,00', '0,00', '0,00', '', '', '99'], $rows($this->today));
 	}
+
+	public function testRzlPaidToTheCustomsOffice(): void {
+		$this->company('AT');
+		$this->book($this->draft());
+		$file = Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'rzl', (int)substr($this->today, 0, 4), substr($this->today, 5, 2));
+		$rows = array_map(static fn (string $l): array => explode(';', $l), explode("\r\n", rtrim($file['content'])));
+		$rows = array_values(array_filter($rows, static fn (array $r): bool => $r[0] === '2510'));
+		self::assertCount(1, $rows);
+		self::assertSame(['200,00', '98', '4'], [$rows[0][6], $rows[0][16], $rows[0][17]]);
+		self::assertNotSame('23', $rows[0][18]);
+	}
 }
