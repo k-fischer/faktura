@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-29
+
 **Please note when updating**
 - **DATEV export:** cash discounts granted to customers now go to accounts of their own. Please agree them with your tax advisor (settings of the accounting export). In Austria (RZL) nothing changes until you enter accounts there.
 - **DATEV export:** spaces, dots, underscores and other characters DATEV does not allow in document numbers are now a hyphen. If your invoice numbers contain any, a payment may have to be matched by hand in DATEV when its invoice was exported before the update.

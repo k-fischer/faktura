@@ -153,9 +153,10 @@ onMounted(async () => {
 	margin: 0 0 24px;
 }
 
-/* Nextcloud puts terms and values side by side, with a lot of space around them */
+/* Nextcloud puts terms and values side by side, with a fixed width and a lot of space around them */
 .customer-page__details :is(dt, dd) {
 	display: block;
+	width: auto;
 	margin: 0;
 	padding: 0;
 	text-align: start;
