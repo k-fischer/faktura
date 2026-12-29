@@ -17,6 +17,7 @@ use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Inbox\Imap\ImapClient;
 use OCA\Faktura\Inbox\Mime\MailHeaders;
 use OCA\Faktura\Inbox\Mime\MimeParser;
+use OCA\Faktura\Mail\ExtraAttachments;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\CompanyAccess;
 use OCA\Faktura\Service\CompanyService;
@@ -221,6 +222,69 @@ final class DocumentMailServiceTest extends TestCase {
 		$payload = json_decode($send[0]->getPayload(), true);
 		self::assertSame(hash('sha256', $pdf->getContent()), $payload['attachments'][0]['sha256']);
 		self::assertSame(['rechnung@beispiel.example'], $payload['to']);
+	}
+
+	public function testAddedFilesAreSentAndAudited(): void {
+		[$companyId, $customerId] = $this->setUpCompany();
+		$id = $this->document($companyId, $customerId);
+		$this->documents->finalize(self::USER, $companyId, $id);
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFolder('Faktura/Anhänge');
+		$folder->newFile('Stunden.csv', 'Tag;Stunden');
+		// Same name as the invoice: both must arrive
+		$folder->newFile('RE-2026-0001.pdf', '%PDF-1.4 other');
+
+		$extra = Server::get(ExtraAttachments::class)->fromFiles(self::USER, ['/Faktura/Anhänge/Stunden.csv', '/Faktura/Anhänge/RE-2026-0001.pdf']);
+		$this->mail->send(self::USER, $companyId, $id, $this->mail->suggestion(self::USER, $companyId, $id), $extra);
+
+		$names = array_map(static fn ($a) => $a->getFilename(), $this->sent[0]->getSymfonyEmail()->getAttachments());
+		self::assertSame(['RE-2026-0001.pdf', 'Stunden.csv', 'RE-2026-0001 (2).pdf'], $names);
+		$entries = Server::get(AuditLogEntryMapper::class)->findByEntity($companyId, 'document', $id);
+		$send = array_values(array_filter($entries, static fn ($e) => $e->getAction() === 'send'));
+		$attachments = json_decode($send[0]->getPayload(), true)['attachments'];
+		self::assertSame($names, array_column($attachments, 'name'));
+		self::assertSame(hash('sha256', 'Tag;Stunden'), $attachments[1]['sha256']);
+	}
+
+	public function testUnusableFilesAreRefused(): void {
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFolder('Faktura/Anhänge');
+		$folder->newFile('a.txt', 'abc');
+		$files = Server::get(ExtraAttachments::class);
+		self::assertCount(1, $files->fromFiles(self::USER, ['/Faktura/Anhänge/a.txt'], 3));
+		foreach ([['/Faktura/Anhänge/a.txt', 2], ['/Faktura/Anhänge/missing.txt', 100], ['/Faktura/Anhänge', 100], ['/../../x', 100]] as [$path, $max]) {
+			try {
+				$files->fromFiles(self::USER, [$path], $max);
+				self::fail('accepted ' . $path);
+			} catch (ValidationException $e) {
+				self::assertSame(['files'], array_keys($e->errors));
+			}
+		}
+	}
+
+	public function testInvoicesGoToTheAddressForInvoices(): void {
+		[$companyId, $customerId] = $this->setUpCompany();
+		$invoice = $this->document($companyId, $customerId);
+		$this->documents->finalize(self::USER, $companyId, $invoice);
+		$quote = $this->document($companyId, $customerId, 'quote');
+
+		$customers = Server::get(CustomerService::class);
+		$data = $customers->get(self::USER, $companyId, $customerId)->jsonSerialize();
+		$customers->update(self::USER, $companyId, $customerId, ['email' => 'chefin@beispiel.example', 'billingEmail' => 'buchhaltung@beispiel.example'] + $data);
+
+		// Also an invoice issued before the address was entered
+		self::assertSame('buchhaltung@beispiel.example', $this->mail->suggestion(self::USER, $companyId, $invoice)['to']);
+		self::assertSame('chefin@beispiel.example', $this->mail->suggestion(self::USER, $companyId, $quote)['to']);
+		$this->mail->send(self::USER, $companyId, $quote, $this->mail->suggestion(self::USER, $companyId, $quote));
+		self::assertSame('chefin@beispiel.example', $this->mail->suggestion(self::USER, $companyId, $quote)['to']);
+
+		// The invoice itself names it, too
+		$next = $this->document($companyId, $customerId);
+		$this->documents->finalize(self::USER, $companyId, $next);
+		$snapshot = json_decode((string)Server::get(DocumentMapper::class)->findInCompany($companyId, $next)->getCustomerSnapshot(), true);
+		self::assertSame('buchhaltung@beispiel.example', $snapshot['billing_email']);
+
+		// Without it everything goes to the normal address again, for the invoice to the one it was issued with
+		$customers->update(self::USER, $companyId, $customerId, ['billingEmail' => ''] + $data);
+		self::assertSame('rechnung@beispiel.example', $this->mail->suggestion(self::USER, $companyId, $invoice)['to']);
 	}
 
 	public function testPublicSectorBuyerGetsXrechnungAttachment(): void {

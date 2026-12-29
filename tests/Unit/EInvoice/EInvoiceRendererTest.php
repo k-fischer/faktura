@@ -131,6 +131,14 @@ final class EInvoiceRendererTest extends TestCase {
 		$this->assertStringNotContainsString('data:image/png', $html);
 	}
 
+	public function testAccountHolderIsUsedAsPayee(): void {
+		$html = $this->pdf->renderHtml(InvoiceFixtures::invoice('invoice', [
+			'seller' => InvoiceFixtures::seller(['account_holder' => 'Anna Muster']),
+		]));
+
+		$this->assertStringContainsString('Anna Muster', $html);
+	}
+
 	#[\PHPUnit\Framework\Attributes\DataProvider('layouts')]
 	public function testCashDiscountIsPrintedInEveryLayout(string $layout): void {
 		$html = $this->pdf->renderHtml(InvoiceFixtures::terms('skonto'), ['layout' => $layout]);

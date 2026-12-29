@@ -24,7 +24,7 @@
 </table>
 
 <div class="notes">
-	{% if payment %}<p>{{ payment }}</p>{% endif %}
+	{% if payment %}<p>{{ payment }}{% if seller.account_holder|default(null) %}<br>{{ t.payee }}: {{ seller.account_holder }}{% endif %}</p>{% endif %}
 	<p>{{ d.closing }}<br>{{ seller.name }}</p>
 </div>
 {% endblock %}

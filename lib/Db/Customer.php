@@ -32,6 +32,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setCountryCode(string $countryCode)
  * @method ?string getEmail()
  * @method void setEmail(?string $email)
+ * @method ?string getBillingEmail() address for invoices and reminders, null: the normal one
+ * @method void setBillingEmail(?string $billingEmail)
  * @method ?string getPhone()
  * @method void setPhone(?string $phone)
  * @method ?string getVatId()
@@ -70,6 +72,7 @@ class Customer extends Entity implements \JsonSerializable {
 	protected ?string $city = null;
 	protected string $countryCode = '';
 	protected ?string $email = null;
+	protected ?string $billingEmail = null;
 	protected ?string $phone = null;
 	protected ?string $vatId = null;
 	protected ?string $peppolId = null;
@@ -95,6 +98,7 @@ class Customer extends Entity implements \JsonSerializable {
 		$this->addType('city', 'string');
 		$this->addType('countryCode', 'string');
 		$this->addType('email', 'string');
+		$this->addType('billingEmail', 'string');
 		$this->addType('phone', 'string');
 		$this->addType('vatId', 'string');
 		$this->addType('peppolId', 'string');

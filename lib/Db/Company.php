@@ -65,6 +65,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setBic(?string $bic)
  * @method ?string getBankName()
  * @method void setBankName(?string $bankName)
+ * @method ?string getAccountHolder()
+ * @method void setAccountHolder(?string $accountHolder)
  * @method ?string getDunningSettings() JSON, see DunningService
  * @method void setDunningSettings(?string $dunningSettings)
  * @method ?string getBankCsvMapping() JSON, see Payment\Import\CsvColumnMapping
@@ -136,6 +138,7 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $iban = null;
 	protected ?string $bic = null;
 	protected ?string $bankName = null;
+	protected ?string $accountHolder = null;
 	protected ?string $receiptsFolder = null;
 	protected ?string $pdfDesign = null;
 	protected ?string $dunningSettings = null;
@@ -185,6 +188,7 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('iban', 'string');
 		$this->addType('bic', 'string');
 		$this->addType('bankName', 'string');
+		$this->addType('accountHolder', 'string');
 		$this->addType('receiptsFolder', 'string');
 		$this->addType('pdfDesign', 'string');
 		$this->addType('dunningSettings', 'string');

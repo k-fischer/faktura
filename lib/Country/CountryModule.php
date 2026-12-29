@@ -123,7 +123,13 @@ interface CountryModule {
 	 * The inputTaxCorrectionField takes corrections of input tax of earlier
 	 * years, less than zero if it is paid back.
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, payableField: string, writeOffField?: string}
+	 * VAT owed as the customer: owedInputFields per case (only those the country has), owedTotalFields the
+	 * sum a field belongs to, owedTaxOnly the fields without a basis. Where
+	 * correctionField is set, input tax below zero goes to owedInputCorrectionField.
+	 *
+	 * importVatFields: import VAT by the way it is paid (ImportVat), only those the country has.
+	 *
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, importVatFields: array<string, string>, payableField: string, writeOffField?: string, owedInputFields: array<string, string>, owedTotalFields: array<string, string>, owedTaxOnly: list<string>, owedInputCorrectionField: ?string}
 	 */
 	public function getVatReturnForm(): array;
 
@@ -136,7 +142,7 @@ interface CountryModule {
 	 *   what was taxed in earlier years; null if they lower the turnover
 	 * - inputTaxRepaidField: own field for corrections of input tax that are paid back
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, payableField: string, smallBusinessField: string, earlierYearsField: ?string, inputTaxRepaidField?: string, writeOffField?: string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, importVatFields: array<string, string>, payableField: string, smallBusinessField: string, earlierYearsField: ?string, inputTaxRepaidField?: string, writeOffField?: string, owedInputFields: array<string, string>, owedTotalFields: array<string, string>, owedTaxOnly: list<string>, owedInputCorrectionField: ?string}
 	 */
 	public function getVatAnnualForm(int $year): array;
 
@@ -145,6 +151,21 @@ interface CountryModule {
 	 * it is not reported there (e.g. EU services, only in the EC sales list).
 	 */
 	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string;
+
+	/**
+	 * Field of the VAT return for VAT the company owes itself as the customer
+	 * (OwedVat::CASES), or null when there is no such rate in the country.
+	 */
+	public function getOwedVatField(string $case, int $rateE6): ?string;
+
+	/**
+	 * Day on which the company owes this VAT; its input tax counts on the same day.
+	 *
+	 * @param string $receipt date of the invoice, "Y-m-d"
+	 * @param ?string $service last day of the service or delivery, null: not known
+	 * @param ?string $paid day of the payment, null: not paid
+	 */
+	public function getOwedVatDay(string $case, string $receipt, ?string $service, ?string $paid): string;
 
 	/**
 	 * When a down payment is reported in the VAT return: "payment" (when it is

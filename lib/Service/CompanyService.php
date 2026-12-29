@@ -192,6 +192,9 @@ class CompanyService {
 		$c->setIban($v->iban('iban'));
 		$c->setBic($v->bic('bic'));
 		$c->setBankName($v->string('bankName', false, 128));
+		if (array_key_exists('accountHolder', $input)) {
+			$c->setAccountHolder($v->string('accountHolder', false, 255));
+		}
 		$creditorId = $v->string('sepaCreditorId', false, 35);
 		if ($creditorId !== null) {
 			$creditorId = CreditorIdentifier::normalize($creditorId);

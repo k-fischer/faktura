@@ -91,7 +91,7 @@ final class CiiXmlBuilder {
 		} elseif ($iban !== null) {
 			$doc->addDocumentPaymentMeanToCreditTransfer(
 				self::compact($iban),
-				self::str($d->seller['name'] ?? null),
+				self::str($d->seller['account_holder'] ?? $d->seller['name'] ?? null),
 				null,
 				self::str($d->seller['bic'] ?? null),
 				$d->type === 'invoice' ? $d->number : null,
@@ -203,7 +203,7 @@ final class CiiXmlBuilder {
 			if (self::str($d->seller['phone'] ?? null) === null) {
 				$missing['seller.phone'] = 'seller phone (BT-42)';
 			}
-			if (self::str($d->buyer['email'] ?? null) === null) {
+			if ((self::str($d->buyer['billing_email'] ?? null) ?? self::str($d->buyer['email'] ?? null)) === null) {
 				$missing['buyer.email'] = 'buyer e-mail (BT-49)';
 			}
 		}
@@ -249,7 +249,8 @@ final class CiiXmlBuilder {
 		if (($contact = self::str($b['contact_name'] ?? null)) !== null) {
 			$doc->setDocumentBuyerContact($contact, null, null, null, self::str($b['email'] ?? null));
 		}
-		if (($email = self::str($b['email'] ?? null)) !== null) {
+		// BT-49 is where the invoice is delivered to, the contact keeps the normal address (BT-58)
+		if (($email = self::str($b['billing_email'] ?? null) ?? self::str($b['email'] ?? null)) !== null) {
 			$doc->setDocumentBuyerCommunication('EM', $email);
 		}
 	}

@@ -119,7 +119,7 @@
 							{{ formatMoney(row.grossTotal, row.currency) }}
 						</td>
 						<td class="num">
-							{{ formatMoney(row.deductibleTax, row.currency) }}
+							{{ formatMoney(row.deductibleTax + (row.owedDeductible ?? 0), row.currency) }}
 						</td>
 					</tr>
 				</tbody>
@@ -132,7 +132,7 @@
 							{{ formatMoney(sum('grossTotal'), currency) }}
 						</td>
 						<td class="num">
-							{{ formatMoney(sum('deductibleTax'), currency) }}
+							{{ formatMoney(sum('deductibleTax') + sum('owedDeductible'), currency) }}
 						</td>
 					</tr>
 				</tfoot>
@@ -194,7 +194,7 @@ const visible = computed(() => filterExpenses(rows.value, filter.value, search.v
 
 /** @param {string} field amount field */
 function sum(field) {
-	return visible.value.filter((r) => r.status === 'booked').reduce((total, r) => total + r[field], 0)
+	return visible.value.filter((r) => r.status === 'booked').reduce((total, r) => total + (r[field] ?? 0), 0)
 }
 
 const fileInput = ref(null)

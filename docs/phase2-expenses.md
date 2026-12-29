@@ -40,6 +40,7 @@ into the tax forms (AT: Beilage E 1a, DE: Anlage EÜR).
 | net, vat_rate_e6, tax | cents / rate ×10^6 |
 | deductible | input tax deductible (false for small businesses, receipts without VAT etc.) |
 | private_percent_e6 | private share that is not a business expense (e.g. phone 30 %) |
+| import_vat | `customs` or `account`: the line is import VAT, see below; otherwise null |
 
 Booking works like finalizing an invoice: one transaction assigns the number,
 freezes totals and hash, and writes the audit entry.
@@ -113,6 +114,89 @@ receipt date, because their VAT returns are filed.
 
 Not modelled: the transfer of the VAT credit to the supplier under § 215 Abs. 4
 BAO, after which it is deductible without payment.
+
+### VAT owed as the customer
+
+Some suppliers charge no VAT because the customer owes it. The expense then has
+a VAT case (`vat_case`), `Expense/OwedVat`:
+
+| Case | AT (U 30) | DE (UStVA) |
+|---|---|---|
+| Service from another EU country | 057, input tax 066 | 46/47, input tax 67 |
+| Service from outside the EU | 057, input tax 066 | 84/85, input tax 67 |
+| Goods from another EU country | 070, 072/073/008/125/088, input tax 065 | 89 or 93, input tax 61 |
+| `construction` | 048, input tax 082 (§ 19 Abs. 1a, cleaning of buildings included) | 84/85, input tax 67 (§ 13b Abs. 2 Nr. 4) |
+| `cleaning` of buildings | – | 84/85, input tax 67 (Nr. 8) |
+| `scrap` | 032, input tax 089 (§ 19 Abs. 1d: scrap BGBl. II 129/2007; metals, laptops, tablets, game consoles and others BGBl. II 369/2013) | 84/85, input tax 67 (Nr. 7) |
+| `metals` | – | 84/85, input tax 67 (Nr. 11) |
+| `devices` | 057, input tax 066 (§ 19 Abs. 1e: mobile phones, integrated circuits) | 84/85, input tax 67 (Nr. 10, also tablets and game consoles) |
+| `collateral` | 044, input tax 087 (§ 19 Abs. 1b) | 84/85, input tax 67 (Nr. 2) |
+
+The cases from `construction` on are reverse charge within the country. Each
+country has its own list (keys of `owedInputFields`), others are refused.
+Whether a case applies depends on things Faktura does not know (whether the
+company does construction work itself, EUR 5,000 for devices), so the form
+only says so.
+
+- The amount is what the supplier gets; tax and gross on the expense stay as on
+  the invoice. The VAT is calculated with a rate of the own country and stored
+  apart (`owed_tax`, `owed_deductible`), per line.
+- Period (`getOwedVatDay()`), independent of the payment and of taxation on
+  payments received. AT services: the service, or an earlier payment (§ 19
+  Abs. 2 UStG 1994). DE services from the EU: the same (§ 13b Abs. 1 and 4
+  UStG); from outside the EU: the invoice, at the latest the end of the month
+  after the service (§ 13b Abs. 2). Within the country: AT the service, with an
+  invoice after its month one month later at the most (§ 19 Abs. 2 Z 1), or a
+  payment before the service; DE as from outside the EU. Goods: the invoice, at the latest the 15th
+  (AT, Art. 19 Abs. 2 Z 1) or the end (DE, § 13 Abs. 1 Nr. 6) of the month after
+  the delivery. The input tax counts in the same period.
+- Without a date of service the receipt date is used.
+- Small businesses owe the VAT too, but cannot deduct it. The first such expense
+  shows the VAT return in the navigation. In the cash-basis summary the VAT
+  counts with the recorded payment to the tax office.
+- With the net method (AT) VAT that is not deductible counts with the expense.
+  On an asset it is part of the cost.
+- An e-invoice with reverse charge from a supplier in the country is suggested as
+  `construction`; it does not say which case it is, so the draft asks to check it.
+- Not covered: transfers of land (DE, Kz 73/74), gas, electricity, emission
+  certificates, gold and telecommunication within the country (DE),
+  triangular transactions, new vehicles, an expense paid in part
+  before the service (the day of the first payment counts for all of it).
+- Expenses from abroad without VAT and without a case are named in the VAT
+  return. Booked expenses are not changed.
+
+### Import VAT
+
+On goods from outside the EU the customs office charges import VAT. It is on the
+receipt of the customs office or of the forwarder, usually beside duty and fees,
+so it is a line of its own (`import_vat`, `Expense/ImportVat`): net 0, the amount
+is the tax. Duty and fees are ordinary lines.
+
+| | AT (U 30) | DE (UStVA) |
+|---|---|---|
+| `customs`: paid to the customs office, also by a forwarder | 061 (§ 12 Abs. 1 Z 2 lit. a UStG 1994) | 62 (§ 15 Abs. 1 S. 1 Nr. 2 UStG) |
+| `account`: booked to the account at the tax office | 083 (§ 12 Abs. 1 Z 2 lit. b, § 26 Abs. 3 Z 2) | – |
+
+- The day is `service_on`, by default the receipt date: AT `customs` when the
+  customs office got the money, `account` the month of the import (§ 20 Abs. 2
+  Z 2, UStR 2000 Rz 1874c); DE when the import VAT arose. It does not matter
+  whether the expense is paid, also with taxation on payments received in
+  Austria: that rule is only for invoices of suppliers (§ 12 Abs. 1 Z 1). So
+  `InputTax` counts the import VAT of an expense apart from the rest.
+- With `account` the import VAT itself is paid with the other taxes. It is not
+  part of the amount payable of the VAT return, only its deduction is.
+- Taken back in a later period, the form in Austria gets it in 067.
+- A cash discount does not lower it.
+- Small businesses in Austria may have it booked to the account at the tax
+  office too: § 26 Abs. 3 Z 2 asks for an entrepreneur registered for VAT who
+  imports for the business, not for the right to deduct. UStR 2000 Rz 1874a
+  allows it for exempt turnover without deduction, without naming small
+  businesses.
+- Small businesses cannot deduct it, it is part of the expense. On a fixed asset
+  it is offered to the asset register as a line of its own, because the goods
+  are on the invoice of the supplier.
+- Not covered: the correction of deducted import VAT of an asset after a change
+  between small business and VAT (it has to be calculated by hand).
 
 ### Reversal
 
@@ -324,7 +408,8 @@ backup, changes are in the audit log.
   them the balance of the year counts, payments in KZ 9230, a surplus of
   refunds in KZ 9090 (E 2, no. 18.3). It counts in the year of the payment, also
   in January for the year before (EStR 2000 Rz 760). The sources do not name
-  VAT owed as the customer, but do not exclude it either.
+  VAT owed as the customer, but do not exclude it either. What belongs to an
+  asset or to the private share is taken out of the payment.
 - The special prepayment (Sondervorauszahlung, 1/11) is an advance payment on
   the VAT of the year (BFH VII R 17/08): it counts when it is paid (guide to the
   Anlage EÜR 2026, line 59). When it is set off in the last return of the year
@@ -359,8 +444,7 @@ Below it: VAT of the year less the recorded payments to the tax office for
 that year. The USt 2 A asks for the declared advance payments, which Faktura
 does not know, so a hint asks to compare them.
 
-Not included: VAT owed as the customer (reverse charge, intra-Community
-acquisitions). A negative tax base in the U 1 becomes 0 and its VAT goes into
+A negative tax base in the U 1 becomes 0 and its VAT goes into
 KZ 090, as the guide U 30a asks for in the U 30. KZ 000 is lowered or raised with
 it, because the BMF checks that it fits the single fields and never lets it be
 negative (checks and XSD for the annual returns 2026).
@@ -447,8 +531,8 @@ When a receipt file is chosen, `ReceiptScanService` looks for data, best source 
 1. **E-invoice** (`InboundInvoiceReader`): CII XML (ZUGFeRD/Factur-X, XRechnung CII), also when it is
    embedded in a PDF/A-3, and UBL 2.1 Invoice/CreditNote (XRechnung UBL, Peppol BIS). The lines come
    from the VAT breakdown (BG-23, net per rate), which already contains document-level allowances
-   and charges. Reverse charge (AE) and intra-community acquisitions (K) are taken over at 0 % with
-   a warning; the buyer's own VAT liability is not booked (open tax question, see ROADMAP). XML
+   and charges. Reverse charge (AE) and intra-community acquisitions (K) are taken over with
+   the VAT case and the usual rate of the company's country, and a warning to check both. XML
    with a DOCTYPE is rejected.
 2. **Text layer of a PDF** (`ReceiptTextParser`, a heuristic): gross total, VAT rate (only rates of
    the company's country), date, receipt number, VAT ID. One gross line, marked "guessed".

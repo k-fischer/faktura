@@ -41,6 +41,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setEndDate(?string $endDate)
  * @method ?string getPaymentMethod()
  * @method void setPaymentMethod(?string $paymentMethod)
+ * @method ?string getVatCase() the company owes the VAT itself, see OwedVat
+ * @method void setVatCase(?string $vatCase)
  * @method ?string getLineItems() JSON list of expense lines
  * @method void setLineItems(?string $lineItems)
  * @method ?bool getVariableAmount() take the receipt's amount (one line only)
@@ -98,6 +100,7 @@ class FixedCost extends Entity implements \JsonSerializable {
 	protected ?string $nextDate = null;
 	protected ?string $endDate = null;
 	protected ?string $paymentMethod = null;
+	protected ?string $vatCase = null;
 	protected ?string $lineItems = null;
 	protected ?bool $variableAmount = false;
 	protected ?bool $amountsAreGross = true;
@@ -123,7 +126,7 @@ class FixedCost extends Entity implements \JsonSerializable {
 			$this->addType($field, 'boolean');
 		}
 		foreach (['name', 'supplierName', 'supplierVatId', 'supplierCountry', 'matchText', 'counterpartyIban', 'receiptVia', 'portalUrl', 'contractNumber',
-			'frequency', 'startDate', 'nextDate', 'endDate', 'paymentMethod', 'lineItems', 'runAs', 'lastError', 'contractEnd', 'noticeUnit', 'noticeReminded', 'note'] as $field) {
+			'frequency', 'startDate', 'nextDate', 'endDate', 'paymentMethod', 'vatCase', 'lineItems', 'runAs', 'lastError', 'contractEnd', 'noticeUnit', 'noticeReminded', 'note'] as $field) {
 			$this->addType($field, 'string');
 		}
 	}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
-import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, filterExpenses, importSummary, isForeignRate, noInputTaxLaw, scanText, setCategory, splitLine, usualVatRate } from './expenses.js'
+import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, filterExpenses, importSummary, isForeignRate, mayOweDomesticVat, mayOweVat, noInputTaxLaw, scanText, setCategory, setVatCase, splitLine, usualVatRate, vatCaseOptions, vatCaseText } from './expenses.js'
 import { inputDecimal } from './format.js'
 
 describe('expenses', () => {
@@ -100,7 +100,74 @@ describe('applyScan', () => {
 	it('describes warnings', () => {
 		const text = scanText({ ...invoice, warnings: ['reverse_charge', 'unknown'] }, true)
 		expect(text).toContain('XRechnung (UBL)')
-		expect(text).toContain('Reverse charge')
+		expect(text).toContain('reverse charge')
+	})
+
+	it('takes over that the customer owes the VAT, but not for other lines', () => {
+		const form = { lines: [emptyExpenseLine()], vatCase: null }
+		applyScan(form, { vatCase: 'service_eu', lines: [{ amount: '50.00', vatRate: '20', category: 'telecom' }] })
+		expect(form.vatCase).toBe('service_eu')
+		const typed = { lines: [{ ...emptyExpenseLine(), amount: '12' }], vatCase: null }
+		applyScan(typed, { vatCase: 'service_eu', lines: [{ amount: '50.00', vatRate: '20', category: 'telecom' }] })
+		expect(typed.vatCase).toBe(null)
+	})
+})
+
+describe('VAT owed by the company', () => {
+	const options = { vatRates: [{ key: 'standard', rate: '20' }], knownVatRates: ['20', '10'] }
+
+	it('needs the rate of its own country', () => {
+		const form = { vatCase: null, lines: [{ vatRate: '0' }, { vatRate: '23' }, { vatRate: '10' }] }
+		setVatCase(form, 'goods_eu', options)
+		expect(form).toEqual({ vatCase: 'goods_eu', lines: [{ vatRate: '20' }, { vatRate: '20' }, { vatRate: '10' }] })
+		form.lines[0].vatRate = '0'
+		setVatCase(form, 'service_eu', options)
+		expect(form.lines[0].vatRate).toBe('0')
+		setVatCase(form, 'none', options)
+		expect(form.vatCase).toBe(null)
+	})
+
+	it.each([
+		['IE 6388047V', '', true],
+		['EU372000041', '', true],
+		['', 'US', true],
+		['ATU12345678', 'AT', false],
+		['', '', false],
+	])('is asked for without VAT from abroad: %s %s', (supplierVatId, supplierCountry, expected) => {
+		const form = { supplierVatId, supplierCountry, vatCase: null, lines: [{ amount: '100', vatRate: '0' }] }
+		expect(mayOweVat(form, 'AT')).toBe(expected)
+		expect(mayOweVat({ ...form, vatCase: 'service_eu' }, 'AT')).toBe(false)
+		expect(mayOweVat({ ...form, lines: [{ amount: '100', vatRate: '20' }, { amount: '', vatRate: '0' }] }, 'AT')).toBe(false)
+	})
+
+	it('offers the domestic cases of the country', () => {
+		const values = (country) => vatCaseOptions(country).slice(4).map((o) => o.value)
+		expect(values('AT')).toEqual(['construction', 'scrap', 'devices', 'collateral'])
+		expect(values('DE')).toEqual(['construction', 'cleaning', 'scrap', 'metals', 'devices', 'collateral'])
+		expect(values('')).toEqual([])
+	})
+
+	it('says when a domestic case applies', () => {
+		expect(vatCaseText('construction', false, 'AT')).toContain('hired for the construction work')
+		expect(vatCaseText('construction', false, 'DE')).toContain('regularly does construction work')
+		expect(vatCaseText('metals', false, 'DE')).toContain('5.000 €')
+		expect(vatCaseText('scrap', false, 'DE')).not.toContain('5.000 €')
+	})
+
+	it('is asked for when a subcontractor in the country charges none', () => {
+		const form = { supplierVatId: 'ATU12345678', supplierCountry: 'AT', vatCase: null, lines: [{ category: 'subcontractors', amount: '100', vatRate: '0' }] }
+		expect(mayOweDomesticVat(form, 'AT')).toBe(true)
+		expect(mayOweDomesticVat({ ...form, supplierCountry: 'IE' }, 'AT')).toBe(false)
+		expect(mayOweDomesticVat({ ...form, vatCase: 'construction' }, 'AT')).toBe(false)
+		expect(mayOweDomesticVat({ ...form, lines: [{ category: 'office', amount: '100', vatRate: '0' }] }, 'AT')).toBe(false)
+	})
+
+	it('explains what it means for small businesses', () => {
+		expect(vatCaseText(null, true, 'AT')).toBe('')
+		expect(vatCaseText('service_eu', false, 'AT')).toContain('can usually deduct')
+		expect(vatCaseText('service_eu', true, 'AT')).not.toContain('€')
+		expect(vatCaseText('goods_eu', true, 'AT')).toContain('11.000 €')
+		expect(vatCaseText('goods_eu', true, 'DE')).toContain('12.500 €')
 	})
 })
 

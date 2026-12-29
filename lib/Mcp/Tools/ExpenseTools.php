@@ -9,6 +9,8 @@ namespace OCA\Faktura\Mcp\Tools;
 
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Expense\ImportVat;
+use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Mcp\Args;
 use OCA\Faktura\Mcp\Schema;
 use OCA\Faktura\Mcp\Tool;
@@ -59,7 +61,7 @@ class ExpenseTools implements ToolProvider {
 					$id = $a->int('id');
 					$stored = $this->expenses->get($u, $companyId, $id);
 					$current = $stored['expense']->jsonSerialize();
-					foreach (['receiptDate', 'paidOn', 'dueOn'] as $date) {
+					foreach (['receiptDate', 'paidOn', 'dueOn', 'serviceOn'] as $date) {
 						$current[$date] = $current[$date] !== null ? substr((string)$current[$date], 0, 10) : null;
 					}
 					$this->expenses->update($u, $companyId, $id, array_merge($current, $a->input(), [
@@ -140,6 +142,7 @@ class ExpenseTools implements ToolProvider {
 			'vatRate' => Schema::decimal('VAT rate in percent, e.g. "20".'),
 			'deductible' => Schema::bool('Input tax deductible. Default true, except vehicle costs of Austrian companies: there only for exceptions such as trucks, "Fiskal-LKW" and electric cars, ask the user.'),
 			'privatePercent' => Schema::decimal('Private share in percent.'),
+			'importVat' => Schema::string('Only when this line is import VAT on goods from outside the EU, as on the receipt of the customs office or the forwarder: "customs" (paid to the customs office, also through a forwarder) or "account" (Austria only: booked to the account at the tax office). "amount" is then the import VAT itself, without "vatRate". Customs duty and fees are lines of their own without it.', [ImportVat::CUSTOMS, ImportVat::ACCOUNT]),
 			'vehicle' => Schema::string('Licence plate of the vehicle the cost belongs to, from list_vehicles. Set it for vehicle costs (fuel, repair, washing); ask when unknown.'),
 		], ['category', 'amount']);
 		$properties = [
@@ -151,6 +154,8 @@ class ExpenseTools implements ToolProvider {
 			'paidOn' => Schema::date('Payment date (counts for the cash-basis report)'),
 			'dueOn' => Schema::date('Last day to pay, for an invoice that is not paid yet'),
 			'paymentMethod' => Schema::string('Payment method', Payment::METHODS),
+			'vatCase' => Schema::string('Only when the supplier charges no VAT and the company owes it itself: "service_eu" (reverse charge, supplier in another EU country), "service_non_eu" (supplier outside the EU), "goods_eu" (goods from another EU country), or reverse charge within the country: "construction" (only if the company provides construction work itself; Austria: also the cleaning of buildings), "cleaning" (cleaning of buildings, Germany), "scrap" (scrap and waste; Austria: also metals, laptops, tablets, game consoles), "metals" (Germany), "devices" (mobile phones, integrated circuits; Germany: also tablets, game consoles) or "collateral" (goods owned as security). Small businesses owe it too, without input tax. Then "amount" is what is paid and "vatRate" the rate of the company\'s own country for it, e.g. "20". For import VAT use "importVat" of the line instead. Ask the user when it is not clear from the invoice.', OwedVat::CASES),
+			'serviceOn' => Schema::date('With "vatCase": last day of the service or delivery, with a line of "importVat" the day the goods were imported or, in Austria with "customs", the day the customs office got the money; if it is not the receipt date; it decides the period of the VAT return'),
 			'note' => Schema::string('Note'),
 			'amountsAreGross' => Schema::bool('Line amounts include VAT, default true'),
 			'filePath' => Schema::string('Receipt file in Nextcloud Files'),

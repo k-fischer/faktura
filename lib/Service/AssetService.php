@@ -26,6 +26,7 @@ use OCA\Faktura\Exception\PastYearsException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\TTransactional;
@@ -428,6 +429,9 @@ class AssetService {
 				$discount = $discounts[(int)$line->getId()] ?? null;
 				$net = $line->getNet() + ($discount?->getNet() ?? 0);
 				$cost = $net + self::vatInCost($line, $withoutInputTax) + ($discount !== null ? self::vatInCost($discount, $withoutInputTax) : 0);
+				if ($line->getImportVat() !== null && $cost === 0) {
+					continue; // deducted, so it is no part of the cost
+				}
 				$out[] = [
 					'expenseId' => (int)$expense->getId(),
 					'expenseLineId' => (int)$line->getId(),
@@ -452,7 +456,7 @@ class AssetService {
 
 	/** VAT that is part of the cost, as it was when the receipt was booked. */
 	private static function vatInCost(ExpenseLine $line, bool $withoutInputTax): int {
-		return $line->getTax() - ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), 0, $withoutInputTax);
+		return $line->getTax() - ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), 0, $withoutInputTax) + OwedVat::inCost($line);
 	}
 
 	private function vatInCostOf(ExpenseLine $line): int {

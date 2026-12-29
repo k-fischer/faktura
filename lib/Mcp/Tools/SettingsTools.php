@@ -110,6 +110,7 @@ class SettingsTools implements ToolProvider {
 			'iban' => Schema::string('IBAN'),
 			'bic' => Schema::string('BIC'),
 			'bankName' => Schema::string('Bank name'),
+			'accountHolder' => Schema::string('Account holder of the own bank account, only if it differs from the company name; printed as the payee on invoices and reminders'),
 			'sepaCreditorId' => Schema::string('SEPA creditor ID'),
 			'peppolId' => Schema::string('Peppol participant ID'),
 			'smallBusiness' => Schema::bool('Small business (no VAT)'),

@@ -190,6 +190,26 @@ function statementForm(file, mapping, bankAccountId) {
 	return form
 }
 
+/**
+ * E-mail with added files: those from the computer need a form, the others are only named.
+ *
+ * @param {object} data to, cc, subject, body, copyToCompany
+ * @param {Array<{path?: string, file?: File}>} files added files
+ * @return {FormData|object}
+ */
+function mailData(data, files) {
+	const paths = files.filter((f) => !f.file).map((f) => f.path)
+	const uploads = files.filter((f) => f.file)
+	if (!uploads.length) {
+		return { ...data, paths }
+	}
+	const form = new FormData()
+	Object.entries(data).forEach(([key, value]) => form.append(key, String(value ?? '')))
+	paths.forEach((path) => form.append('paths[]', path))
+	uploads.forEach(({ file }) => form.append('files[]', file))
+	return form
+}
+
 export const api = {
 	companies: {
 		list: () => request('get', '/companies'),
@@ -218,6 +238,7 @@ export const api = {
 	},
 	customers: {
 		list: (companyId, q, archived = false) => request('get', `/companies/${companyId}/customers`, undefined, { q, archived }),
+		get: (companyId, id) => request('get', `/companies/${companyId}/customers/${id}`),
 		create: (companyId, data) => request('post', `/companies/${companyId}/customers`, data),
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/customers/${id}`, data),
 		remove: (companyId, id) => request('delete', `/companies/${companyId}/customers/${id}`),
@@ -225,7 +246,7 @@ export const api = {
 		vies: (companyId, id) => request('post', `/companies/${companyId}/customers/${id}/vies`),
 	},
 	documents: {
-		list: (companyId, type, status) => request('get', `/companies/${companyId}/documents`, undefined, { type, status }),
+		list: (companyId, type, status, customerId) => request('get', `/companies/${companyId}/documents`, undefined, { type, status, customerId }),
 		get: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}`),
 		create: (companyId, data) => request('post', `/companies/${companyId}/documents`, data),
 		// "revision" as read: the server refuses with the code "changed" if the draft is another one by now
@@ -241,7 +262,7 @@ export const api = {
 		pdfUrl: (companyId, id, download = false) => url(`/companies/${companyId}/documents/${id}/pdf`) + (download ? '?download=1' : ''),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/mail`),
 		mailServer: (companyId) => request('get', `/companies/${companyId}/mail-server`),
-		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/documents/${id}/mail`, data),
+		sendMail: (companyId, id, data, files = []) => request('post', `/companies/${companyId}/documents/${id}/mail`, mailData(data, files)),
 		xmlUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/xml`),
 		ebInterfaceUrl: (companyId, id) => url(`/companies/${companyId}/documents/${id}/ebinterface`),
 		ublUrl: (companyId, id, profile = 'peppol') => url(`/companies/${companyId}/documents/${id}/ubl`) + `?profile=${profile}`,
@@ -336,7 +357,7 @@ export const api = {
 		previewUrl: (companyId, documentId) => url(`/companies/${companyId}/documents/${documentId}/dunnings/preview`),
 		pdfUrl: (companyId, id) => url(`/companies/${companyId}/dunnings/${id}/pdf`),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/dunnings/${id}/mail`),
-		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/dunnings/${id}/mail`, data),
+		sendMail: (companyId, id, data, files = []) => request('post', `/companies/${companyId}/dunnings/${id}/mail`, mailData(data, files)),
 		autoState: (companyId) => request('get', `/companies/${companyId}/dunning/auto`),
 		approve: (companyId, documentIds) => request('post', `/companies/${companyId}/dunning/approve`, { documentIds }),
 		block: (companyId, documentId, blocked) => request('put', `/companies/${companyId}/documents/${documentId}/dunning-block`, { blocked }),

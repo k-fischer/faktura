@@ -105,15 +105,17 @@ class InputTaxCorrections {
 		}
 		/** @var ExpenseLine $line */
 		$line = $this->lines->findInCompany($companyId, $asset->getExpenseLineId());
-		$tax = ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), false);
+		// Charged by the supplier, or owed by the company itself: only one of them
+		$vat = $line->getTax() + $line->getOwedTax();
+		$tax = ExpenseCalculator::deductibleTax($vat, (bool)$line->getDeductible(), $line->getPrivatePercentE6(), false);
 		if ($tax <= 0 || $this->expenses->findReversalOf($companyId, $line->getExpenseId()) !== null) {
 			return null;
 		}
 		/** @var Expense $expense */
 		$expense = $this->expenses->findInCompany($companyId, $line->getExpenseId());
-		$without = ExpenseCalculator::withoutInputTax($expense, $this->lines->findByExpense($companyId, $line->getExpenseId()), TaxHistory::smallBusinessOn($company, $expense->taxDate()));
+		$without = $expense->getVatCase() !== null ? $line->getOwedDeductible() === 0 : ExpenseCalculator::withoutInputTax($expense, $this->lines->findByExpense($companyId, $line->getExpenseId()), TaxHistory::smallBusinessOn($company, $expense->taxDate()));
 		// The asset may be only a part of the line
-		$cost = $line->getNet() + ($without || !$line->getDeductible() ? $line->getTax() : 0);
+		$cost = $line->getNet() + ($without || !$line->getDeductible() ? $vat : 0);
 		if ($asset->getCost() < $cost) {
 			$tax = (int)round($tax * $asset->getCost() / $cost);
 		}

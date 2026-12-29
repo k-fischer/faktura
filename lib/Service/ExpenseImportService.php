@@ -217,7 +217,7 @@ class ExpenseImportService {
 			'currency' => $l->t('The receipt is in %s. Convert the amounts before booking.', ['%s']),
 			'incomplete' => $l->t('The PDF is too large to be read completely. Please compare the values with the file.'),
 			'own_invoice' => $l->t('The seller is your own company. Is this really an incoming invoice?'),
-			'reverse_charge' => $l->t('Reverse charge or intra-community acquisition: you may owe the VAT yourself. This is not booked automatically, please check with your tax advisor.'),
+			'reverse_charge' => $l->t('The invoice has no VAT because the customer owes it (reverse charge or goods from another EU country). Please check the VAT case and the rate.'),
 			'total_mismatch' => $l->t('The invoice total does not match its VAT breakdown.'),
 		];
 		if ($note !== null) {
@@ -251,6 +251,7 @@ class ExpenseImportService {
 			'receiptNumber' => $s['invoiceNumber'] ?? null,
 			'receiptDate' => $s['issueDate'] ?? null,
 			'paymentMethod' => $s['paymentMethod'] ?? null,
+			'vatCase' => $s['vatCase'] ?? null,
 		], fn ($v) => $v !== null) + [
 			'amountsAreGross' => (bool)($s['amountsAreGross'] ?? false),
 			'lines' => $lines,

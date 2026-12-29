@@ -111,7 +111,7 @@ class AccountingExportService {
 		$built = $this->build($userId, $companyId, $format, $year, $period, false);
 		$company = $this->companies->find($companyId);
 		return ['count' => count($built['bookings']), 'warnings' => $built['warnings'], 'from' => $built['from'], 'until' => $built['until'],
-			'late' => $this->late->find($companyId, $built['from'], $built['until'], inputTaxDay: fn (Expense $e): ?string => $this->inputTax->day($company, $e)),
+			'late' => $this->late->find($companyId, $built['from'], $built['until'], inputTaxDay: fn (Expense $e): ?string => $this->inputTax->dayWithin($company, $e, $built['from'], $built['until'])),
 			'changed' => $this->changed->find($companyId, $built['from'], $built['until'], static fn (): bool => true)];
 	}
 
@@ -250,7 +250,7 @@ class AccountingExportService {
 		if ($format === 'datev') {
 			$withoutKey = [];
 			foreach ($result['bookings'] as $b) {
-				if ($b->taxType === Booking::INPUT_TAX && DatevWriter::taxKey($b, $settings['accounts']) === '') {
+				if (in_array($b->taxType, [Booking::INPUT_TAX, Booking::OWED_TAX], true) && DatevWriter::taxKey($b, $settings['accounts']) === '') {
 					$withoutKey[$b->number . ' (' . ScaledDecimal::toString($b->rateE6) . ' %)'] = true;
 				}
 			}

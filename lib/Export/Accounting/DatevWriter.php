@@ -11,6 +11,7 @@ namespace OCA\Faktura\Export\Accounting;
 
 use DateTimeImmutable;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Money\ScaledDecimal;
 
 /**
@@ -98,7 +99,7 @@ final class DatevWriter {
 			if ($b->receipt !== null && isset($links[$b->receipt])) {
 				$row[19] = self::text('BEDI "' . $links[$b->receipt] . '"', 210);
 			}
-			if ($b->vatId !== null && in_array($b->vatCase, ['ic_supply', 'rc_eu'], true)) {
+			if ($b->vatId !== null && in_array($b->vatCase, ['ic_supply', 'rc_eu', OwedVat::GOODS_EU], true)) {
 				$row[39] = self::text($b->vatId, 15);
 			}
 			$row[113] = '0';
@@ -119,16 +120,18 @@ final class DatevWriter {
 	}
 
 	/**
-	 * BU-Schlüssel: input tax on expense accounts; revenue accounts are
+	 * BU-Schlüssel: input tax and VAT owed as the customer on expense accounts; revenue accounts are
 	 * automatic accounts and get none.
 	 *
 	 * @param array<string, string> $keys
 	 */
 	public static function taxKey(Booking $b, array $keys): string {
-		if ($b->taxType !== Booking::INPUT_TAX) {
-			return '';
-		}
-		return $keys['bu_input_' . str_replace('.', '_', ScaledDecimal::toString($b->rateE6))] ?? '';
+		$rate = str_replace('.', '_', ScaledDecimal::toString($b->rateE6));
+		return match ($b->taxType) {
+			Booking::INPUT_TAX => $keys['bu_input_' . $rate] ?? '',
+			Booking::OWED_TAX => $keys['bu_' . $b->vatCase . ($b->deducted ? '_' : '_no_input_') . $rate] ?? '',
+			default => '',
+		};
 	}
 
 	private static function bookingText(Booking $b): string {
@@ -143,9 +146,14 @@ final class DatevWriter {
 		};
 	}
 
-	/** Belegfeld 1 allows letters, digits and $ & % * + - / only. */
+	/**
+	 * Belegfeld 1 allows letters, digits and $ & % * + - / only, at most 36
+	 * (DATEV document 1003221). Other characters become a hyphen instead of
+	 * being left out, so that 2026.1.11 and 2026.11.1 stay different; a longer
+	 * number keeps its end, where the running number usually is.
+	 */
 	private static function documentField(string $number): string {
-		return mb_substr((string)preg_replace('/[^A-Za-z0-9_$&%*+\-\/]/', '', $number), 0, 36);
+		return substr((string)preg_replace('/[^A-Za-z0-9$&%*+\-\/]/u', '-', $number), -36);
 	}
 
 	private static function label(string $label): string {

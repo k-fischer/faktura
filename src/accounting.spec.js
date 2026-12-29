@@ -7,17 +7,28 @@ import { accountGroups, exportWarning } from './accounting.js'
 describe('accountGroups', () => {
 	it('groups the account keys of a chart', () => {
 		const groups = accountGroups(
-			{ debtors: '10000', bank: '1200', revenue_19: '8400', revenue_ic_supply: '8125', bad_debts_19: '2406', bad_debts_0: '2400', expense_office: '4930', bu_input_19: '9' },
+			{ debtors: '10000', bank: '1200', revenue_19: '8400', revenue_ic_supply: '8125', discount_19: '8736', discount_ic_supply: '8743', bad_debts_19: '2406', bad_debts_0: '2400', expense_office: '4930', bu_input_19: '9' },
 			[{ key: 'office', label: 'Office' }],
 		)
 		expect(groups.map((g) => g.items.map((i) => i.key))).toEqual([
 			['debtors', 'bank'],
-			['revenue_19', 'revenue_ic_supply'],
+			['revenue_19', 'revenue_ic_supply', 'discount_19', 'discount_ic_supply'],
 			['bad_debts_19', 'bad_debts_0', 'expense_office'],
 			['bu_input_19'],
 		])
-		expect(groups[1].items[0].label).toBe('Revenue 19 %')
+		expect(groups[1].items.map((i) => i.label)).toEqual(['Revenue 19 %', 'Intra-community supplies', 'Cash discounts granted 19 %', 'Cash discounts granted: Intra-community supplies'])
+		expect(groups[1].items.map((i) => i.hint)).toEqual([undefined, undefined, 'Empty: revenue account', 'Empty: revenue account'])
 		expect(groups[2].items.map((i) => i.label)).toEqual(['Uncollectible invoices 19 %', 'Uncollectible invoices without VAT', 'Office'])
+	})
+
+	it('names the tax keys for VAT the company owes itself', () => {
+		const groups = accountGroups({ bu_service_non_eu_19: '511', bu_goods_eu_no_input_7: '6702', bu_construction_19: '526', bu_scrap_no_input_7: '6547' }, [])
+		expect(groups).toEqual([{ title: 'Tax keys', items: [
+			{ key: 'bu_service_non_eu_19', label: 'BU key service from outside the EU 19 %' },
+			{ key: 'bu_goods_eu_no_input_7', label: 'BU key goods from the EU 7 %, not deductible' },
+			{ key: 'bu_construction_19', label: 'BU key Construction work 19 %' },
+			{ key: 'bu_scrap_no_input_7', label: 'BU key Scrap and waste 7 %, not deductible' },
+		] }])
 	})
 
 	it('leaves out empty groups', () => {

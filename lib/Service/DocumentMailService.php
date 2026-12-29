@@ -18,6 +18,7 @@ use OCA\Faktura\EInvoice\PdfTexts;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Mail\CompanyMailer;
+use OCA\Faktura\Mail\ExtraAttachments;
 use OCA\Faktura\Mail\MailAccountSettings;
 use OCA\Faktura\Mail\MailServerStatus;
 use OCA\Faktura\Mail\MailTexts;
@@ -79,7 +80,7 @@ class DocumentMailService {
 		$data = $this->invoiceData($document, $company);
 		$texts = MailTexts::suggest($data, $this->isXrechnung($document, $data), DocumentTexts::of($company)[$document->getType() . 'Mail'] ?? '');
 		return [
-			'to' => (string)($data->buyer['email'] ?? ''),
+			'to' => $document->isPaper() ? (string)($data->buyer['email'] ?? '') : $this->billingAddress($document, $data->buyer),
 			'cc' => '',
 			'subject' => $texts['subject'],
 			'body' => $texts['body'],
@@ -87,6 +88,18 @@ class DocumentMailService {
 			'replyTo' => $company->getEmail(),
 			'mailServer' => $this->mailServerStatus($userId, $company),
 		];
+	}
+
+	/**
+	 * Where invoices, corrections and reminders go: the address for invoices
+	 * the customer has now, else the address on the invoice.
+	 *
+	 * @param array<string, mixed> $buyer customer snapshot
+	 */
+	public function billingAddress(Document $document, array $buyer): string {
+		$current = $document->getCustomerId() !== null
+			? $this->customers->billingEmails($document->getCompanyId())[$document->getCustomerId()] ?? '' : '';
+		return $current !== '' ? $current : (string)($buyer['email'] ?? '');
 	}
 
 	/**
@@ -111,8 +124,9 @@ class DocumentMailService {
 
 	/**
 	 * @param array<string, mixed> $input to, cc (comma separated), subject, body, copyToCompany
+	 * @param list<array{name: string, content: string, mime: string}> $extra more files, see ExtraAttachments
 	 */
-	public function send(string $userId, int $companyId, int $id, array $input): Document {
+	public function send(string $userId, int $companyId, int $id, array $input, array $extra = []): Document {
 		$this->access->requireEditor($userId, $companyId);
 		$v = new Validator($input);
 		$to = $this->addresses($v, 'to', $input['to'] ?? null, true);
@@ -128,7 +142,7 @@ class DocumentMailService {
 			$document = $this->documentService->setQuoteStatus($userId, $companyId, $id, 'sent');
 		}
 		$company = $this->companies->find($companyId);
-		$attachments = $this->attachments($userId, $companyId, $document);
+		$attachments = ExtraAttachments::append($this->attachments($userId, $companyId, $document), $extra);
 
 		$this->deliver($company, $to, $cc, (string)$subject, (string)$body, $copy, $attachments, $id);
 

@@ -47,6 +47,11 @@ describe('prefills', () => {
 		const form = fixedCostInput({ lines: [{ category: 'phone', amount: '29.900000', vatRate: '20.000000', privatePercent: '0' }] })
 		expect(form.lines[0]).toMatchObject({ amount: inputDecimal('29.90'), vatRate: '20', privatePercent: '0' })
 	})
+	it('keeps that the company owes the VAT', () => {
+		const prefill = fixedCostFromExpense({ supplierName: 'Cloud Ltd', vatCase: 'service_eu', paidOn: '2027-01-31' }, [])
+		expect(fixedCostInput(prefill).vatCase).toBe('service_eu')
+		expect(fixedCostInput(null).vatCase).toBe(null)
+	})
 	it('hands a prefill over once', () => {
 		setPrefill({ supplierName: 'X' })
 		expect(takePrefill()).toEqual({ supplierName: 'X' })

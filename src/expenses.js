@@ -3,7 +3,7 @@
 
 import { n, t } from '@nextcloud/l10n'
 import { formatDecimal, inputDecimal } from './format.js'
-import { centsToDecimal, parseAmount } from './money.js'
+import { centsToDecimal, parseAmount, typedE6 } from './money.js'
 
 /**
  * Value ×10^6 as a short decimal string, e.g. 20000000 → "20".
@@ -123,6 +123,170 @@ export function splitLine(amountE6, rateE6, gross) {
 }
 
 /**
+ * What falls under reverse charge within the country, by VAT case. The groups
+ * of the two laws differ.
+ *
+ * @param {string} country of the company
+ * @return {Object<string, string>}
+ */
+export function domesticVatCases(country) {
+	if (country === 'AT') {
+		return {
+			construction: t('faktura', 'Construction work or cleaning of buildings'),
+			scrap: t('faktura', 'Scrap, metals, laptops, tablets or game consoles'),
+			devices: t('faktura', 'Mobile phones or integrated circuits'),
+			collateral: t('faktura', 'Goods owned as security or property sold by court order'),
+		}
+	}
+	if (country === 'DE') {
+		return {
+			construction: t('faktura', 'Construction work'),
+			cleaning: t('faktura', 'Cleaning of buildings'),
+			scrap: t('faktura', 'Scrap and waste'),
+			metals: t('faktura', 'Metals'),
+			devices: t('faktura', 'Mobile phones, tablets, game consoles or integrated circuits'),
+			collateral: t('faktura', 'Goods owned as security'),
+		}
+	}
+	return {}
+}
+
+/**
+ * Who owes the VAT on a receipt; NcSelect needs a value for "nobody but the supplier"
+ *
+ * @param {string} country of the company
+ * @return {Array<{value: string, label: string}>}
+ */
+export function vatCaseOptions(country) {
+	return [
+		{ value: 'none', label: t('faktura', 'As shown on the receipt') },
+		{ value: 'service_eu', label: t('faktura', 'Service from another EU country (reverse charge)') },
+		{ value: 'service_non_eu', label: t('faktura', 'Service from outside the EU (reverse charge)') },
+		{ value: 'goods_eu', label: t('faktura', 'Goods from another EU country (VAT owed by you)') },
+		...Object.entries(domesticVatCases(country)).map(([value, what]) => ({ value, label: t('faktura', '{what} (reverse charge within the country)', { what }, undefined, { escape: false }) })),
+	]
+}
+
+/**
+ * How import VAT was paid
+ *
+ * @param {string} country of the company
+ * @return {Array<{value: string, label: string}>}
+ */
+export function importVatOptions(country) {
+	return [
+		{ value: 'customs', label: t('faktura', 'Paid to the customs office, also through a forwarder') },
+		...(country === 'AT' ? [{ value: 'account', label: t('faktura', 'Booked to the account at the tax office') }] : []),
+	]
+}
+
+/**
+ * Line for import VAT; the category is that of the goods
+ *
+ * @param {object[]} lines lines of the form so far
+ */
+export function importVatLine(lines) {
+	const category = lines.find((l) => !l.importVat && l.category !== 'other')?.category ?? 'goods'
+	return { ...emptyExpenseLine('0'), category, importVat: 'customs' }
+}
+
+/**
+ * What the choice means for the company
+ *
+ * @param {string|null} vatCase see vatCaseOptions()
+ * @param {boolean} smallBusiness no input tax
+ * @param {string} country of the company
+ * @return {string}
+ */
+export function vatCaseText(vatCase, smallBusiness, country) {
+	if (!vatCase || vatCase === 'none') {
+		return ''
+	}
+	const text = smallBusiness
+		? t('faktura', 'The supplier charges no VAT, your company owes it to the tax office. As a small business you cannot deduct it, so it comes on top of the price. Enter the amount of the invoice and the VAT rate of your own country.')
+		: t('faktura', 'The supplier charges no VAT, your company owes it to the tax office and can usually deduct the same amount. Enter the amount of the invoice and the VAT rate of your own country.')
+	const condition = domesticCondition(vatCase, country)
+	if (condition) {
+		return text + ' ' + condition
+	}
+	return smallBusiness && vatCase === 'goods_eu'
+		? text + ' ' + t('faktura', 'For goods this only applies above {amount} of purchases from other EU countries per year, or if you chose it or buy with your VAT ID. Otherwise the supplier charges its own VAT.', { amount: country === 'DE' ? '12.500 €' : '11.000 €' })
+		: text
+}
+
+/**
+ * When reverse charge within the country applies at all
+ *
+ * @param {string} vatCase see domesticVatCases()
+ * @param {string} country of the company
+ * @return {string} empty: nothing to add
+ */
+function domesticCondition(vatCase, country) {
+	if (vatCase === 'construction' && country === 'AT') {
+		return t('faktura', 'This only applies if your company was itself hired for the construction work, or usually does construction work. Otherwise the supplier has to charge VAT.')
+	}
+	if (vatCase === 'construction') {
+		return t('faktura', 'This only applies if your company itself regularly does construction work. Otherwise the supplier has to charge VAT.')
+	}
+	if (vatCase === 'cleaning') {
+		return t('faktura', 'This only applies if your company itself regularly cleans buildings. Otherwise the supplier has to charge VAT.')
+	}
+	if (vatCase === 'devices' || vatCase === 'metals') {
+		return t('faktura', 'This only applies from {amount} net on. Below that the supplier has to charge VAT.', { amount: '5.000 €' })
+	}
+	return vatCase === 'scrap' && country === 'AT'
+		? t('faktura', 'For some of these goods, such as laptops, this only applies from {amount} net on. Below that the supplier has to charge VAT.', { amount: '5.000 €' })
+		: ''
+}
+
+/**
+ * Whether a subcontractor in the own country charges no VAT, and nobody said
+ * why: a small business, or reverse charge.
+ *
+ * @param {object} form editor form
+ * @param {string} country of the company
+ */
+export function mayOweDomesticVat(form, country) {
+	return Object.keys(domesticVatCases(country)).length > 0 && !form.vatCase && !mayOweVat(form, country)
+		&& form.lines.some((l) => !l.importVat && l.category === 'subcontractors' && parseAmount(l.amount) !== null && typedE6(l.vatRate || '0') === 0n)
+}
+
+/**
+ * Whether the VAT may be owed by the company although nobody said so: a
+ * supplier abroad and no VAT. The prefix "EU" belongs to suppliers outside the EU.
+ *
+ * @param {object} form editor form
+ * @param {string} country of the company
+ */
+export function mayOweVat(form, country) {
+	const prefix = String(form.supplierVatId ?? '').replace(/\s/g, '').toUpperCase().match(/^[A-Z]{2}/)?.[0]
+	const from = [String(form.supplierCountry ?? '').toUpperCase(), prefix === 'EL' ? 'GR' : prefix].filter(Boolean)
+	return !!country && !form.vatCase && from.some((c) => c !== country)
+		&& form.lines.some((l) => !l.importVat && parseAmount(l.amount) !== null && typedE6(l.vatRate || '0') === 0n)
+}
+
+/**
+ * Sets the VAT case of a form. Without VAT on the invoice the lines have 0 %,
+ * but what the company owes needs the rate of its own country.
+ *
+ * @param {object} form expense or fixed cost (changed in place)
+ * @param {string|null} value see vatCaseOptions()
+ * @param {object} options company options of the server
+ */
+export function setVatCase(form, value, options) {
+	const before = form.vatCase
+	form.vatCase = !value || value === 'none' ? null : value
+	const usual = usualVatRate(options)
+	if (form.vatCase && !before && usual) {
+		for (const line of form.lines.filter((l) => !l.importVat)) {
+			if (typedE6(line.vatRate || '0') === 0n || isForeignRate(line.vatRate, options)) {
+				line.vatRate = usual
+			}
+		}
+	}
+}
+
+/**
  * Amounts that cannot be read, or may mean two things ("1,200"), are asked for
  * instead of being sent.
  *
@@ -214,6 +378,7 @@ export function applyScan(form, invoice, vatRate = '', categories = []) {
 		return { ...line, amount: inputDecimal(line.amount), vatRate: inputDecimal(line.vatRate), privatePercent: inputDecimal(line.privatePercent) }
 	})
 	form.amountsAreGross = !!invoice.amountsAreGross
+	form.vatCase = invoice.vatCase ?? null
 	if (invoice.paymentMethod) {
 		form.paymentMethod = invoice.paymentMethod
 	}
@@ -243,7 +408,7 @@ export function scanText(invoice, linesTaken) {
 	}
 	const parts = [lead]
 	const texts = {
-		reverse_charge: t('faktura', 'Reverse charge or intra-community acquisition: you may owe the VAT yourself. This is not booked automatically, please check with your tax advisor.'),
+		reverse_charge: t('faktura', 'The invoice has no VAT because the customer owes it (reverse charge or goods from another EU country). Please check the VAT case and the rate.'),
 		total_mismatch: t('faktura', 'The invoice total does not match its VAT breakdown.'),
 		currency: t('faktura', 'The invoice is not in euros ({currency}). Convert the amounts before booking.', { currency: invoice.currency }),
 		credit_note: t('faktura', 'This is a credit note; the amounts are negative.'),

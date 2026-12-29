@@ -186,7 +186,7 @@
 								inputmode="numeric"
 								:disabled="!owner"
 								:error="!!fieldErrors['accounts.' + item.key]"
-								:helperText="fieldErrors['accounts.' + item.key] ? t('faktura', fieldErrors['accounts.' + item.key]) : ''" />
+								:helperText="fieldErrors['accounts.' + item.key] ? t('faktura', fieldErrors['accounts.' + item.key]) : (item.hint ?? '')" />
 						</div>
 					</div>
 					<NcButton

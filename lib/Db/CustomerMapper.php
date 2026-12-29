@@ -37,12 +37,34 @@ class CustomerMapper extends CompanyScopedMapper {
 		if ($query !== null && trim($query) !== '') {
 			$like = $qb->createNamedParameter('%' . $this->db->escapeLikeParameter(mb_strtolower(trim($query))) . '%');
 			$or = [];
-			foreach (['name', 'customer_number', 'contact_name', 'email', 'city'] as $column) {
+			foreach (['name', 'customer_number', 'contact_name', 'email', 'billing_email', 'city'] as $column) {
 				$or[] = $qb->expr()->iLike($column, $like);
 			}
 			$qb->andWhere($qb->expr()->orX(...$or));
 		}
 		$qb->orderBy('archived', 'ASC')->addOrderBy('name', 'ASC');
 		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Addresses for invoices as they are now, only of customers that have one.
+	 *
+	 * @return array<int, string> keyed by customer id
+	 */
+	public function billingEmails(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id', 'billing_email')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('billing_email'));
+		$result = $qb->executeQuery();
+		$emails = [];
+		while (($row = $result->fetch()) !== false) {
+			if ((string)$row['billing_email'] !== '') {
+				$emails[(int)$row['id']] = (string)$row['billing_email'];
+			}
+		}
+		$result->closeCursor();
+		return $emails;
 	}
 }

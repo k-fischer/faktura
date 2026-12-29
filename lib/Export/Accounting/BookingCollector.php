@@ -25,6 +25,7 @@ use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Expense\ExpenseCalculator;
+use OCA\Faktura\Expense\OwedVat;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Service\ExpenseParts;
 use OCA\Faktura\Service\InputTax;
@@ -125,15 +126,17 @@ class BookingCollector {
 			);
 		}
 
-		// Cash discounts go back on the revenue account of the invoice, with their VAT. So does what
-		// was written off without VAT, as the VAT return takes it off the same field.
+		// Cash discounts go to their own account, with their VAT; without one to the revenue account of
+		// the invoice. So does what was written off without VAT, as the VAT return takes it off the same field.
 		foreach ($this->paidTaxes->discounts($companyId, $from, $to) as $t) {
 			$case = $t['category'] === 'E' ? 'small_business' : self::revenueCase($t['category'], $t['buyer_country'], $company);
 			$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', ScaledDecimal::toString($t['rate_e6'])) : 'revenue_' . $case;
 			if ($t['write_off']) {
 				$loss = $case === 'standard' ? str_replace('revenue_', 'bad_debts_', $key) : ($t['category'] === 'E' ? 'bad_debts_0' : $key);
-				$key = isset($accounts[$loss]) ? $loss : $key;
+			} else {
+				$loss = str_replace('revenue_', 'discount_', $key);
 			}
+			$key = ($accounts[$loss] ?? '') !== '' ? $loss : $key;
 			$gross = $t['base'] + $t['tax'];
 			if ($gross === 0 || !isset($accounts[$key])) {
 				continue; // a missing account is reported with the invoice
@@ -208,6 +211,9 @@ class BookingCollector {
 					$case = $tax !== 0 ? 'non_deductible' : 'standard';
 				}
 				$private = abs($net + $tax) - $business;
+				// Deducted import VAT stands on an account of its own; the accounting program knows it by that
+				$import = $deductible > 0 ? $line->getImportVat() : null;
+				$owed = $line->getOwedTax() !== 0;
 				$text = self::expenseText($expense->getSupplierName(), $line->getVehicle());
 				// Reversals and refunds of a supplier: money or debt goes the other way
 				$negative = $net + $tax < 0;
@@ -220,17 +226,21 @@ class BookingCollector {
 				if ($business !== 0) {
 					$bookings[] = new Booking(
 						...$common,
-						kind: 'expense', account: (isset($assetLines[(int)$line->getId()]) ? $accounts['fixed_assets'] ?? null : null) ?? $accounts[AccountingSettings::expenseKey($line->getCategory())],
-						amount: $business, net: $business - ($taxType === Booking::INPUT_TAX ? $deductible : 0),
-						tax: $taxType === Booking::INPUT_TAX ? $deductible : 0, rateE6: $line->getVatRateE6(),
-						taxType: $taxType, vatCase: $case,
+						kind: 'expense', account: $import !== null ? $accounts['import_vat_' . $import] ?? $accounts['import_vat_customs'] : (isset($assetLines[(int)$line->getId()]) ? $accounts['fixed_assets'] ?? null : null) ?? $accounts[AccountingSettings::expenseKey($line->getCategory())],
+						amount: $business, net: $business - ($taxType === Booking::INPUT_TAX && $import === null ? $deductible : 0),
+						tax: $owed ? ExpenseCalculator::businessShare(abs($line->getOwedTax()), $line->getPrivatePercentE6()) : ($taxType === Booking::INPUT_TAX && $import === null ? $deductible : 0),
+						rateE6: $line->getVatRateE6(),
+						taxType: $owed ? Booking::OWED_TAX : ($import !== null ? Booking::NO_TAX : $taxType),
+						vatCase: $owed ? (string)$expense->getVatCase() : ($import !== null ? 'import_vat_' . $import : $case), deducted: $line->getOwedDeductible() !== 0,
 					);
 				}
 				if ($private > 0) {
 					$bookings[] = new Booking(
 						...$common,
-						kind: 'private', account: $accounts['private'], amount: $private, net: $private, tax: 0, rateE6: 0,
-						taxType: Booking::NO_TAX, vatCase: 'standard',
+						kind: 'private', account: $accounts['private'], amount: $private, net: $private,
+						// Its VAT is owed as well, but never input tax
+						tax: $owed ? abs($line->getOwedTax()) - ExpenseCalculator::businessShare(abs($line->getOwedTax()), $line->getPrivatePercentE6()) : 0,
+						rateE6: $owed ? $line->getVatRateE6() : 0, taxType: $owed ? Booking::OWED_TAX : Booking::NO_TAX, vatCase: $owed ? (string)$expense->getVatCase() : 'standard',
 					);
 				}
 			}
@@ -259,11 +269,17 @@ class BookingCollector {
 					taxType: Booking::NO_TAX, vatCase: 'standard', text: $expense->getSupplierName(),
 					reference: $expense->getReceiptNumber(), reversal: $reversal,
 				);
-			} elseif ($viaTransit($expense) && !$outsideBook($expense)) {
+				continue;
+			}
+			// Import VAT may count on another day than the rest
+			foreach ($outsideBook($expense) ? [] : $this->inputTax->shares($company, [$expense]) as $share) {
+				if ($share->getGrossTotal() === 0 || !$viaTransit($share)) {
+					continue;
+				}
 				$bookings[] = new Booking(
 					kind: 'cash', date: (string)$expense->getPaidOn(), number: (string)$expense->getNumber(),
-					account: $accounts['cash'], contraAccount: $accounts['cash_transit'], debit: $expense->getGrossTotal() < 0,
-					amount: abs($expense->getGrossTotal()), net: abs($expense->getGrossTotal()), tax: 0, rateE6: 0,
+					account: $accounts['cash'], contraAccount: $accounts['cash_transit'], debit: $share->getGrossTotal() < 0,
+					amount: abs($share->getGrossTotal()), net: abs($share->getGrossTotal()), tax: 0, rateE6: 0,
 					taxType: Booking::NO_TAX, vatCase: 'standard', text: $expense->getSupplierName(), reference: $expense->getReceiptNumber(),
 				);
 			}
@@ -387,15 +403,11 @@ class BookingCollector {
 
 	/**
 	 * Bought without VAT from abroad or from a subcontractor: the company may
-	 * owe the VAT itself, which neither the booking nor the VAT return shows.
+	 * owe the VAT itself, and the expense does not say so.
 	 */
 	private static function mayBeReverseCharge(Expense $expense, ExpenseLine $line, Company $company): bool {
-		if ($line->getTax() !== 0 || $line->getNet() === 0) {
-			return false;
-		}
-		$vatId = (string)self::vatId($expense->getSupplierVatId());
-		$countries = array_filter([$expense->getSupplierCountry(), preg_match('/^[A-Z]{2}/', $vatId) === 1 ? substr($vatId, 0, 2) : null]);
-		return array_diff($countries, [$company->getCountryCode()]) !== [] || $line->getCategory() === 'subcontractors';
+		return OwedVat::mayBeMissing($expense, $line, $company->getCountryCode())
+			|| ($expense->getVatCase() === null && $line->getTax() === 0 && $line->getNet() !== 0 && $line->getCategory() === 'subcontractors');
 	}
 
 	private static function vatId(mixed $value): ?string {

@@ -46,8 +46,19 @@
 
 			<section>
 				<h3>{{ t('faktura', 'Amount') }}</h3>
+				<NcSelect
+					class="fc-dialog__case"
+					:modelValue="form.vatCase ?? 'none'"
+					:inputLabel="t('faktura', 'VAT')"
+					:options="vatCases"
+					:reduce="(o) => o.value"
+					:clearable="false"
+					@update:modelValue="(value) => setVatCase(form, value, options)" />
+				<p v-if="form.vatCase" class="fc-line__note">
+					{{ vatCaseText(form.vatCase, smallBusiness, country) }}
+				</p>
 				<div class="fc-dialog__switches">
-					<NcCheckboxRadioSwitch v-model="form.amountsAreGross" type="switch">
+					<NcCheckboxRadioSwitch v-if="!form.vatCase" v-model="form.amountsAreGross" type="switch">
 						{{ t('faktura', 'Amounts include VAT (gross)') }}
 					</NcCheckboxRadioSwitch>
 					<NcCheckboxRadioSwitch v-model="form.variableAmount" type="switch" :disabled="form.lines.length > 1">
@@ -69,7 +80,7 @@
 					<AmountField
 						v-model="line.amount"
 						class="fc-line__small"
-						:label="(form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net')) + ' *'"
+						:label="(form.vatCase ? t('faktura', 'Amount') : (form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net'))) + ' *'"
 						currency="EUR"
 						:error="fields['lines.' + i + '.amount'] ?? ''"
 						@update:modelValue="delete fields['lines.' + i + '.amount']" />
@@ -110,14 +121,14 @@
 						{{ noInputTaxText(noInputTaxLaw(categories, line)) }}
 					</p>
 					<p v-if="(line.deductible || smallBusiness) && isForeignRate(line.vatRate, options)" class="fc-line__note">
-						{{ t('faktura', '{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.', { rate: line.vatRate }) }}
+						{{ form.vatCase ? t('faktura', 'VAT you owe yourself has a rate of your own country.') : t('faktura', '{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.', { rate: line.vatRate }) }}
 					</p>
 				</div>
 				<div class="fc-dialog__total">
 					<NcButton variant="secondary" :disabled="form.variableAmount" @click="form.lines.push(emptyExpenseLine(vatRate))">
 						{{ t('faktura', 'Add line') }}
 					</NcButton>
-					<span>{{ t('faktura', 'Gross per period') }}: <strong>{{ formatMoney(gross, currency) }}</strong></span>
+					<span>{{ form.vatCase ? t('faktura', 'Amount per period') : t('faktura', 'Gross per period') }}: <strong>{{ formatMoney(gross, currency) }}</strong></span>
 				</div>
 			</section>
 
@@ -256,7 +267,7 @@ import VehicleSelect from '../components/VehicleSelect.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
-import { amountErrors, emptyExpenseLine, isForeignRate, noInputTaxLaw, noInputTaxText, setCategory, splitLine } from '../expenses.js'
+import { amountErrors, emptyExpenseLine, isForeignRate, noInputTaxLaw, noInputTaxText, setCategory, setVatCase, splitLine, vatCaseOptions, vatCaseText } from '../expenses.js'
 import { cancelByDate, fixedCostInput, noticeUnitOptions, receiptViaOptions } from '../fixedCosts.js'
 import { parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
 import { frequencyOptions, warnSkipped } from '../recurring.js'
@@ -306,12 +317,13 @@ const noticeUnit = optionModel('noticeUnit', noticeUnits)
 const paymentMethod = optionModel('paymentMethod', paymentMethods)
 
 const gross = computed(() => form.value.lines.reduce((sum, line) => {
-	const split = splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross)
-	return sum + (split ? Number(split.gross) : 0)
+	const split = splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross && !form.value.vatCase)
+	return sum + (split ? Number(form.value.vatCase ? split.net : split.gross) : 0)
 }, 0))
 /** With the document of the old amount the next periods would have no valid invoice */
 const amountChanged = computed(() => props.fixedCost?.id && props.fixedCost.receiptVia === 'contract' && props.fixedCost.grossTotal !== gross.value)
 const country = computed(() => currentCompany.value?.countryCode)
+const vatCases = computed(() => vatCaseOptions(country.value))
 
 /** Lets the user pick the contract or standing invoice from Files. */
 async function chooseContract() {
@@ -447,6 +459,10 @@ async function save() {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
 	gap: 8px;
+}
+
+.fc-dialog__case {
+	width: 100%;
 }
 
 .fc-dialog__switches {

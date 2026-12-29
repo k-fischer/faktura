@@ -388,6 +388,10 @@ class DocumentFinalizer {
 		if (($c->getPeppolId() ?? '') !== '') {
 			$snapshot['peppol_id'] = $c->getPeppolId();
 		}
+		// Only present when set, so old invoice snapshots and hashes stay reproducible
+		if (($c->getAccountHolder() ?? '') !== '') {
+			$snapshot['account_holder'] = $c->getAccountHolder();
+		}
 		return $snapshot;
 	}
 
@@ -410,6 +414,9 @@ class DocumentFinalizer {
 		}
 		if (($c->getPeppolId() ?? '') !== '') {
 			$snapshot['peppol_id'] = $c->getPeppolId();
+		}
+		if (($c->getBillingEmail() ?? '') !== '') {
+			$snapshot['billing_email'] = $c->getBillingEmail();
 		}
 		// Only present for invoices collected by SEPA direct debit, so the
 		// snapshot (and content hash) of all other documents is unchanged

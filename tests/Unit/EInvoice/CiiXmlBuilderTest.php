@@ -58,12 +58,22 @@ final class CiiXmlBuilderTest extends TestCase {
 		$this->assertSame('20261209', $this->value($xml, '//rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString'));
 		$this->assertSame('ATU12345678', $this->value($xml, '//ram:SellerTradeParty/ram:SpecifiedTaxRegistration/ram:ID'));
 		$this->assertSame('AT611904300234573201', $this->value($xml, '//ram:PayeePartyCreditorFinancialAccount/ram:IBANID'));
+		$this->assertSame('Muster IT e.U.', $this->value($xml, '//ram:PayeePartyCreditorFinancialAccount/ram:AccountName'));
 		$this->assertSame('1650.00', $this->value($xml, '//ram:TaxBasisTotalAmount'));
 		$this->assertSame('330.00', $this->value($xml, '//ram:TaxTotalAmount'));
 		$this->assertSame('1980.00', $this->value($xml, '//ram:GrandTotalAmount'));
 		$this->assertSame('20261223', $this->value($xml, '//ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime/udt:DateTimeString'));
 		// Billing period instead of a single delivery date
 		$this->assertSame('20261101', $this->value($xml, '//ram:BillingSpecifiedPeriod/ram:StartDateTime/udt:DateTimeString'));
+	}
+
+	public function testAccountHolderIsUsedForCreditTransfer(): void {
+		$data = InvoiceFixtures::invoice('invoice', [
+			'seller' => InvoiceFixtures::seller(['account_holder' => 'Anna Muster']),
+		]);
+		$xml = $this->parse($this->builder->toXml($data));
+
+		$this->assertSame('Anna Muster', $this->value($xml, '//ram:PayeePartyCreditorFinancialAccount/ram:AccountName'));
 	}
 
 	private static function directDebit(array $overrides = []): InvoiceData {
@@ -190,6 +200,12 @@ final class CiiXmlBuilderTest extends TestCase {
 		$xml = $this->parse($this->builder->toXml(InvoiceFixtures::invoice('invoice', ['buyerReference' => '04011000-12345-67']), CiiXmlBuilder::PROFILE_XRECHNUNG));
 		$this->assertStringContainsString('xrechnung_3', $this->value($xml, '//ram:GuidelineSpecifiedDocumentContextParameter/ram:ID'));
 		$this->assertSame('04011000-12345-67', $this->value($xml, '//ram:BuyerReference'));
+	}
+
+	public function testAddressForInvoicesIsTheElectronicAddress(): void {
+		$buyer = ['email' => null, 'billing_email' => 'rechnungen@kunde.example'];
+		$xml = $this->parse($this->builder->toXml(InvoiceFixtures::invoice('invoice', ['buyerReference' => '04011000-12345-67', 'buyer' => InvoiceFixtures::buyer($buyer)]), CiiXmlBuilder::PROFILE_XRECHNUNG));
+		$this->assertSame('rechnungen@kunde.example', $this->value($xml, '//ram:BuyerTradeParty/ram:URIUniversalCommunication/ram:URIID'));
 	}
 
 	private function parse(string $xml): SimpleXMLElement {

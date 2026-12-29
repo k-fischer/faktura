@@ -229,6 +229,7 @@ class InboundInvoiceReader {
 		?string $vatId, ?string $country, ?string $currency, bool $creditNote, ?string $paymentMeans, ?string $total,
 		array $breakdown, array $names): array {
 		$warnings = [];
+		$buyerLiable = null;
 		$sign = $creditNote ? -1 : 1;
 		$description = self::describe($names);
 		$lines = [];
@@ -243,6 +244,7 @@ class InboundInvoiceReader {
 			$tax = self::money($b['tax']) ?? BigDecimal::zero();
 			if (in_array($category, self::BUYER_LIABLE, true)) {
 				$warnings[] = 'reverse_charge';
+				$buyerLiable = $category;
 				$rate = BigDecimal::zero();
 				$tax = BigDecimal::zero();
 			} elseif ($category === 'G') {
@@ -288,6 +290,8 @@ class InboundInvoiceReader {
 			'paymentMethod' => self::PAYMENT_MEANS[(string)$paymentMeans] ?? null,
 			'total' => $totalDecimal !== null ? (string)($sign < 0 ? $totalDecimal->negated() : $totalDecimal)->toScale(2, RoundingMode::HALF_UP) : null,
 			'lines' => $lines,
+			// VAT category when the buyer owes the VAT, see OwedVat::suggest()
+			'buyerLiable' => $buyerLiable,
 			'warnings' => array_values(array_unique($warnings)),
 		];
 	}

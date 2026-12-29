@@ -13,6 +13,8 @@ use OCA\Faktura\Asset\InputTaxCorrection;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\InvoiceData;
+use OCA\Faktura\Expense\ImportVat;
+use OCA\Faktura\Expense\OwedVat;
 
 /**
  * Germany.
@@ -73,7 +75,14 @@ final class DeCountryModule extends AbstractCountryModule {
 				'21' => 'Kz 21 Nicht steuerbare sonstige Leistungen (EU, § 18b UStG)',
 				'45' => 'Kz 45 Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)',
 				'60' => 'Kz 60 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
+				'89' => 'Kz 89 Innergemeinschaftliche Erwerbe 19 %',
+				'93' => 'Kz 93 Innergemeinschaftliche Erwerbe 7 %',
+				'46' => 'Kz 46/47 Sonstige Leistungen eines im übrigen Gemeinschaftsgebiet ansässigen Unternehmers (§ 13b Abs. 1 UStG)',
+				'84' => 'Kz 84/85 Andere Leistungen, für die der Leistungsempfänger die Steuer schuldet (§ 13b Abs. 2 UStG)',
 				'66' => 'Kz 66 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
+				'61' => 'Kz 61 Vorsteuerbeträge aus dem innergemeinschaftlichen Erwerb',
+				'62' => 'Kz 62 Entstandene Einfuhrumsatzsteuer (§ 15 Abs. 1 Satz 1 Nr. 2 UStG)',
+				'67' => 'Kz 67 Vorsteuerbeträge aus Leistungen im Sinne des § 13b UStG',
 				'64' => 'Kz 64 Berichtigung des Vorsteuerabzugs (§ 15a UStG; + zusätzlich abziehbar, − zurückzuzahlen)',
 				'83' => 'Kz 83 Umsatzsteuer-Vorauszahlung (+) / Überschuss (−)',
 				'50' => 'Kz 50 Ergänzende Angabe: Minderung der Bemessungsgrundlage durch uneinbringliche Forderungen (oben schon abgezogen)',
@@ -87,7 +96,14 @@ final class DeCountryModule extends AbstractCountryModule {
 			'invoiceDateFields' => ['41', '21'],
 			'inputTaxField' => '66',
 			'inputTaxCorrectionField' => '64',
+			'importVatFields' => [ImportVat::CUSTOMS => '62'],
 			'payableField' => '83',
+			'owedInputFields' => [OwedVat::SERVICE_EU => '67', OwedVat::SERVICE_NON_EU => '67', OwedVat::GOODS_EU => '61',
+				// § 13b Abs. 2 Nr. 4, 8, 7, 11, 10 and 2 UStG; land (Nr. 3) has a field of its own (73)
+				OwedVat::CONSTRUCTION => '67', OwedVat::CLEANING => '67', OwedVat::SCRAP => '67', OwedVat::METALS => '67', OwedVat::DEVICES => '67', OwedVat::COLLATERAL => '67'],
+			'owedTotalFields' => [],
+			'owedTaxOnly' => [],
+			'owedInputCorrectionField' => null,
 		];
 	}
 
@@ -95,7 +111,8 @@ final class DeCountryModule extends AbstractCountryModule {
 		// USt 2 A of 2025, 2026 and 2027 (Kz 650: line only checked for 2025). The numbers are not those of the UStVA; the lines move. Review every year.
 		$lines = match (true) {
 			$year === 2025 => ['81' => '22', '86' => '25', '87' => '28', '41' => '38', '43' => '41', '236' => '48', '60' => '70', '21' => '74', '45' => '75', '66' => '79', '64' => '100 und 102', '359' => '100 und 102', '83' => '118', '50' => '78'],
-			$year === 2026, $year === 2027 => ['81' => '24', '86' => '27', '87' => '30', '41' => '42', '43' => '45', '236' => '53', '60' => '76', '21' => '80', '45' => '81', '66' => '85', '64' => '106 und 108', '359' => '106 und 108', '83' => '124'],
+			$year === 2026, $year === 2027 => ['81' => '24', '86' => '27', '87' => '30', '41' => '42', '43' => '45', '236' => '53', '60' => '76', '21' => '80', '45' => '81', '66' => '85', '64' => '106 und 108', '359' => '106 und 108', '83' => '124',
+				'89' => '57', '93' => '58', '46' => '71', '84' => '73', '61' => '86', '62' => '87', '67' => '89'],
 			default => [],
 		};
 		$fields = [
@@ -111,6 +128,13 @@ final class DeCountryModule extends AbstractCountryModule {
 			'21' => 'Kz 721 Nicht steuerbare sonstige Leistungen (EU, § 18b UStG)',
 			'45' => 'Kz 205 Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)',
 			'60' => 'Kz 209 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
+			'89' => 'Kz 781 Innergemeinschaftliche Erwerbe 19 %',
+			'93' => 'Kz 793 Innergemeinschaftliche Erwerbe 7 %',
+			'46' => 'Kz 846/847 Sonstige Leistungen eines im übrigen Gemeinschaftsgebiet ansässigen Unternehmers (§ 13b Abs. 1 UStG)',
+			'84' => 'Kz 877/878 Andere Leistungen, für die der Leistungsempfänger die Steuer schuldet (§ 13b Abs. 2 UStG)',
+			'61' => 'Kz 761 Vorsteuerbeträge aus dem innergemeinschaftlichen Erwerb',
+			'62' => 'Kz 762 Entstandene Einfuhrumsatzsteuer (§ 15 Abs. 1 Satz 1 Nr. 2 UStG)',
+			'67' => 'Kz 467 Vorsteuerbeträge aus Leistungen im Sinne des § 13b UStG',
 			'66' => 'Kz 320 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
 			'64' => 'Kz 357 Berichtigung des Vorsteuerabzugs (§ 15a UStG): nachträglich abziehbar',
 			'359' => 'Kz 359 Berichtigung des Vorsteuerabzugs (§ 15a UStG): zurückzuzahlen',
@@ -147,6 +171,30 @@ final class DeCountryModule extends AbstractCountryModule {
 			},
 			'E' => '48',
 			default => null,
+		};
+	}
+
+	public function getOwedVatField(string $case, int $rateE6): ?string {
+		if (!in_array($rateE6, [19_000_000, 7_000_000], true)) {
+			return null;
+		}
+		return match ($case) {
+			OwedVat::GOODS_EU => $rateE6 === 19_000_000 ? '89' : '93',
+			OwedVat::SERVICE_EU => '46',
+			default => '84',
+		};
+	}
+
+	public function getOwedVatDay(string $case, string $receipt, ?string $service, ?string $paid): string {
+		$latest = $service === null ? $receipt : (new DateTimeImmutable($service))->modify('last day of next month')->format('Y-m-d');
+		return match ($case) {
+			// § 13 Abs. 1 Nr. 6 UStG: with the invoice, at the latest at the end of the month after the acquisition;
+			// down payments do not count (guide to the UStVA)
+			OwedVat::GOODS_EU => $service === null ? $receipt : max($service, min($receipt, $latest)),
+			// § 13b Abs. 1 UStG: period of the service; Abs. 4: when paid before
+			OwedVat::SERVICE_EU => min($service ?? $receipt, $paid ?? '9999-12-31'),
+			// § 13b Abs. 2: with the invoice, at the latest at the end of the month after the service
+			default => min($receipt, $latest, $paid ?? '9999-12-31'),
 		};
 	}
 

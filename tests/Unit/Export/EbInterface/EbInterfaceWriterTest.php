@@ -121,6 +121,17 @@ final class EbInterfaceWriterTest extends TestCase {
 		self::assertSame('2026-12-23', $x->evaluate('string(//eb:SEPADirectDebit/eb:DebitCollectionDate)'));
 	}
 
+	public function testAccountHolderIsUsedForBankTransfer(): void {
+		[$doc, $lines, $taxes] = self::document([['Wartung', '1', 'C62', '100', '0', 'S', '20', 'standard']]);
+		$company = json_decode((string)$doc->getCompanySnapshot(), true);
+		$company['account_holder'] = 'Anna Muster';
+		$doc->setCompanySnapshot(CanonicalJson::encode($company));
+
+		$x = self::xpath($this->writer->write($doc, $lines, $taxes));
+
+		self::assertSame('Anna Muster', $x->evaluate('string(//eb:UniversalBankTransaction/eb:BeneficiaryAccount/eb:BankAccountOwner)'));
+	}
+
 	public function testSmallBusinessAustria(): void {
 		[$doc, $lines, $taxes] = self::document([
 			['Webdesign', '1', 'LS', '1200', '0', 'E', '0', null],

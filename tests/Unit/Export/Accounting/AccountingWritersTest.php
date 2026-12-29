@@ -72,6 +72,15 @@ final class AccountingWritersTest extends TestCase {
 		$this->assertStringContainsString("B\xFCrobedarf", $out);
 	}
 
+	/** Belegfeld 1: other characters become a hyphen, so that different numbers stay different */
+	public function testDatevDocumentNumber(): void {
+		$field = static fn (string $number): string => str_getcsv(explode("\r\n", (new DatevWriter())->write([self::revenue('invoice', $number, 100, 19, 19)], self::datevSettings(), '2026-03-01', '2026-03-31', 'x', new DateTimeImmutable()))[2], ';', '"', '')[10];
+		$this->assertSame('RE-2026-0001', $field('RE_2026_0001'));
+		$this->assertSame('$&%*+-/aZ9', $field('$&%*+-/aZ9'));
+		$this->assertSame(['2026-1-11', '2026-11-1', 'B-R-7'], [$field('2026.1.11'), $field('2026.11.1'), $field('BÜR 7')]);
+		$this->assertSame(['0001', 36], [substr($field(str_repeat('A', 50) . '-0001'), -4), strlen($field(str_repeat('A', 50) . '-0001'))]);
+	}
+
 	public function testDatevNeedsNumbersAndOneFiscalYear(): void {
 		$writer = new DatevWriter();
 		try {
@@ -83,6 +92,34 @@ final class AccountingWritersTest extends TestCase {
 		$settings = ['fiscalYearStartMonth' => 7] + self::datevSettings();
 		$this->expectException(ValidationException::class);
 		$writer->write([], $settings, '2026-01-01', '2026-12-31', 'x', new DateTimeImmutable());
+	}
+
+	/** VAT owed as the customer is not in the amount; the program books it from the key. */
+	public function testKeysForVatOwedAsTheCustomer(): void {
+		$booking = static fn (string $case, int $rate, bool $deducted): Booking => new Booking('expense', '2026-03-07', 'E-17', '4920', '1200', true, 10000, 10000, $rate * 100, $rate * 1000000,
+			Booking::OWED_TAX, $case, 'Cloud Ltd', 'IE6388047V', 'R1', deducted: $deducted);
+		$row = static fn (string $case, int $rate, bool $deducted): array => str_getcsv(explode("\r\n", (new DatevWriter())->write([$booking($case, $rate, $deducted)], self::datevSettings(), '2026-03-01', '2026-03-31', 'x', new DateTimeImmutable()))[2], ';', '"', '');
+		$this->assertSame('100,00', $row('service_eu', 19, true)[0]);
+		$this->assertSame(['506', '6507', '511', '6512', '701', '6702'], [
+			$row('service_eu', 19, true)[8], $row('service_eu', 7, false)[8], $row('service_non_eu', 19, true)[8], $row('service_non_eu', 7, false)[8],
+			$row('goods_eu', 19, true)[8], $row('goods_eu', 7, false)[8],
+		]);
+		$this->assertSame(['526', '6527', '551', '546', '566', '561', '6516'], [
+			$row('construction', 19, true)[8], $row('construction', 7, false)[8], $row('cleaning', 19, true)[8], $row('scrap', 19, true)[8],
+			$row('metals', 19, true)[8], $row('devices', 19, true)[8], $row('collateral', 19, false)[8],
+		]);
+		// The VAT ID only belongs to goods
+		$this->assertSame(['', 'IE6388047V'], [$row('service_eu', 19, true)[39], $row('goods_eu', 19, true)[39]]);
+
+		$rzl = static fn (string $case, bool $deducted): array => array_map(static fn (string $l): array => explode(';', $l), explode("\r\n", rtrim((new RzlWriter())->write([$booking($case, 20, $deducted)]))));
+		foreach ([['service_eu', true, ['20', '1', '05']], ['service_non_eu', true, ['20', '1', '05']], ['service_eu', false, ['20', '1', '06']],
+			['goods_eu', true, ['20', '3', '0']], ['goods_eu', false, ['20', '3', '04']],
+			['construction', true, ['20', '1', '15']], ['construction', false, ['20', '1', '16']], ['collateral', true, ['20', '1', '24']], ['collateral', false, ['20', '1', '25']],
+			['scrap', true, ['20', '1', '26']], ['scrap', false, ['20', '1', '27']], ['devices', true, ['20', '1', '05']], ['devices', false, ['20', '1', '06']]] as [$case, $deducted, $keys]) {
+			$lines = $rzl($case, $deducted);
+			$this->assertSame([['100,00', '0,00', '20,00'], ['0,00', '100,00', '0,00']], [array_slice($lines[0], 6, 3), array_slice($lines[1], 6, 3)]);
+			$this->assertSame([$keys, $keys], [array_slice($lines[0], 16, 3), array_slice($lines[1], 16, 3)]);
+		}
 	}
 
 	public function testFiscalYearStart(): void {
@@ -217,5 +254,17 @@ final class AccountingWritersTest extends TestCase {
 		$this->assertArrayNotHasKey('bogus', $stored['accounts']);
 		$this->assertSame(AccountingSettings::chartAccounts('SKR04')['cash'], $stored['accounts']['cash']);
 		$this->assertSame('expense_other', AccountingSettings::expenseKey('nonsense'));
+	}
+
+	public function testOnlyDiscountAccountsMayBeEmpty(): void {
+		$this->assertSame('', AccountingSettings::validate('AT', ['chart' => 'EKR'])['accounts']['discount_20']);
+		$settings = AccountingSettings::validate('DE', ['chart' => 'SKR03', 'accounts' => ['discount_19' => ' ', 'discount_7' => '8730']]);
+		$this->assertSame(['', '8730', '8743'], [$settings['accounts']['discount_19'], $settings['accounts']['discount_7'], $settings['accounts']['discount_ic_supply']]);
+		$company = new Company();
+		$company->setCountryCode('DE');
+		$company->setAccountingSettings(json_encode($settings));
+		$this->assertSame($settings['accounts'], AccountingSettings::of($company)['accounts']);
+		$this->expectException(ValidationException::class);
+		AccountingSettings::validate('AT', ['chart' => 'EKR', 'accounts' => ['revenue_20' => '']]);
 	}
 }

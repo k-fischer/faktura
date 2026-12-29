@@ -438,7 +438,8 @@ class EbInterfaceWriter {
 				$this->el($account, 'BIC', $bic);
 			}
 			$this->el($account, 'IBAN', str_replace(' ', '', $iban));
-			$this->el($account, 'BankAccountOwner', mb_substr((string)self::str($company['name'] ?? null), 0, 70));
+			$owner = self::str($company['account_holder'] ?? null) ?? self::str($company['name'] ?? null);
+			$this->el($account, 'BankAccountOwner', mb_substr((string)$owner, 0, 70));
 			$number = (string)$document->getNumber();
 			if (strlen($number) <= 35) {
 				$this->el($transfer, 'PaymentReference', $number);

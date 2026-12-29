@@ -139,6 +139,14 @@ final class AccountingExportServiceTest extends TestCase {
 		$paid = $of($invoice->getNumber());
 		$this->assertSame([['1200,00', '0,00', '0'], ['0,00', '24,00', '99'], ['0,00', '1176,00', '99']], array_map(static fn (array $r): array => [$r[6], $r[7], $r[18]], $paid));
 		$this->assertCount(1, array_unique(array_column($paid, 2)));
+		// The discount goes to the revenue account until it has one of its own, with the VAT key of the invoice
+		$export = Server::get(AccountingExportService::class);
+		$discountOn = static fn (array $rows, string $account): array => array_values(array_map(static fn (array $r): array => [$r[6], $r[7], $r[8], $r[16], $r[17], $r[18]],
+			array_filter($rows, static fn (array $r): bool => $r[14] === $invoice->getNumber() && $r[0] === $account && $r[18] === '99')));
+		$this->assertSame([['20,00', '0,00', '-4,00', '20', '2', '99']], $discountOn($rows, '4000'));
+		$export->updateSettings(self::USER, $this->companyId, ['chart' => 'EKR', 'accounts' => ['discount_20' => '4420']]);
+		$own = self::rows($export->export(self::USER, $this->companyId, 'rzl', (int)LocalClock::date('Y'), 'year')['content']);
+		$this->assertSame([[], [['20,00', '0,00', '-4,00', '20', '2', '99']]], [$discountOn($own, '4000'), $discountOn($own, '4420')]);
 		$refunded = $of($credit->getNumber());
 		// The credit note takes the discount back, so only the money received is to be paid back
 		$this->assertSame([['0,00', '1200,00', '0'], ['0,00', '-24,00', '99'], ['1176,00', '0,00', '99']], array_map(static fn (array $r): array => [$r[6], $r[7], $r[18]], $refunded));

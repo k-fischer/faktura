@@ -1,4 +1,9 @@
-# Faktura
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="branding/wordmark-dark.svg">
+    <img src="branding/wordmark-light.svg" alt="Faktura" height="80">
+  </picture>
+</h1>
 
 Invoicing and simple bookkeeping for freelancers and small businesses in
 Austria and Germany, as a Nextcloud app. Licensed under AGPL-3.0-or-later.

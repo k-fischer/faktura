@@ -10,15 +10,21 @@ namespace OCA\Faktura\Service;
 use OCA\Faktura\CashBook\CashTypes;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
+use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\DocumentLineMapper;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\Expense;
+use OCA\Faktura\Db\ExpenseLine;
+use OCA\Faktura\Db\ExpenseLineMapper;
+use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\LateRecordMapper;
 use OCA\Faktura\Db\VatPaymentMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Expense\ExpenseCalculator;
+use OCA\Faktura\Expense\OwedVat;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
@@ -40,6 +46,9 @@ class VatReturnService {
 		private DocumentTaxMapper $taxes,
 		private PaidTaxes $paidTaxes,
 		private InputTax $inputTax,
+		private ExpenseMapper $expenses,
+		private ExpenseLineMapper $expenseLines,
+		private ExpenseParts $expenseParts,
 		private SmallBusinessMonitor $smallBusiness,
 		private InputTaxCorrections $inputTaxCorrections,
 		private CountryRegistry $countries,
@@ -219,17 +228,36 @@ class VatReturnService {
 		}
 
 		$until = date('Y-m-d', (int)strtotime($to . ' -1 day'));
-		$inputTax = 0;
-		$expenseCount = 0;
+		$inputTax = $importVat = 0;
+		$expenseIds = $importSums = [];
 		$openExpenses = [];
+		$owed = $charged = [];
 		foreach ($this->inputTax->between($company, $from, $to) as $expense) {
+			$expenseIds[(int)$expense->getId()] = true;
+			if ($expense->getVatCase() !== null) {
+				$owed[] = $expense;
+				continue;
+			}
+			if ($expense->isImportVat) {
+				$importVat += $expense->getDeductibleTax();
+				foreach ($expense->getDeductibleTax() !== 0 ? $expense->lines ?? [] : [] as $line) {
+					$key = $form['importVatFields'][(string)$line->getImportVat()] ?? $form['inputTaxField'];
+					$importSums[$key] = ($importSums[$key] ?? 0) + ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), false);
+				}
+				continue;
+			}
+			$charged[] = $expense;
 			$inputTax += $expense->getDeductibleTax();
-			$expenseCount++;
 			if ($expense->getDeductibleTax() !== 0 && $this->inputTax->countsByChange($company, $expense)) {
 				$openExpenses[] = ['id' => (int)$expense->getId(), 'number' => $expense->getNumber(), 'supplierName' => $expense->getSupplierName(), 'tax' => $expense->getDeductibleTax()];
 			}
 		}
 		$fields[$form['inputTaxField']]['tax'] = $inputTax;
+		foreach ($importSums as $key => $amount) {
+			// More taken back than paid: the form has a field for corrections (AT)
+			$fields[$amount < 0 ? $form['owedInputCorrectionField'] ?? $key : $key]['tax'] += $amount;
+		}
+		$inputTax += $importVat;
 		// Assets bought before the company changed between small business and VAT
 		$assetCorrections = $this->inputTaxCorrections->between($company, $from, $to, $annual);
 		foreach ($assetCorrections as $c) {
@@ -237,7 +265,8 @@ class VatReturnService {
 			$fields[$repaid ?? $form['inputTaxCorrectionField']]['tax'] += $repaid === null ? $c['amount'] ?? 0 : -$c['amount'];
 		}
 		$corrected = array_sum(array_map(intval(...), array_column($assetCorrections, 'amount')));
-		$payable = $outputTax - $inputTax - $corrected;
+		$recipient = $this->owedVat($company, $owed, $form, $fields);
+		$payable = $outputTax + $recipient['tax'] - $inputTax - $recipient['inputTax'] - $corrected;
 		$fields[$form['payableField']]['tax'] = $payable;
 
 		return [
@@ -260,11 +289,19 @@ class VatReturnService {
 			'payableField' => $form['payableField'],
 			'outputTax' => $outputTax,
 			'inputTax' => $inputTax,
+			// Part of it
+			'importVat' => $importVat,
+			// VAT the company owes itself as the customer, and the input tax from it
+			'owedTax' => $recipient['tax'],
+			'owedInputTax' => $recipient['inputTax'],
+			'owed' => $recipient['expenses'],
+			// Bought abroad without VAT, and nobody said who owes it
+			'unclearExpenses' => $this->unclear($company, $charged),
 			'payable' => $payable,
 			// Positive: deducted in addition. Without an amount: the user has to calculate it
 			'inputTaxCorrections' => ['country' => $company->getCountryCode(), 'assets' => $assetCorrections, 'amount' => $corrected, 'stock' => $this->inputTaxCorrections->changedTo($company, $from, $to)],
 			'documentLines' => count($rows),
-			'expenses' => $expenseCount,
+			'expenses' => count($expenseIds),
 			'inputTaxWhenPaid' => $this->inputTax->needsPayment($company, $from),
 			// The receipt date may decide after all: the user has to say so in the company settings
 			'turnoverByReceipt' => $this->inputTax->needsPayment($company, $from) && $this->smallBusiness->yearStatus($company, $year)['previousTurnover'] > InputTax::TURNOVER_BY_RECEIPT,
@@ -281,13 +318,88 @@ class VatReturnService {
 			// Without cash-basis VAT only payments of down payments, cash discounts and (DE) credited invoices change this return
 			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash && $changes === [], byPayment: false,
 				byInvoice: $byInvoice, whenRefunded: $whenRefunded,
-				inputTaxDay: fn (Expense $e): ?string => $this->inputTax->day($company, $e)),
+				inputTaxDay: fn (Expense $e): ?string => $this->inputTax->dayWithin($company, $e, $from, $until)),
 			'pendingRefunds' => array_map(static fn (array $p): array => ['number' => $p['number'], 'date' => $p['date'], 'amount' => $p['amount']],
 				array_values(array_filter($corrections['pending'], static fn (array $p): bool => array_filter($p['taxes'], static fn (array $t): bool => $keyOf($t) !== null) !== []))),
 			// Paid too much and not paid back within the period, negative if it was paid too much before
 			'overpaid' => array_values(array_filter($surplus, static fn (array $s): bool => $s['amount'] !== 0)),
 			'changed' => $this->changed->find($companyId, $from, $until, $byInvoice, $whenRefunded, static fn (array $r): bool => $keyOf($r) !== null),
 		];
+	}
+
+	/**
+	 * Fills in the VAT the company owes itself as the customer.
+	 *
+	 * @param list<Expense> $expenses
+	 * @param array<string, mixed> $form
+	 * @param array<array-key, array<string, mixed>> $fields changed in place
+	 * @return array{tax: int, inputTax: int, expenses: list<array<string, mixed>>}
+	 */
+	private function owedVat(Company $company, array $expenses, array $form, array &$fields): array {
+		$country = $this->countries->get($company->getCountryCode());
+		$lines = $this->expenseLines->findByExpenses((int)$company->getId(), array_map(static fn (Expense $e): int => (int)$e->getId(), $expenses));
+		$sums = $input = $list = [];
+		$tax = $inputTax = 0;
+		foreach ($expenses as $e) {
+			$case = (string)$e->getVatCase();
+			$base = 0;
+			foreach ($lines[(int)$e->getId()] ?? [] as $line) {
+				$key = $line->getVatRateE6() === 0 ? null : $country->getOwedVatField($case, $line->getVatRateE6());
+				if ($key === null) {
+					continue;
+				}
+				$sums[$key] ??= ['base' => 0, 'tax' => 0];
+				$sums[$key]['base'] += $line->getNet();
+				$sums[$key]['tax'] += $line->getOwedTax();
+				$base += $line->getNet();
+			}
+			$tax += $e->getOwedTax();
+			$inputTax += $e->getOwedDeductible();
+			$input[$form['owedInputFields'][$case]] = ($input[$form['owedInputFields'][$case]] ?? 0) + $e->getOwedDeductible();
+			$list[] = ['id' => (int)$e->getId(), 'number' => $e->getNumber(), 'supplierName' => $e->getSupplierName(), 'case' => $case,
+				'date' => $this->inputTax->day($company, $e), 'base' => $base, 'tax' => $e->getOwedTax(), 'inputTax' => $e->getOwedDeductible()];
+		}
+		foreach ($sums as $key => $sum) {
+			if ($form['correctionField'] !== null && $sum['tax'] < 0) {
+				// The form takes no negative amounts here either
+				$fields[$key]['cut'] = $sum['base'];
+				$fields[$form['correctionField']]['tax'] += $sum['tax'];
+				continue;
+			}
+			$fields[$key]['tax'] += $sum['tax'];
+			if (!in_array((string)$key, $form['owedTaxOnly'], true)) {
+				$fields[$key]['base'] += $sum['base'];
+			}
+			if (isset($form['owedTotalFields'][$key])) {
+				$fields[$form['owedTotalFields'][$key]]['base'] += $sum['base'];
+			}
+		}
+		foreach ($input as $key => $amount) {
+			$fields[$amount < 0 ? $form['owedInputCorrectionField'] ?? $key : $key]['tax'] += $amount;
+		}
+		return ['tax' => $tax, 'inputTax' => $inputTax, 'expenses' => $list];
+	}
+
+	/**
+	 * Expenses from abroad without VAT that do not say whether the company owes it.
+	 *
+	 * @param list<Expense> $expenses
+	 * @return list<array{id: int, number: ?string, supplierName: string, amount: int}>
+	 */
+	private function unclear(Company $company, array $expenses): array {
+		$companyId = (int)$company->getId();
+		$linesOf = $this->expenseParts->linesOf($companyId, $expenses);
+		$found = [];
+		foreach ($expenses as $e) {
+			$id = (int)$e->getId();
+			if ($e->getReversesId() !== null || $e->getDiscountOfId() !== null || isset($found[$id])
+				|| array_filter($linesOf($e), static fn (ExpenseLine $l): bool => OwedVat::mayBeMissing($e, $l, $company->getCountryCode())) === []
+				|| $this->expenses->findReversalOf($companyId, $id) !== null) {
+				continue;
+			}
+			$found[$id] = ['id' => $id, 'number' => $e->getNumber(), 'supplierName' => $e->getSupplierName(), 'amount' => $e->getGrossTotal()];
+		}
+		return array_values($found);
 	}
 
 	/**

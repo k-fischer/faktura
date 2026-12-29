@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-29
+
+**Please note when updating**
+- **DATEV export:** cash discounts granted to customers now go to accounts of their own. Please agree them with your tax advisor (settings of the accounting export). In Austria (RZL) nothing changes until you enter accounts there.
+- **DATEV export:** spaces, dots, underscores and other characters DATEV does not allow in document numbers are now a hyphen. If your invoice numbers contain any, a payment may have to be matched by hand in DATEV when its invoice was exported before the update.
+
+### Added
+- Company settings: bank account holder that differs from the company name, for invoices and reminders (#307)
+- Customers: a page per customer with contact details and all documents (#297)
+- Customers: separate e-mail address for invoices and reminders (#295)
+- Send by e-mail: add more attachments from Files or from the computer (#296)
+- Expenses: VAT owed as the customer, for services from abroad and goods from the EU (#301)
+- Expenses: import VAT on goods from outside the EU (#303)
+- Expenses: reverse charge within the country, e.g. for construction work (#304)
+- Accounting export: separate accounts for cash discounts granted (#313)
+
+### Changed
+- New logo and app icon (#317)
+
+### Fixed
+- DATEV export: document numbers no longer contain characters DATEV does not allow (#312)
+
 ## [0.14.0] - 2026-12-28
 
 **Please note when updating**

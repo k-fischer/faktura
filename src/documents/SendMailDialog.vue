@@ -50,9 +50,53 @@
 			<NcCheckboxRadioSwitch v-if="form.replyTo" v-model="form.copyToCompany">
 				{{ t('faktura', 'Send a copy to {email}', { email: form.replyTo }) }}
 			</NcCheckboxRadioSwitch>
-			<p class="send-mail__attachments">
-				{{ t('faktura', 'Attachments') }}: {{ form.attachments.join(', ') }}
-			</p>
+			<section class="send-mail__attachments" :aria-label="t('faktura', 'Attachments')">
+				<strong>{{ t('faktura', 'Attachments') }}</strong>
+				<ul>
+					<li v-for="name in form.attachments" :key="name">
+						<span class="send-mail__file">{{ name }}</span>
+					</li>
+					<li v-for="(f, i) in form.files" :key="f.key">
+						<span class="send-mail__file">{{ f.name }}</span>
+						<span class="send-mail__hint">{{ formatSize(f.size) }}</span>
+						<NcButton
+							variant="tertiary"
+							:disabled="busy"
+							:aria-label="t('faktura', 'Remove {name}', { name: f.name })"
+							:title="t('faktura', 'Remove {name}', { name: f.name })"
+							@click="removeFile(i)">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiClose" />
+							</template>
+						</NcButton>
+					</li>
+				</ul>
+				<NcNoteCard
+					v-if="filesError"
+					v-reveal="filesError"
+					type="error"
+					:text="filesError" />
+				<div class="send-mail__add">
+					<NcButton :disabled="busy" @click="pickFiles">
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiFolderOutline" />
+						</template>
+						{{ t('faktura', 'Add from Files') }}
+					</NcButton>
+					<NcButton :disabled="busy" @click="fileInput.click()">
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiUpload" />
+						</template>
+						{{ t('faktura', 'Upload from this device') }}
+					</NcButton>
+					<input
+						ref="fileInput"
+						type="file"
+						multiple
+						hidden
+						@change="uploadFiles">
+				</div>
+			</section>
 			<p v-if="form.mailServer?.state === 'company'" class="send-mail__hint">
 				{{ t('faktura', 'Sent from {email}.', { email: form.mailServer.from }) }}
 			</p>
@@ -67,9 +111,13 @@
 </template>
 
 <script setup>
+import { mdiClose, mdiFolderOutline, mdiUpload } from '@mdi/js'
+import { getFilePickerBuilder } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
+import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
@@ -77,6 +125,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
+import { formatSize } from '../backup/backup.js'
 import { mailBlocked } from '../mail.js'
 import { vReveal } from '../reveal.js'
 
@@ -93,13 +142,68 @@ const busy = ref(false)
 const error = ref('')
 const errorCode = ref('')
 const fieldErrors = ref({})
+const fileInput = ref(null)
+
+// As on the server, see lib/Mail/ExtraAttachments.php
+const MAX_FILES = 10
+const MAX_BYTES = 15 * 1024 * 1024
+let nextKey = 0
+
+/** What is wrong with the added files: known here already, else as the server said */
+const filesError = computed(() => {
+	const files = form.value?.files ?? []
+	if (files.length > MAX_FILES) {
+		return t('faktura', 'At most {1} files', { 1: MAX_FILES })
+	}
+	if (files.reduce((sum, f) => sum + f.size, 0) > MAX_BYTES) {
+		return t('faktura', 'The added files are too large together (at most {1} MB)', { 1: 15 })
+	}
+	return fieldErrors.value.files ? t('faktura', fieldErrors.value.files) : ''
+})
+
+/** @param {Array<{name: string, size: number, path?: string, file?: File}>} files files to send along */
+function addFiles(files) {
+	delete fieldErrors.value.files
+	form.value.files.push(...files.map((f) => ({ ...f, key: ++nextKey })))
+}
+
+/** @param {number} index position in the list of added files */
+function removeFile(index) {
+	delete fieldErrors.value.files
+	form.value.files.splice(index, 1)
+}
+
+/** Adds files from Nextcloud; each only once. */
+async function pickFiles() {
+	let nodes
+	try {
+		nodes = await getFilePickerBuilder(t('faktura', 'Choose attachments'))
+			.setMultiSelect(true)
+			.addButton({ label: t('faktura', 'Add'), variant: 'primary', callback: () => {} })
+			.build()
+			.pickNodes()
+	} catch {
+		// closed without choosing
+		return
+	}
+	addFiles(nodes
+		.filter((node) => node.type === 'file' && !form.value.files.some((f) => f.path === node.path))
+		.map((node) => ({ name: node.basename, size: node.size ?? 0, path: node.path })))
+}
+
+/** @param {Event} event change of the file input */
+function uploadFiles(event) {
+	addFiles([...event.target.files].map((file) => ({ name: file.name, size: file.size, file })))
+	// so that the same file can be chosen again
+	event.target.value = ''
+}
 
 const buttons = computed(() => [
 	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
 	{
 		label: busy.value ? t('faktura', 'Sending …') : t('faktura', 'Send'),
 		variant: 'primary',
-		disabled: !form.value || busy.value || mailBlocked(form.value.mailServer),
+		disabled: !form.value || busy.value || mailBlocked(form.value.mailServer) || (!!filesError.value && !fieldErrors.value.files),
 		callback: () => {
 			send()
 			// keep the dialog open until the server has answered
@@ -113,9 +217,9 @@ onMounted(async () => {
 		const suggestion = props.dunningId
 			? await api.dunning.mailSuggestion(props.companyId, props.dunningId)
 			: await api.documents.mailSuggestion(props.companyId, props.documentId)
-		form.value = { ...suggestion, copyToCompany: false }
+		form.value = { ...suggestion, copyToCompany: false, files: [] }
 	} catch (e) {
-		form.value = { to: '', cc: '', subject: '', body: '', attachments: [], replyTo: null, mailServer: null, copyToCompany: false }
+		form.value = { to: '', cc: '', subject: '', body: '', attachments: [], replyTo: null, mailServer: null, copyToCompany: false, files: [] }
 		error.value = errorText(e)
 	}
 })
@@ -130,11 +234,11 @@ async function send() {
 	errorCode.value = ''
 	fieldErrors.value = {}
 	try {
-		const { to, cc, subject, body, copyToCompany } = form.value
+		const { to, cc, subject, body, copyToCompany, files } = form.value
 		const data = { to, cc, subject, body, copyToCompany }
 		const result = props.dunningId
-			? await api.dunning.sendMail(props.companyId, props.dunningId, data)
-			: await api.documents.sendMail(props.companyId, props.documentId, data)
+			? await api.dunning.sendMail(props.companyId, props.dunningId, data, files)
+			: await api.documents.sendMail(props.companyId, props.documentId, data, files)
 		emit('sent', result)
 	} catch (e) {
 		fieldErrors.value = e.fields ?? {}
@@ -161,7 +265,23 @@ async function send() {
 	text-decoration: underline;
 }
 
-.send-mail__attachments,
+.send-mail__attachments li {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: var(--default-clickable-area);
+}
+
+.send-mail__file {
+	overflow-wrap: anywhere;
+}
+
+.send-mail__add {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
 .send-mail__hint {
 	color: var(--color-text-maxcontrast);
 }

@@ -584,15 +584,16 @@ class InvoicePdfRenderer {
 				$payment .= ' ' . $cashDiscount;
 			}
 			if ($iban !== '' && !$d->grossTotal->isZero()) {
+				$payee = (string)($d->seller['account_holder'] ?? $d->seller['name'] ?? '');
 				$paymentDetails = [
 					'amount' => $f->money($d->grossTotal),
 					'dueDate' => $f->date($d->dueDate),
-					'payee' => (string)($d->seller['name'] ?? ''),
+					'payee' => $payee,
 					'iban' => self::formatIban($iban),
 					'bic' => (string)($d->seller['bic'] ?? ''),
 					'reference' => $d->number,
 					'cashDiscount' => $cashDiscount,
-					'epc' => EpcQrCode::payload((string)($d->seller['name'] ?? ''), $iban, $d->seller['bic'] ?? null, $d->grossTotal, $d->number),
+					'epc' => EpcQrCode::payload($payee, $iban, $d->seller['bic'] ?? null, $d->grossTotal, $d->number),
 				];
 			}
 		} elseif ($d->type === 'credit_note') {

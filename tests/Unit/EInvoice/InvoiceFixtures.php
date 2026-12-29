@@ -34,6 +34,7 @@ final class InvoiceFixtures {
 			'phone' => '+43 1 234567',
 			'iban' => 'AT61 1904 3002 3457 3201',
 			'bic' => 'BKAUATWW',
+			'account_holder' => null,
 		], $overrides);
 	}
 

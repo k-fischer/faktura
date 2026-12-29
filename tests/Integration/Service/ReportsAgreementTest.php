@@ -180,7 +180,7 @@ final class ReportsAgreementTest extends TestCase {
 		}
 		$s = $this->summary();
 		self::assertSame([11543, 1843, 1], [$s['income']['gross'], $s['income']['tax'], $s['income']['count']]);
-		self::assertSame([['119,00', 'S', '10000', '8400', ''], ['3,57', 'H', '10000', '8400', ''], ['115,43', 'S', '1200', '10000', '']], $this->export());
+		self::assertSame([['119,00', 'S', '10000', '8400', ''], ['3,57', 'H', '10000', '8736', ''], ['115,43', 'S', '1200', '10000', '']], $this->export());
 
 		// Without the payment there is no discount either
 		$payments->delete(self::USER, $this->companyId, (int)$payment->getId());
@@ -656,7 +656,11 @@ final class ReportsAgreementTest extends TestCase {
 		$income = $this->summary(2026)['income'];
 		self::assertSame([1076900, array_sum(array_column($vat, 0))], [$income['net'], $income['tax']]);
 		self::assertSame($at ? [0, 1282490, -979000, -97900] : [0, 1269763, -979000 - 186010, -97900 - 6853],
-			$at ? [$export['20000'], $export['2800'], $export['4000'], $export['4010']] : [$export['10000'], $export['1200'], $export['8400'], $export['8300']]);
+			$at ? [$export['20000'], $export['2800'], $export['4000'], $export['4010']]
+				: [$export['10000'], $export['1200'], $export['8400'] + $export['8736'], $export['8300'] + $export['8731']], 'revenue less the discounts');
+		if (!$at) {
+			self::assertSame([24990, 2247], [$export['8736'], $export['8731']]);
+		}
 	}
 
 	public function testDeliveryNoteHasNoAmounts(): void {

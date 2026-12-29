@@ -28,6 +28,12 @@ use OCP\AppFramework\Db\Entity;
  * @method void setVatRateE6(int $vatRateE6)
  * @method int getTax() cents
  * @method void setTax(int $tax)
+ * @method int getOwedTax() VAT the company owes itself, see Expense::getVatCase(); cents
+ * @method void setOwedTax(int $owedTax)
+ * @method int getOwedDeductible() the part of it that is input tax, cents
+ * @method void setOwedDeductible(int $owedDeductible)
+ * @method ?string getImportVat() ImportVat constant: the line is import VAT, net 0; null: it is not
+ * @method void setImportVat(?string $importVat)
  * @method ?bool getDeductible() input tax deductible
  * @method void setDeductible(?bool $deductible)
  * @method int getPrivatePercentE6() private share ×10^6
@@ -44,6 +50,9 @@ class ExpenseLine extends Entity implements \JsonSerializable {
 	protected int $net = 0;
 	protected int $vatRateE6 = 0;
 	protected int $tax = 0;
+	protected int $owedTax = 0;
+	protected int $owedDeductible = 0;
+	protected ?string $importVat = null;
 	protected ?bool $deductible = true;
 	protected int $privatePercentE6 = 0;
 	protected ?string $vehicle = null;
@@ -57,6 +66,9 @@ class ExpenseLine extends Entity implements \JsonSerializable {
 		$this->addType('net', 'integer');
 		$this->addType('vatRateE6', 'integer');
 		$this->addType('tax', 'integer');
+		$this->addType('owedTax', 'integer');
+		$this->addType('owedDeductible', 'integer');
+		$this->addType('importVat', 'string');
 		$this->addType('deductible', 'boolean');
 		$this->addType('privatePercentE6', 'integer');
 		$this->addType('vehicle', 'string');

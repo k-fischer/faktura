@@ -216,12 +216,56 @@
 							:options="methodOptions"
 							:reduce="(o) => o.value"
 							:disabled="readonly" />
+						<NcSelect
+							class="expense__wide"
+							:class="{ scanned: scanned.has('vatCase') }"
+							:modelValue="form.vatCase ?? 'none'"
+							:inputLabel="t('faktura', 'VAT')"
+							:options="vatCases"
+							:reduce="(o) => o.value"
+							:clearable="false"
+							:disabled="readonly"
+							@update:modelValue="(value) => setVatCase(form, value, options)" />
+						<p v-if="form.vatCase && !readonly" class="expense__wide muted">
+							{{ vatCaseText(form.vatCase, smallBusiness, country) }}
+						</p>
+						<NcTextField
+							v-if="hasImportVat && !form.vatCase"
+							v-model="form.serviceOn"
+							class="expense__wide"
+							type="date"
+							:label="country === 'DE' ? t('faktura', 'Import VAT arose on') : t('faktura', 'Date of the import VAT')"
+							:error="!!errors.serviceOn"
+							:helperText="country === 'DE'
+								? t('faktura', 'Decides the month of the VAT return. The day is on the customs notice. Leave empty if it is the receipt date')
+								: t('faktura', 'Decides the month of the VAT return: the day the customs office got the money, or the day of the import if it was booked to the account at the tax office. Leave empty if it is the receipt date')" />
+						<NcTextField
+							v-if="form.vatCase"
+							v-model="form.serviceOn"
+							class="expense__wide"
+							type="date"
+							:label="form.vatCase === 'goods_eu' ? t('faktura', 'Goods received on') : t('faktura', 'Date of the service or delivery')"
+							:error="!!errors.serviceOn"
+							:helperText="form.vatCase === 'goods_eu'
+								? t('faktura', 'Can decide the month of the VAT return. Leave empty if it is the receipt date')
+								: t('faktura', 'Can decide the month of the VAT return; for a period, its last day. Leave empty if it is the receipt date')" />
 					</fieldset>
+					<NcNoteCard v-if="!readonly && mayOweVat(form, country)" type="info">
+						{{ t('faktura', 'The supplier is abroad and charges no VAT. In most cases your company then owes the VAT itself (reverse charge). If so, please choose the case under “VAT” above.') }}
+						{{ t('faktura', 'Goods from outside the EU are different: their import VAT is on the receipt of the customs office or the forwarder, please enter it there.') }}
+					</NcNoteCard>
+					<NcNoteCard v-else-if="!readonly && mayOweDomesticVat(form, country)" type="info">
+						{{ t('faktura', 'The subcontractor charges no VAT. Either it is a small business, then nothing has to be changed, or your company owes the VAT itself, for example for construction work. The invoice says so (“reverse charge” or “transfer of the tax liability”). If so, please choose the case under “VAT” above.') }}
+					</NcNoteCard>
 
 					<section class="sidecard">
 						<div class="expense__lineshead">
 							<h3>{{ t('faktura', 'Split') }}</h3>
-							<NcCheckboxRadioSwitch v-model="form.amountsAreGross" type="switch" :disabled="readonly">
+							<NcCheckboxRadioSwitch
+								v-if="!form.vatCase"
+								v-model="form.amountsAreGross"
+								type="switch"
+								:disabled="readonly">
 								{{ t('faktura', 'Amounts include VAT (gross)') }}
 							</NcCheckboxRadioSwitch>
 						</div>
@@ -254,12 +298,13 @@
 							<AmountField
 								v-model="line.amount"
 								class="eline__amount"
-								:label="form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net')"
+								:label="line.importVat ? t('faktura', 'Import VAT') : form.vatCase ? t('faktura', 'Amount') : (form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net'))"
 								:currency="currency"
 								:error="errors['lines.' + i + '.amount'] ?? ''"
 								:disabled="readonly"
 								@update:modelValue="delete errors['lines.' + i + '.amount']" />
 							<NcTextField
+								v-if="!line.importVat"
 								v-model="line.vatRate"
 								class="eline__small"
 								:label="t('faktura', 'VAT %')"
@@ -276,8 +321,23 @@
 							<NcCheckboxRadioSwitch v-model="line.deductible" class="eline__deductible" :disabled="readonly || smallBusiness">
 								{{ t('faktura', 'Input tax deductible') }}
 							</NcCheckboxRadioSwitch>
-							<p v-if="!readonly && (line.deductible || smallBusiness) && isForeignRate(line.vatRate, options)" class="eline__note">
-								{{ t('faktura', '{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.', { rate: line.vatRate }) }}
+							<NcSelect
+								v-if="line.importVat && country === 'AT'"
+								v-model="line.importVat"
+								class="eline__vehicle"
+								:inputLabel="t('faktura', 'How it was paid')"
+								:options="importVatOptions(country)"
+								:reduce="(o) => o.value"
+								:clearable="false"
+								:disabled="readonly" />
+							<p v-if="line.importVat && !readonly" class="eline__note">
+								{{ smallBusiness
+									? t('faktura', 'As a small business you cannot deduct import VAT, it is part of the expense. Customs duty and fees go on lines of their own.')
+									: t('faktura', 'Only the import VAT itself is input tax. Customs duty and fees go on lines of their own.') }}
+								{{ line.importVat === 'account' ? t('faktura', 'You pay it to the tax office together with the other taxes, separately from the VAT return.') : '' }}
+							</p>
+							<p v-if="!readonly && !line.importVat && (line.deductible || smallBusiness) && isForeignRate(line.vatRate, options)" class="eline__note">
+								{{ form.vatCase ? t('faktura', 'VAT you owe yourself has a rate of your own country.') : t('faktura', '{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.', { rate: line.vatRate }) }}
 							</p>
 							<p v-if="!readonly && !smallBusiness && noInputTaxLaw(categories, line)" class="eline__note">
 								{{ noInputTaxText(noInputTaxLaw(categories, line)) }}
@@ -286,7 +346,7 @@
 								{{ limitedShare(line).deductiblePercent === 0 ? t('faktura', 'Does not count as expense in the cash-basis summary ({law}).', { law: limitedShare(line).law }) : t('faktura', 'Only {percent} % of this count as expense in the cash-basis summary ({law}); the input tax stays deductible. Faktura applies this automatically, do not enter it as private share.', { percent: limitedShare(line).deductiblePercent, law: limitedShare(line).law }) }}
 							</p>
 							<span class="eline__tax num">
-								{{ t('faktura', 'VAT') }} {{ preview(line)?.tax ?? '–' }}
+								{{ form.vatCase ? t('faktura', 'VAT owed by you') : t('faktura', 'VAT') }} {{ preview(line)?.tax ?? '–' }}
 							</span>
 							<NcButton
 								v-if="!readonly && form.lines.length > 1"
@@ -307,7 +367,10 @@
 								</template>
 								{{ t('faktura', 'Line') }}
 							</NcButton>
-							<NcButton variant="tertiary" @click="trip = true">
+							<NcButton v-if="!form.vatCase" variant="tertiary" @click="form.lines.push(importVatLine(form.lines))">
+								{{ t('faktura', 'Add import VAT') }}
+							</NcButton>
+							<NcButton v-if="!form.vatCase" variant="tertiary" @click="trip = true">
 								{{ t('faktura', 'Add business trip') }}
 							</NcButton>
 						</div>
@@ -322,10 +385,18 @@
 						<div class="totals__gross">
 							<span>{{ t('faktura', 'Gross') }}</span><span>{{ formatMoney(totals.gross, currency) }}</span>
 						</div>
-						<div v-if="expense && !isNew" class="muted">
-							<span>{{ t('faktura', 'Deductible input tax') }}</span><span>{{ formatMoney(expense.deductibleTax, currency) }}</span>
+						<div v-if="form.vatCase">
+							<span>{{ t('faktura', 'VAT owed to the tax office') }}</span><span>{{ formatMoney(totals.owed, currency) }}</span>
 						</div>
-						<p v-if="smallBusiness" class="muted">
+						<div v-if="expense && !isNew" class="muted">
+							<span>{{ t('faktura', 'Deductible input tax') }}</span><span>{{ formatMoney(expense.deductibleTax + (expense.owedDeductible ?? 0), currency) }}</span>
+						</div>
+						<p v-if="smallBusiness && form.vatCase" class="muted">
+							{{ country === 'AT'
+								? t('faktura', 'Small business: this VAT cannot be deducted. It is an expense once you have paid it to the tax office: please record the payment on the page “VAT return”.')
+								: t('faktura', 'Small business: this VAT cannot be deducted. Please record its payment to the tax office on the page “VAT return”, so that it counts as an expense.') }}
+						</p>
+						<p v-else-if="smallBusiness" class="muted">
 							{{ t('faktura', 'Small business: input tax cannot be deducted, the gross amount is the expense.') }}
 						</p>
 					</section>
@@ -438,12 +509,12 @@ import { periodWarning } from '../cashbook/cashBook.js'
 import { confirmAction } from '../confirm.js'
 import { expenseDateNotes, formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions } from '../dunning.js'
-import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, turnOfYearText, usualVatRate } from '../expenses.js'
+import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, importVatLine, importVatOptions, isForeignRate, mayOweDomesticVat, mayOweVat, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, setVatCase, splitLine, turnOfYearText, usualVatRate, vatCaseOptions, vatCaseText } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { formatDecimal, inputDecimal } from '../format.js'
 import { centsToDecimal, parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
 import { vReveal } from '../reveal.js'
-import { setLeaveGuard } from '../store.js'
+import { currentCompany, setLeaveGuard } from '../store.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
 const props = defineProps({
@@ -485,8 +556,11 @@ const form = ref(blankForm())
 const trip = ref(false)
 const tripNote = ref('')
 
+const hasImportVat = computed(() => form.value.lines.some((l) => l.importVat))
 const booked = computed(() => expense.value?.status === 'booked')
 const canEdit = computed(() => !props.viewer)
+const country = computed(() => currentCompany.value?.countryCode ?? '')
+const vatCases = computed(() => vatCaseOptions(country.value))
 const readonly = computed(() => !canEdit.value || booked.value)
 /** header fields and lines filled in from the last receipt scan, highlighted until saved */
 const scanned = ref(new Set())
@@ -522,6 +596,8 @@ function blankForm() {
 		paymentMethod: 'transfer',
 		note: '',
 		amountsAreGross: true,
+		vatCase: null,
+		serviceOn: '',
 		filePath: null,
 		clearFile: false,
 		lines: [emptyExpenseLine(usualVatRate(props.options))],
@@ -529,9 +605,20 @@ function blankForm() {
 }
 
 /** @param {object} line form line */
+function split(line) {
+	if (line.importVat) {
+		// Only VAT, nothing to split
+		const parts = splitLine(parseE6(parseAmount(line.amount)), 0n, false)
+		return parts && { net: 0n, tax: parts.net, gross: parts.net }
+	}
+	// VAT the company owes itself is not part of the amount
+	return splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross && !form.value.vatCase)
+}
+
+/** @param {object} line form line */
 function preview(line) {
-	const split = splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross)
-	return split ? { ...split, tax: formatDecimal(centsToDecimal(split.tax)) } : null
+	const parts = split(line)
+	return parts ? { ...parts, tax: formatDecimal(centsToDecimal(parts.tax)) } : null
 }
 
 /** entry of the cash book made from this expense: { number, date, closed } */
@@ -626,16 +713,22 @@ async function loadCurrent() {
 /** the server found another expense with the same receipt number */
 const duplicate = ref(false)
 const loadedLines = ref('')
-const dirtyLines = computed(() => JSON.stringify([form.value.lines, form.value.amountsAreGross]) !== loadedLines.value)
+const dirtyLines = computed(() => JSON.stringify([form.value.lines, form.value.amountsAreGross, form.value.vatCase]) !== loadedLines.value)
 
 const totals = computed(() => {
 	if (booked.value || (!isNew.value && expense.value && !dirtyLines.value)) {
-		return { net: expense.value.netTotal, tax: expense.value.taxTotal, gross: expense.value.grossTotal }
+		return { net: expense.value.netTotal, tax: expense.value.taxTotal, gross: expense.value.grossTotal, owed: expense.value.owedTax ?? 0 }
 	}
 	return form.value.lines.reduce((sum, line) => {
-		const split = splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross)
-		return split ? { net: sum.net + Number(split.net), tax: sum.tax + Number(split.tax), gross: sum.gross + Number(split.gross) } : sum
-	}, { net: 0, tax: 0, gross: 0 })
+		const parts = split(line)
+		if (!parts) {
+			return sum
+		}
+		const [net, tax] = [Number(parts.net), Number(parts.tax)]
+		return form.value.vatCase
+			? { ...sum, net: sum.net + net, gross: sum.gross + net, owed: sum.owed + tax }
+			: { ...sum, net: sum.net + net, tax: sum.tax + tax, gross: sum.gross + Number(parts.gross) }
+	}, { net: 0, tax: 0, gross: 0, owed: 0 })
 })
 
 /** @param {{expense: object, lines: Array, fileName: ?string}} data server response */
@@ -668,6 +761,8 @@ function fill(data) {
 		paymentMethod: e.paymentMethod ?? 'transfer',
 		note: e.note ?? '',
 		amountsAreGross: true,
+		vatCase: e.vatCase ?? null,
+		serviceOn: e.serviceOn ?? '',
 		filePath: null,
 		clearFile: false,
 		lines: data.lines.map((l) => ({
@@ -678,12 +773,13 @@ function fill(data) {
 			privatePercent: inputDecimal(e6ToDecimal(l.privatePercentE6)),
 			deductible: !!l.deductible,
 			vehicle: l.vehicle ?? null,
+			importVat: l.importVat ?? null,
 		})),
 	}
 	if (form.value.lines.length === 0) {
 		form.value.lines.push(emptyExpenseLine(usualVatRate(props.options)))
 	}
-	loadedLines.value = JSON.stringify([form.value.lines, form.value.amountsAreGross])
+	loadedLines.value = JSON.stringify([form.value.lines, form.value.amountsAreGross, form.value.vatCase])
 	savedJson.value = JSON.stringify(payload())
 	scanned.value = new Set()
 	scannedLines.value = false
@@ -711,7 +807,9 @@ function payload() {
 		dueOn: f.dueOn || null,
 		paymentMethod: f.paymentMethod || null,
 		note: f.note || null,
-		amountsAreGross: f.amountsAreGross,
+		amountsAreGross: f.amountsAreGross && !f.vatCase,
+		vatCase: f.vatCase,
+		serviceOn: ((f.vatCase || hasImportVat.value) && f.serviceOn) || null,
 		lines: f.lines.filter((l) => !isBlankLine(l)).map((l) => ({
 			category: l.category,
 			description: l.description || null,
@@ -720,6 +818,7 @@ function payload() {
 			privatePercent: sendDecimal(l.privatePercent || '0'),
 			deductible: l.deductible,
 			vehicle: l.vehicle || null,
+			importVat: l.importVat || null,
 		})),
 	}
 	if (f.filePath) {
@@ -814,6 +913,10 @@ async function doBook() {
 	busy.value = true
 	try {
 		fill(await api.expenses.book(props.companyId, expense.value.id, revision, !form.value.paidOn))
+		if (props.smallBusiness && expense.value.owedTax && currentCompany.value) {
+			// The server has shown the page, which small businesses do not need otherwise
+			currentCompany.value.showVatReturn = true
+		}
 		showSuccess(cashEntry.value
 			? t('faktura', 'Expense booked and entered in the cash book as {number}', { number: cashEntry.value.number })
 			: t('faktura', 'Expense booked'))
@@ -924,7 +1027,7 @@ const scanning = ref(false)
 
 /** @param {object} suggestion receipt-scan suggestion */
 function showScan(suggestion) {
-	const keys = ['supplierName', 'supplierVatId', 'receiptNumber', 'receiptDate']
+	const keys = ['supplierName', 'supplierVatId', 'receiptNumber', 'receiptDate', 'vatCase']
 	const before = Object.fromEntries(keys.map((k) => [k, form.value[k]]))
 	const linesTaken = applyScan(form.value, suggestion, usualVatRate(props.options), categories.value)
 	scanned.value = new Set(keys.filter((k) => form.value[k] !== before[k]))

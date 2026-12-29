@@ -322,6 +322,26 @@ test('from the order confirmation over a down payment to the final invoice with 
 	await expect(page.getByText(new RegExp('Offen: ' + eur('0,00')))).toBeVisible()
 })
 
+test('see all documents of a customer on one page', async ({ page }) => {
+	await open(page, 'customers')
+	await page.getByRole('link', { name: 'Kunde GmbH' }).click()
+	await expect(page).toHaveURL(/#\/customers\/\d+/)
+	await expect(page.getByRole('heading', { name: 'Kunde GmbH' })).toBeVisible()
+	await expect(page.getByText('Ring 2')).toBeVisible()
+	await page.getByRole('button', { name: 'Aufträge', exact: true }).click()
+	await expect(page.locator('tbody tr').first()).toContainText('Auftragsbestätigung')
+	await page.getByRole('button', { name: 'Rechnungen', exact: true }).click()
+	await page.getByRole('link', { name: /^RE-/ }).first().click()
+	await expect(page).toHaveURL(/#\/invoices\/\d+/)
+	await page.getByRole('button', { name: 'Kunde', exact: true }).click()
+	await expect(page.getByRole('heading', { name: 'Kunde GmbH' })).toBeVisible()
+
+	// A new quote starts with the customer
+	await page.getByRole('button', { name: 'Neues Angebot' }).click()
+	await expect(page).toHaveURL(/#\/quotes\/\d+/)
+	await expect(page.locator('.custcard')).toContainText('Kunde GmbH')
+})
+
 test('import customers from a CSV file', async ({ page }) => {
 	await open(page, 'customers')
 	await page.getByRole('button', { name: 'Importieren' }).click()

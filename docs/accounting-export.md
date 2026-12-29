@@ -60,6 +60,31 @@ amount and its VAT for what was paid by mistake, as the VAT return contains
 that VAT and the file does not, and `overpaid` for reminder fees and interest,
 which have no VAT.
 
+A cash discount granted to a customer is booked on the day of the payment
+against an account of its own ("Cash discounts granted"), with its VAT, and clears the
+open item together with the payment. Defaults: SKR03 8736 (19 %), 8731 (7 %),
+8743 (intra-community supply), 8742 (EU services), 8741 (domestic reverse
+charge), 8705 (export), 8734 (zero rate); SKR04 the same with 4 in front
+(4736 and so on), as in DATEV's charts for 2026. In DATEV they are automatic
+accounts like those of the revenue, so they get no BU-Schlüssel. An empty
+account means the revenue account of the invoice, and so does a VAT case without
+such an account (e.g. small business in Germany).
+
+In Austria the accounts are empty at first, because the charts differ. Please ask
+your tax advisor for the numbers and enter them in the settings:
+
+| | 20 % | 10 % | 13 % | Export | EU supply | EU services | Construction work |
+|---|---|---|---|---|---|---|---|
+| RZL online help, chart "FIBU Next" | 4420 | 4410 | | 4400 | 4455 | 4465 | 4456 |
+| RZL brochures | 4452 | | | 4450 | 4455 | | |
+| BMD charts, as published by an accounting firm | 4400 | 4401 | 4402 | 4405 | 4410 | 4413 | 4407 |
+| School charts | 4410 | 4411 | 4412 | 4416 | 4415 | | |
+
+None of them has an account for 4.9 % yet. If an account does not exist in RZL,
+the import stops until it has been created there by hand, and then goes on (RZL
+manual for data import, 2.1.2). An account that exists with another meaning is
+booked without a message.
+
 An invoice written off as uncollectible is booked on its day against the
 account for bad debts of its VAT rate ("Uncollectible invoices"), with its VAT,
 and clears the open item. If the customer pays after all, the same entry is
@@ -69,11 +94,27 @@ businesses have an account of their own. Defaults: SKR03 2406 (19 %), 2401
 (7 %), 2400; SKR04 6936, 6931, 6930; EKR 7804 (20 %), 7806 (13 %), 7805 (10 %),
 7803 (4.9 %), 7807.
 
-Reverse charge on purchases is not supported yet: the VAT the company owes
-itself is neither in this file nor in the VAT return. Purchases without VAT
-from a foreign supplier (country or VAT ID) or in the category
-"Subcontractors" are therefore reported as a warning (`reverse_charge`), so
-that the tax advisor can book it. If neither the country nor the VAT ID of the
+VAT the company owes itself as the customer (services from abroad, goods from
+other EU countries, reverse charge within the country) is not part of the amount; the program that reads the file
+books it from the tax key. DATEV: BU keys of document 0907049, one per VAT case
+and rate, with the prefix 6 where it cannot be deducted; they can be changed in
+the settings ("Tax keys"). Goods also carry the VAT ID of the supplier. RZL:
+tax code 1 (services) or 3 (goods) with the special code for input tax or none:
+05/06 services from abroad and KZ 057, 15/16 construction, 24/25 KZ 044, 26/27
+KZ 032.
+The private share is a booking of its own without input tax.
+
+Import VAT that is deducted goes to an account of its own without a tax key, on
+the day of the import. DATEV: 1588 (SKR03) or 1433 (SKR04), whose function
+puts it into field 62. RZL: key 98 with code 4, for KZ 083 with special code 23
+(manual, example 34). The accounts can be changed in the settings; RZL
+prescribes no numbers. The default for KZ 083 (2512) is the example in its
+manual, the one for KZ 061 (2510) is what several other Austrian programs use.
+In RZL both accounts have to be stored as "Pflichtkonten" for the VAT return,
+otherwise the fields stay empty. Import VAT that is not deducted stays on the account of its category.
+
+Without the VAT case, purchases without VAT from a foreign supplier (country or VAT ID) or in
+the category "Subcontractors" are reported as a warning (`reverse_charge`). If neither the country nor the VAT ID of the
 supplier is entered, a purchase from abroad is not recognised.
 
 Entries dated in a period but booked after the last export of that whole
@@ -123,7 +164,7 @@ with 9, because invoices and credit notes often have the same digits).
 The settings hold the chart (SKR03 or SKR04 in Germany, EKR in Austria) and
 one account per key: money accounts, revenue per rate and per VAT case
 (intra-community supply, export, EU services, domestic reverse charge, small
-business, exempt, German zero rate, not taxable), bad debts per rate, and one expense account per category.
+business, exempt, German zero rate, not taxable), cash discounts granted, bad debts per rate, and one expense account per category.
 "Fixed assets" (default SKR03 0490, SKR04 0690, EKR 0600) takes purchases that are in
 the asset register; their depreciation is not exported, the tax advisor books
 it from the register. Low-value assets written off at once stay on the
@@ -151,7 +192,18 @@ change the settings.
   reported as a warning (`no_tax_key`).
 - EU VAT ID of the buyer in column "EU-Mitgliedstaat u. UStID" for
   intra-community supplies and EU services.
+- Belegfeld 1 (document number) allows letters, digits and `$ & % * + - /`, at
+  most 36 characters (DATEV document 1003221). Other characters become a
+  hyphen; of a longer number the end is kept.
 - Batches are not locked (Festschreibung 0).
+
+### Check the file before you send it
+
+Eichpunkt, a German bookkeeping service, offers a free page that checks DATEV
+booking files: <https://eichpunkt.de/werkzeuge/buchungsstapel-pruefen/> (in
+German). It is an external page that does not belong to Faktura. According to
+the page, your browser reads the file itself and nothing is uploaded. It only checks the format;
+what counts is the import log in DATEV.
 
 ## RZL
 

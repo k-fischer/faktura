@@ -77,6 +77,13 @@
 				:key="'overview-' + state.companyId"
 				:companyId="state.companyId"
 				@go="go" />
+			<CustomerPage
+				v-else-if="view === 'customers' && documentId"
+				:id="documentId"
+				:key="'customer-' + documentId"
+				:companyId="state.companyId"
+				@close="go('customers')"
+				@open="(id, type) => go(viewOf(type), id, { view: 'customers', id: documentId })" />
 			<MasterDataView
 				v-else-if="view === 'customers'"
 				:key="'customers-' + state.companyId"
@@ -91,7 +98,9 @@
 				importKind="customers"
 				:importOptions="{ countryCode: currentCompany.countryCode }"
 				:rowActions="customerActions"
-				:preview="customerPreview" />
+				:preview="customerPreview"
+				:pageHref="(id) => '#/customers/' + id"
+				@open="(id) => go('customers', id)" />
 			<MasterDataView
 				v-else-if="view === 'articles'"
 				:key="'articles-' + state.companyId"
@@ -126,9 +135,9 @@
 				:smallBusiness="!!currentCompany.smallBusiness"
 				:currency="currentCompany.currency || 'EUR'"
 				:options="state.options"
-				:backLabel="cashMonth ? t('faktura', 'Cash book') : ''"
+				:backLabel="originLabel"
 				@close="back('expenses')"
-				@open="(id) => go('expenses', id, cashMonth)"
+				@open="(id) => go('expenses', id, origin)"
 				@asset="(lineId) => go('assets', lineId)"
 				@fixedCost="go('fixed-costs')" />
 			<ExpenseList
@@ -186,9 +195,9 @@
 				:companyId="state.companyId"
 				:options="state.options"
 				:smallBusiness="!!currentCompany.smallBusiness"
-				:backLabel="cashMonth ? t('faktura', 'Cash book') : ''"
+				:backLabel="originLabel"
 				@close="back(view)"
-				@open="(id, type) => go(type ? viewOf(type) : view, id)" />
+				@open="(id, type) => go(type ? viewOf(type) : view, id, origin?.view === 'customers' ? origin : null)" />
 			<RecurringList
 				v-else-if="view === 'recurring'"
 				:key="'recurring-' + state.companyId"
@@ -207,9 +216,9 @@
 				:viewer="!canEdit"
 				:owner="currentCompany.role === 'owner'"
 				:countryCode="currentCompany.countryCode"
-				:initialMonth="cashMonth"
-				@openDocument="(id, month) => go('invoices', id, month)"
-				@openExpense="(id, month) => go('expenses', id, month)" />
+				:initialMonth="origin?.month"
+				@openDocument="(id, month) => go('invoices', id, { view: 'cash-book', month })"
+				@openExpense="(id, month) => go('expenses', id, { view: 'cash-book', month })" />
 			<DirectDebits
 				v-else-if="view === 'sepa'"
 				:key="'sepa-' + state.companyId"
@@ -279,6 +288,7 @@ import VatReturnReport from './expenses/VatReturnReport.vue'
 import RecurringList from './recurring/RecurringList.vue'
 import DirectDebits from './sepa/DirectDebits.vue'
 import CompanySettings from './views/CompanySettings.vue'
+import CustomerPage from './views/CustomerPage.vue'
 import MasterDataView from './views/MasterDataView.vue'
 import OverviewView from './views/OverviewView.vue'
 import { api, errorText } from './api.js'
@@ -393,21 +403,25 @@ function fromHash() {
 	documentId.value = name !== 'settings' && id ? (id === 'new' ? 'new' : Number(id)) : null
 }
 
-/** Month of the cash book to return to after looking at an entry's invoice or expense */
-const cashMonth = ref(null)
+/**
+ * Where the open document or expense was opened from, to return there:
+ * { view: 'cash-book', month } or { view: 'customers', id }; null for its own list
+ */
+const origin = ref(null)
+const originLabel = computed(() => ({ 'cash-book': t('faktura', 'Cash book'), customers: t('faktura', 'Customer') }[origin.value?.view] ?? ''))
 
 /**
  * Navigates within the app, after the current view had the chance to save
  *
  * @param {string} name view name
  * @param {number|string|null} id document id
- * @param {string|null} fromCashBook month of the cash book the user comes from, to return there
+ * @param {object|null} from where the user comes from, see "origin"
  */
-async function go(name, id = null, fromCashBook = null) {
+async function go(name, id = null, from = null) {
 	if (!(await canLeave())) {
 		return
 	}
-	cashMonth.value = fromCashBook
+	origin.value = from
 	window.location.hash = '/' + name + (id ? '/' + id : '')
 	shown = window.location.hash
 	view.value = name
@@ -417,12 +431,13 @@ async function go(name, id = null, fromCashBook = null) {
 }
 
 /**
- * Leaves a document: to the cash book if it was opened there, else to its list
+ * Leaves a document: to the cash book or customer if it was opened there, else to its list
  *
  * @param {string} list view name
  */
 function back(list) {
-	return cashMonth.value ? go('cash-book', null, cashMonth.value) : go(list)
+	const from = origin.value
+	return from ? go(from.view, from.id ?? null, from.month ? from : null) : go(list)
 }
 
 /**
@@ -438,7 +453,7 @@ async function switchCompany(company) {
 		return
 	}
 	returnTo.hash = null
-	cashMonth.value = null
+	origin.value = null
 	if (documentId.value && !newExpense) {
 		// replaced, so that "back" does not look for the document in the new company
 		window.history.replaceState(window.history.state, '', '#/' + view.value)

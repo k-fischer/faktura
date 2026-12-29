@@ -68,12 +68,22 @@ final class UblXmlBuilderTest extends TestCase {
 		$this->assertSame('9915:ATU12345678', $this->endpoint($xml, 'AccountingSupplierParty'));
 		$this->assertSame('9930:DE123456789', $this->endpoint($xml, 'AccountingCustomerParty'));
 		$this->assertSame('AT611904300234573201', $this->value($xml, '//cac:PayeeFinancialAccount/cbc:ID'));
+		$this->assertSame('Muster IT e.U.', $this->value($xml, '//cac:PayeeFinancialAccount/cbc:Name'));
 		$this->assertSame('1650.00', $this->value($xml, '//cac:LegalMonetaryTotal/cbc:TaxExclusiveAmount'));
 		$this->assertSame('1980.00', $this->value($xml, '//cac:LegalMonetaryTotal/cbc:PayableAmount'));
 		$this->assertSame('330.00', $this->value($xml, '/*/cac:TaxTotal/cbc:TaxAmount'));
 		$this->assertSame('2026-11-01', $this->value($xml, '/*/cac:InvoicePeriod/cbc:StartDate'));
 		$this->assertSame('8', $this->value($xml, '//cac:InvoiceLine[1]/cbc:InvoicedQuantity'));
 		$this->assertSame('HUR', (string)$xml->xpath('//cac:InvoiceLine[1]/cbc:InvoicedQuantity')[0]['unitCode']);
+	}
+
+	public function testAccountHolderIsUsedForCreditTransfer(): void {
+		$data = InvoiceFixtures::invoice('invoice', [
+			'seller' => InvoiceFixtures::seller(['account_holder' => 'Anna Muster']),
+		]);
+		$xml = $this->parse($this->builder->toXml($data));
+
+		$this->assertSame('Anna Muster', $this->value($xml, '//cac:PayeeFinancialAccount/cbc:Name'));
 	}
 
 	public function testDownPaymentInvoiceIsAPrepaymentInvoiceExceptInXrechnung(): void {
@@ -160,6 +170,12 @@ final class UblXmlBuilderTest extends TestCase {
 		$xml = $this->parse($this->builder->toXml($data, UblXmlBuilder::PROFILE_XRECHNUNG));
 		$this->assertSame('EM:buchhaltung@kunde.example', $this->endpoint($xml, 'AccountingCustomerParty'));
 		$this->assertSame('urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0', $this->value($xml, '/*/cbc:CustomizationID'));
+	}
+
+	public function testAddressForInvoicesIsTheEndpoint(): void {
+		$data = InvoiceFixtures::invoice('invoice', ['buyerReference' => '04011000-12345-67', 'buyer' => InvoiceFixtures::buyer(['vat_id' => null, 'billing_email' => 'rechnungen@kunde.example'])]);
+		$xml = $this->parse($this->builder->toXml($data, UblXmlBuilder::PROFILE_XRECHNUNG));
+		$this->assertSame('EM:rechnungen@kunde.example', $this->endpoint($xml, 'AccountingCustomerParty'));
 	}
 
 	public function testXrechnungRequiresLeitwegId(): void {

@@ -21,6 +21,7 @@ use OCA\Faktura\Db\ExpenseLine;
  *   private share, deductibility and description of the checked lines. With
  *   several checked lines the new total is split in their proportion, e.g.
  *   a phone bill split into "phone" and "internet" every month.
+ * - VAT the company owed itself as the customer, unless the receipt shows VAT.
  * - Lines of an e-invoice: their amounts and rates stay; category, private
  *   share and deductibility are taken when the checked expense used one
  *   category only.
@@ -47,7 +48,24 @@ final class SupplierMemory {
 		}
 
 		$current = $suggestion['lines'] ?? [];
-		if ($guessed && count($current) <= 1) {
+		if ($checked->getVatCase() !== null) {
+			// Owed by the company last time: again, unless this receipt shows VAT. The rate is not on it.
+			$charged = array_filter($current, static fn (array $l): bool => (float)($l['vatRate'] ?? 0) !== 0.0) !== [];
+			if (isset($suggestion['vatCase']) || !$charged) {
+				$suggestion['vatCase'] = $checked->getVatCase();
+				if (count(array_unique(array_map(static fn (ExpenseLine $l): int => $l->getVatRateE6(), $lines))) === 1) {
+					foreach ($current as $i => $line) {
+						$current[$i]['vatRate'] = self::decimal($lines[0]->getVatRateE6());
+					}
+					$suggestion['lines'] = $current;
+				}
+			}
+		}
+		if ($guessed && count($current) <= 1 && ImportVat::isIn($lines)) {
+			// Duty, import VAT and fees are different every time: the lines of last time, with the amounts to fill in
+			$suggestion['lines'] = self::split($lines, null, null);
+			$suggestion['amountsAreGross'] = true;
+		} elseif ($guessed && count($current) <= 1) {
 			$total = $current[0]['amount'] ?? null;
 			$guessedRate = $current[0]['vatRate'] ?? '0';
 			$suggestion['lines'] = self::split($lines, is_string($total) ? $total : null, count($lines) === 1 && $guessedRate !== '0' ? $guessedRate : null);
@@ -101,7 +119,7 @@ final class SupplierMemory {
 				'description' => (string)($line->getDescription() ?? ''),
 				'privatePercent' => self::decimal($line->getPrivatePercentE6()),
 				'deductible' => $line->getDeductible() ?? true,
-			];
+			] + ($line->getImportVat() !== null ? ['importVat' => $line->getImportVat()] : []);
 		}
 		return $out;
 	}
