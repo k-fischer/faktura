@@ -103,6 +103,32 @@ test('write, finalize and get paid for an invoice', async ({ page }) => {
 	await expect(payment).toBeVisible()
 })
 
+test('enter an invoice from another program', async ({ page }) => {
+	await open(page, 'invoices')
+	await page.getByRole('button', { name: 'Neue Rechnung' }).first().click()
+	await expect(page).toHaveURL(/#\/invoices\/\d+/)
+	await page.getByRole('combobox', { name: 'Kunde *' }).click()
+	await page.getByRole('option', { name: 'Kunde GmbH' }).click()
+	await page.getByText('Aus einem anderen Programm').click()
+	await page.getByRole('textbox', { name: 'Nummer der Originalrechnung' }).fill('ALT-77')
+	await page.getByRole('textbox', { name: 'Datum', exact: true }).fill(new Date().toISOString().slice(0, 10))
+	await page.getByRole('textbox', { name: 'Beschreibung Zeile 1' }).fill('Beratung')
+	await page.getByRole('textbox', { name: 'Einzelpreis Zeile 1' }).fill('100')
+
+	const original = page.getByRole('region', { name: 'Original-PDF' })
+	await original.locator('input[type="file"]').setInputFiles({ name: 'alte Rechnung.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 original') })
+	await expect(original).toContainText('alte Rechnung.pdf')
+
+	await page.getByRole('button', { name: 'Festschreiben', exact: true }).click()
+	const confirm = page.getByRole('dialog', { name: 'Beleg festschreiben?' })
+	await expect(confirm).toContainText('Die Rechnung behält ihre Nummer ALT-77.')
+	await confirm.getByRole('button', { name: 'Festschreiben' }).click()
+	await expect(page.getByRole('heading', { name: 'Rechnung ALT-77' })).toBeVisible()
+	const pdf = await page.request.get(await page.getByRole('link', { name: 'Original-PDF öffnen' }).getAttribute('href'))
+	expect((await pdf.body()).toString()).toBe('%PDF-1.4 original')
+	await expect(page.getByRole('button', { name: 'Zahlung erfassen' })).toBeVisible()
+})
+
 test('book an expense', async ({ page }) => {
 	await open(page, 'expenses')
 	await page.getByRole('button', { name: 'Neue Ausgabe' }).click()

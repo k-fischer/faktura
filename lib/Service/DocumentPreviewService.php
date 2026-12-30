@@ -22,6 +22,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
  * Drafts and quotes are rendered on the fly from current master data, with
  * "DRAFT" instead of a number. Finalized documents are rendered from their
  * frozen data; the archived file is the one written by DocumentExportService.
+ * Invoices from another program show their original PDF.
  */
 class DocumentPreviewService {
 	public function __construct(
@@ -32,6 +33,7 @@ class DocumentPreviewService {
 		private InvoiceDataFactory $dataFactory,
 		private InvoicePdfRenderer $renderer,
 		private DesignService $design,
+		private ExternalInvoices $external,
 	) {
 	}
 
@@ -40,6 +42,10 @@ class DocumentPreviewService {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Document $document */
 		$document = $this->documents->findInCompany($companyId, $id);
+		if ($document->getExternal()) {
+			$original = $this->external->original($document);
+			return ['pdf' => $original->getContent(), 'filename' => $original->getName()];
+		}
 		$language = $document->getLanguage() ?: 'de';
 
 		if ($document->getStatus() === 'final') {

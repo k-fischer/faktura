@@ -55,6 +55,9 @@ class NumberRangeService {
 	/** Without a legal need for gapless numbers, so numbers may be skipped at any time */
 	private const MAY_SKIP = ['quote', 'order_confirmation', 'delivery_note', self::TYPE_CUSTOMER];
 
+	/** Numbers that can also be typed in */
+	private const TYPED_IN = ['invoice', self::TYPE_CUSTOMER];
+
 	private const MAX_NEXT = 99_999_999;
 
 	/** type => table and columns that hold the assigned numbers */
@@ -97,9 +100,33 @@ class NumberRangeService {
 
 		do {
 			$number = $pattern->format($this->increment($range->getId()), $date);
-			// A customer number may have come with an import or been typed by hand
-		} while ($documentType === self::TYPE_CUSTOMER && $this->isAssigned($companyId, $documentType, $number));
+			// It may have come with an import or been typed by hand: a customer number, or that of an
+			// invoice from another program. Then it exists already, so there is no gap.
+		} while (in_array($documentType, self::TYPED_IN, true) && $this->isAssigned($companyId, $documentType, $number));
 		return $number;
+	}
+
+	/**
+	 * The next number of the company, if the given one fits its pattern and is
+	 * not below it, while the counter can still be set: the numbers in between
+	 * may have been issued with another program. Null if there is nothing to do.
+	 */
+	public function unstartedBelow(int $companyId, string $documentType, string $number, DateTimeInterface $today): ?string {
+		$find = function (int $year) use ($companyId, $documentType): ?NumberRange {
+			try {
+				return $this->mapper->findRange($companyId, $documentType, $year);
+			} catch (DoesNotExistException) {
+				return null;
+			}
+		};
+		$pattern = new NumberPattern($find(0)?->getPattern() ?? self::DEFAULT_PATTERNS[$documentType]);
+		$parsed = $pattern->parse($number);
+		if ($parsed === null || ($pattern->usesYearlyReset() && $parsed[0] !== (int)$today->format('Y'))) {
+			return null;
+		}
+		$range = $find($parsed[0]);
+		$next = $range?->getNextValue() ?? 1;
+		return $next > ($range?->getFirstValue() ?? 1) || $parsed[1] < $next ? null : $pattern->format($next, $today);
 	}
 
 	/** Whether the numbers of a type start again every year. */
@@ -256,7 +283,8 @@ class NumberRangeService {
 				$range->setNextValue($next);
 				$this->mapper->update($range);
 			}
-			if ($this->isAssigned($companyId, $type, $pattern->format($range->getNextValue(), $date))) {
+			// next() skips the numbers of invoices from another program, but nobody should choose one
+			if ($this->isAssigned($companyId, $type, $pattern->format($range->getNextValue(), $date), $range->getNextValue() !== $old)) {
 				$errors[$type . '.next'] = 'This number is already in use';
 			}
 		}
@@ -288,7 +316,8 @@ class NumberRangeService {
 		return $this->mapper->findRange($companyId, $type, $pattern->usesYearlyReset() ? (int)$date->format('Y') : 0);
 	}
 
-	private function isAssigned(int $companyId, string $type, string $number): bool {
+	/** @param bool $external also as the number of an invoice from another program */
+	private function isAssigned(int $companyId, string $type, string $number, bool $external = true): bool {
 		[$table, $column] = self::NUMBERED[$type] ?? ['faktura_documents', 'number'];
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('id')
@@ -298,6 +327,9 @@ class NumberRangeService {
 			->setMaxResults(1);
 		if ($table === 'faktura_documents') {
 			$qb->andWhere($qb->expr()->eq('type', $qb->createNamedParameter($type)));
+			if (!$external) {
+				$qb->andWhere($qb->expr()->orX($qb->expr()->isNull('external'), $qb->expr()->eq('external', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL))));
+			}
 		}
 		$result = $qb->executeQuery();
 		$found = $result->fetchOne() !== false;

@@ -40,6 +40,9 @@ class UblExporter {
 		if (!in_array($document->getType(), ['invoice', 'credit_note'], true)) {
 			throw new EInvoiceException('not_invoice', 'Only invoices and corrections can be exported as e-invoice.');
 		}
+		if ($document->getExternal()) {
+			throw new EInvoiceException('external', 'Faktura has no e-invoice for an invoice from another program.');
+		}
 		return $this->builder->toXml($this->dataFactory->fromDocument($document), $profile);
 	}
 

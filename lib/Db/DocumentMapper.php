@@ -30,6 +30,21 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $count;
 	}
 
+	/** Whether a document of this type has the number. */
+	public function isNumberUsed(int $companyId, string $type, string $number): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter($type)))
+			->andWhere($qb->expr()->eq('number', $qb->createNamedParameter($number)))
+			->setMaxResults(1);
+		$result = $qb->executeQuery();
+		$found = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $found;
+	}
+
 	/** Whether a document of any company has this file as its PDF or e-invoice. */
 	public function hasFile(int $fileId): bool {
 		$qb = $this->db->getQueryBuilder();
@@ -38,6 +53,7 @@ class DocumentMapper extends CompanyScopedMapper {
 			->where($qb->expr()->orX(
 				$qb->expr()->eq('pdf_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)),
 				$qb->expr()->eq('xml_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)),
+				$qb->expr()->eq('external_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)),
 			))
 			->setMaxResults(1);
 		$result = $qb->executeQuery();
@@ -274,7 +290,7 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $days;
 	}
 
-	/** The issued document of a type with the latest date, of one year or of all. */
+	/** The document of a type issued here with the latest date, of one year or of all. */
 	public function findLatestIssued(int $companyId, string $type, ?int $year): ?Document {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')
@@ -282,6 +298,8 @@ class DocumentMapper extends CompanyScopedMapper {
 			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter($type)))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			// Those of another program have numbers of their own
+			->andWhere($qb->expr()->orX($qb->expr()->isNull('external'), $qb->expr()->eq('external', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL))))
 			->orderBy('issue_date', 'DESC')->addOrderBy('id', 'DESC')
 			->setMaxResults(1);
 		if ($year !== null) {

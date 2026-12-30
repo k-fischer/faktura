@@ -19,12 +19,14 @@ use OCA\Faktura\Export\EbInterface\EbInterfaceExporter;
 use OCA\Faktura\Export\Ubl\UblExporter;
 use OCA\Faktura\Mail\ExtraAttachments;
 use OCA\Faktura\Money\ScaledDecimal;
+use OCA\Faktura\Service\CompanyAccess;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentFinalizer;
 use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DownPayments;
+use OCA\Faktura\Service\ExternalInvoices;
 use OCA\Faktura\Service\SmallBusinessMonitor;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -57,6 +59,8 @@ class DocumentController extends Controller {
 		private UblExporter $ubl,
 		private CustomerMapper $customers,
 		private ExtraAttachments $extra,
+		private ExternalInvoices $external,
+		private CompanyAccess $access,
 		private IUserSession $session,
 		private LoggerInterface $logger,
 	) {
@@ -155,6 +159,32 @@ class DocumentController extends Controller {
 		});
 	}
 
+	/** The original PDF of an invoice from another program, as form data with "file" and "revision". */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/original')]
+	public function uploadOriginal(int $companyId, int $id, ?string $revision = null): Response {
+		return $this->handle(function () use ($companyId, $id, $revision): array {
+			$this->access->requireEditor($this->userId(), $companyId);
+			$file = $this->request->getUploadedFile('file');
+			$error = is_array($file) ? ($file['error'] ?? UPLOAD_ERR_NO_FILE) : UPLOAD_ERR_NO_FILE;
+			if ($error !== UPLOAD_ERR_OK || !is_uploaded_file((string)$file['tmp_name'])) {
+				// PHP drops the whole form when it is larger than post_max_size
+				throw new ValidationException(['file' => 'The file did not arrive. It may be too large.']);
+			}
+			$this->external->upload($this->userId(), $companyId, $id, (string)$file['name'], (string)file_get_contents((string)$file['tmp_name']), $revision);
+			return $this->full($companyId, $id);
+		});
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/companies/{companyId}/documents/{id}/original')]
+	public function removeOriginal(int $companyId, int $id, ?string $revision = null): Response {
+		return $this->handle(function () use ($companyId, $id, $revision): array {
+			$this->external->remove($this->userId(), $companyId, $id, $revision);
+			return $this->full($companyId, $id);
+		});
+	}
+
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/status')]
 	public function status(int $companyId, int $id, string $status): Response {
@@ -240,7 +270,8 @@ class DocumentController extends Controller {
 		return $this->handle(function () use ($companyId, $id): Response {
 			// get() checks that the user is a member of the company; export() does not
 			$this->documents->get($this->userId(), $companyId, $id);
-			$file = $this->export->export($companyId, $id, $this->userId())['xml'];
+			$file = $this->export->export($companyId, $id, $this->userId())['xml']
+				?? throw new EInvoiceException('external', 'Faktura has no e-invoice for an invoice from another program.');
 			return self::fileResponse($file->getContent(), $file->getName(), 'application/xml', true);
 		});
 	}
@@ -298,6 +329,7 @@ class DocumentController extends Controller {
 		return self::presentFull($data) + [
 			'openDownPayments' => $this->downPayments->notDeducted($data['document']),
 			'directDebit' => $this->documents->collectedByDirectDebit($data['document']),
+			'externalNotes' => $this->external->notes($data['document']),
 		];
 	}
 

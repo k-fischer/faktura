@@ -395,7 +395,8 @@ class DocumentTools implements ToolProvider {
 		$number = (string)$document->getNumber();
 		[$name, $xml] = match ($format) {
 			'cii' => (function () use ($companyId, $id, $userId): array {
-				$file = $this->export->export($companyId, $id, $userId)['xml'];
+				$file = $this->export->export($companyId, $id, $userId)['xml']
+					?? throw new EInvoiceException('external', 'Faktura has no e-invoice for an invoice from another program.');
 				return [$file->getName(), $file->getContent()];
 			})(),
 			'ebinterface' => [EbInterfaceExporter::fileName($number), $this->ebInterface->export($companyId, $id)],

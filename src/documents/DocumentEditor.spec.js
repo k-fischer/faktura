@@ -15,7 +15,7 @@ vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() 
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		documents: { get: vi.fn(), downPayment: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), smallBusinessChecked: vi.fn(() => Promise.resolve({})), pdfUrl: () => '/pdf', xmlUrl: () => '/xml' },
+		documents: { get: vi.fn(), downPayment: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), uploadOriginal: vi.fn(), removeOriginal: vi.fn(), smallBusinessChecked: vi.fn(() => Promise.resolve({})), pdfUrl: () => '/pdf', xmlUrl: () => '/xml' },
 		customers: { list: vi.fn(() => Promise.resolve([])), create: vi.fn() },
 		articles: { list: vi.fn(() => Promise.resolve([])) },
 	},
@@ -441,5 +441,59 @@ describe('DocumentEditor', () => {
 		}
 		expect(await texts({ kind: 'discount', discount: 2380, refund: 116620 })).toContain('that is what was received')
 		expect(await texts({ kind: 'discount', discount: 2380, refund: 119000 })).toContain('please lower their prices first')
+	})
+
+	it('takes an invoice from another program with its number and PDF', async () => {
+		await open({ external: true, externalNumber: '', customerId: 3 })
+		expect(wrapper.find('input.doc__title').exists()).toBe(false)
+		expect(wrapper.text()).toContain('The invoice the customer received.')
+		expect(wrapper.text()).not.toContain('Open original PDF')
+
+		await wrapper.findAll('input').find((i) => i.element.closest('.doc__number')).setValue('ALT-77')
+		api.documents.uploadOriginal.mockResolvedValue(draft({ external: true, externalNumber: 'ALT-77', customerId: 3, externalFileId: 9, externalFileName: 'alt.pdf', revision: 'r9' }))
+		const file = new File(['%PDF-'], 'alt.pdf', { type: 'application/pdf' })
+		const input = wrapper.find('.original input[type="file"]')
+		Object.defineProperty(input.element, 'files', { value: [file] })
+		await input.trigger('change')
+		await flushPromises()
+		// Number and switch are saved before the file is sent
+		expect(api.documents.update.mock.calls[0][2]).toMatchObject({ external: true, externalNumber: 'ALT-77' })
+		expect(api.documents.uploadOriginal).toHaveBeenCalledWith(1, 5, file, 'r1+')
+		expect(wrapper.find('.original').text()).toContain('alt.pdf')
+		expect(wrapper.text()).toContain('Open original PDF')
+
+		api.documents.removeOriginal.mockResolvedValue(draft({ external: true, externalNumber: 'ALT-77', customerId: 3, revision: 'r10' }))
+		await click('Remove')
+		expect(api.documents.removeOriginal).toHaveBeenCalledWith(1, 5, 'r9')
+		expect(wrapper.find('.original').text()).not.toContain('alt.pdf')
+	})
+
+	it('says why the original PDF was refused', async () => {
+		await open({ external: true, externalNumber: 'ALT-77' })
+		api.documents.uploadOriginal.mockRejectedValue(new ApiError('', 422, 'validation', { file: 'Please choose a PDF file' }))
+		const input = wrapper.find('.original input[type="file"]')
+		Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'x.txt')] })
+		await input.trigger('change')
+		await flushPromises()
+		expect(wrapper.find('.original [role="alert"]').text()).toBe('Please choose a PDF file')
+	})
+
+	it('names the month whose VAT return may be filed already', async () => {
+		const notes = { vatMonth: '2026-11', vatWhenPaid: false, nextNumber: null }
+		await open({ external: true, externalNumber: 'ALT-77', externalNotes: notes })
+		expect(wrapper.text()).toContain('The turnover counts in November 2026.')
+		wrapper.unmount()
+		await open({ external: true, externalNumber: 'ALT-77', externalNotes: { ...notes, vatWhenPaid: true } })
+		expect(wrapper.text()).toContain('The VAT counts in the month in which the invoice is paid.')
+		wrapper.unmount()
+		await open()
+		expect(wrapper.text()).not.toContain('VAT return')
+	})
+
+	it('offers no e-invoice for a finalized invoice from another program', async () => {
+		await open({ status: 'final', number: 'ALT-77', external: true, countryCode: 'AT' })
+		expect(wrapper.text()).toContain('From another program')
+		expect(wrapper.text()).toContain('Open original PDF')
+		expect(wrapper.html()).not.toContain('/xml')
 	})
 })

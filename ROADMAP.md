@@ -56,6 +56,7 @@ Not required for 1.0: BMD export, the German 1 % rule for company cars, ebInterf
 - [x] New default layout "Klar" and option "Akzent": DIN 5008 letterhead with name or logo, payment box with EPC QR code, four footer columns, embedded Lato font, page numbers, draft watermark; settings for font, tagline, QR code, fold marks
 - [x] Settings "Numbers and texts": pattern and start of the number ranges, default payment terms, validity of quotes, default texts for documents and e-mails
 - [x] Copy invoices and quotes, new customers directly in the document, quotes with "Valid until"
+- [x] Invoices from another program: entered with their own number and the original PDF, for payments, open items and reports
 - [x] A page per customer: contact details, open amounts, turnover and all documents in one list
 - [x] Order confirmations and delivery notes, from a quote or on their own, invoice from both
 - [x] Down payment and final invoices (type code 386, ebInterface `InvoiceForAdvancePayment`), VAT on payment, deduction per VAT rate

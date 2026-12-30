@@ -102,6 +102,16 @@ use OCP\AppFramework\Db\Entity;
  * @method void setPdfFileId(?int $pdfFileId)
  * @method ?int getXmlFileId()
  * @method void setXmlFileId(?int $xmlFileId)
+ * @method ?bool getExternal() issued with another program, see ExternalInvoices
+ * @method void setExternal(?bool $external)
+ * @method ?string getExternalNumber() number typed in; becomes the number when it is finalized
+ * @method void setExternalNumber(?string $externalNumber)
+ * @method ?int getExternalFileId() uploaded original PDF, until it is archived as pdfFileId
+ * @method void setExternalFileId(?int $externalFileId)
+ * @method ?string getExternalFileName()
+ * @method void setExternalFileName(?string $externalFileName)
+ * @method ?string getExternalSha256() of the original PDF
+ * @method void setExternalSha256(?string $externalSha256)
  * @method ?string getCreatedBy()
  * @method void setCreatedBy(?string $createdBy)
  * @method int getCreatedAt()
@@ -158,6 +168,11 @@ class Document extends Entity implements \JsonSerializable {
 	protected ?bool $dunningBlocked = false;
 	protected ?int $sentAt = null;
 	protected ?string $sentTo = null;
+	protected ?bool $external = false;
+	protected ?string $externalNumber = null;
+	protected ?int $externalFileId = null;
+	protected ?string $externalFileName = null;
+	protected ?string $externalSha256 = null;
 	protected ?string $createdBy = null;
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
@@ -208,6 +223,11 @@ class Document extends Entity implements \JsonSerializable {
 		$this->addType('dunningBlocked', 'boolean');
 		$this->addType('sentAt', 'integer');
 		$this->addType('sentTo', 'string');
+		$this->addType('external', 'boolean');
+		$this->addType('externalNumber', 'string');
+		$this->addType('externalFileId', 'integer');
+		$this->addType('externalFileName', 'string');
+		$this->addType('externalSha256', 'string');
 		$this->addType('createdBy', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');

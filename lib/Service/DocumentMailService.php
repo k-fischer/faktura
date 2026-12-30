@@ -294,7 +294,7 @@ class DocumentMailService {
 	}
 
 	private function isXrechnung(Document $document, InvoiceData $data): bool {
-		return $document->getStatus() === 'final' && $data->needsXrechnung();
+		return $document->getStatus() === 'final' && !$document->getExternal() && $data->needsXrechnung();
 	}
 
 	/** @return list<string> */
@@ -321,7 +321,7 @@ class DocumentMailService {
 		}
 		$files = $this->export->exportUnchanged($companyId, (int)$document->getId(), $userId);
 		$list = [['name' => $files['pdf']->getName(), 'content' => $files['pdf']->getContent(), 'mime' => 'application/pdf']];
-		if (str_ends_with($files['xml']->getName(), '-xrechnung.xml')) {
+		if ($files['xml'] !== null && str_ends_with($files['xml']->getName(), '-xrechnung.xml')) {
 			$list[] = ['name' => $files['xml']->getName(), 'content' => $files['xml']->getContent(), 'mime' => 'application/xml'];
 		}
 		return $list;

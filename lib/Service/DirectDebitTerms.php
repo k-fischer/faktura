@@ -33,6 +33,10 @@ class DirectDebitTerms {
 	 * @return ?array{mandate_reference: string, debtor_iban: string, debtor_name: string, scheme: string, creditor_id: string, collection_date: ?string}
 	 */
 	public function forDocument(Company $company, ?Customer $customer, Document $document): ?array {
+		if ($document->getExternal() && $document->getPaymentMeans() !== 'direct_debit') {
+			// The customer was not told about a collection on the original, so only if the user asks for it
+			return null;
+		}
 		$creditorId = (string)$company->getSepaCreditorId();
 		if ($document->getType() !== 'invoice' || $document->getPaymentMeans() === 'transfer' || $document->getCurrency() !== 'EUR' || $customer === null
 			|| (string)$company->getIban() === '' || $creditorId === '' || !CreditorIdentifier::isValid($creditorId)) {
