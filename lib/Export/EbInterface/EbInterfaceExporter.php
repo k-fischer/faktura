@@ -36,6 +36,9 @@ class EbInterfaceExporter {
 	 */
 	public function export(int $companyId, int $documentId): string {
 		$document = $this->documents->findInCompany($companyId, $documentId);
+		if ($document->getExternal()) {
+			throw new EInvoiceException('external', 'Faktura has no e-invoice for an invoice from another program.');
+		}
 		$referenced = null;
 		if ($document->getReferencedDocumentId() !== null) {
 			try {

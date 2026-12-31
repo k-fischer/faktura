@@ -56,6 +56,14 @@ export function formatDate(date) {
 	return new Intl.DateTimeFormat(getCanonicalLocale(), { dateStyle: 'medium', timeZone: 'UTC' }).format(Date.UTC(y, m - 1, d))
 }
 
+/**
+ * @param {string} month YYYY-MM
+ * @return {string} e.g. "November 2026"
+ */
+export function formatMonth(month) {
+	return new Date(month + '-01T00:00:00').toLocaleDateString(getCanonicalLocale(), { month: 'long', year: 'numeric' })
+}
+
 /** @param {number} seconds Unix time */
 export function localDay(seconds) {
 	const d = new Date(seconds * 1000)
@@ -172,6 +180,9 @@ export function missingDataText(keys, purpose = 'finalize') {
 		'buyer.country_code': t('faktura', 'country of the customer'),
 		'buyer.email': t('faktura', 'e-mail of the customer'),
 		'document.buyer_reference': t('faktura', 'buyer reference / Leitweg-ID'),
+		'document.external_number': t('faktura', 'number of the original invoice'),
+		'document.issue_date': t('faktura', 'date of the original invoice'),
+		'document.external_file': t('faktura', 'original PDF'),
 		'seller.peppol_id': t('faktura', 'Peppol ID of your company (or a VAT ID it can be derived from)'),
 		'buyer.peppol_id': t('faktura', 'Peppol ID of the customer (or a VAT ID it can be derived from)'),
 	}

@@ -38,6 +38,8 @@ use OCP\IDBConnection;
  * computing the content hash and writing the audit entry. Either all of it
  * is committed or nothing is, so a failure never consumes a number.
  *
+ * An invoice from another program keeps its number, see ExternalInvoices.
+ *
  * After finalization the document content must not change anymore
  * (BAO § 131, GoBD); corrections are made with a credit note.
  *
@@ -77,10 +79,13 @@ class DocumentFinalizer {
 		$document = $this->documents->findInCompany($companyId, $documentId);
 		$draftDate = $document->getIssueDate();
 		$issueDate = $this->issueDate($document);
-		// Outside the transaction, see NumberRangeService::prepare()
-		$this->numberRanges->prepare($companyId, $document->getType(), $issueDate);
+		$external = (bool)$document->getExternal();
+		if (!$external) {
+			// Outside the transaction, see NumberRangeService::prepare()
+			$this->numberRanges->prepare($companyId, $document->getType(), $issueDate);
+		}
 
-		return $this->atomic(function () use ($companyId, $documentId, $userId, $issueDate, $draftDate, $revision): Document {
+		return $this->atomic(function () use ($companyId, $documentId, $userId, $issueDate, $draftDate, $external, $revision): Document {
 			// Lock before reading: another request may be finalizing, changing
 			// or deleting the same draft
 			$this->audit->lock($companyId);
@@ -92,11 +97,14 @@ class DocumentFinalizer {
 			$lines = $this->lines->findByDocument($companyId, $documentId);
 			self::assertRevision($document, $lines, $revision);
 			$draftRevision = self::revision($document, $lines);
-			if ($document->getIssueDate() !== $draftDate) {
+			if ($document->getIssueDate() !== $draftDate || (bool)$document->getExternal() !== $external) {
 				// The number range was prepared for the other date
 				throw self::changed();
 			}
 			$this->validateLines($document, $lines);
+			if ($external) {
+				ExternalInvoices::assertComplete($document, $this->documents);
+			}
 
 			$vat = $this->recalculate($document, $lines);
 			// Credit notes are exported as UNTDID 1001 type 381 with positive
@@ -126,7 +134,19 @@ class DocumentFinalizer {
 				$document->setDiscountDays(null);
 			}
 			$document->setCustomerSnapshot(CanonicalJson::encode(self::customerSnapshot($customer, $directDebit)));
-			$document->setNumber($this->numberRanges->next($companyId, $document->getType(), $issueDate));
+			if ($external) {
+				$document->setNumber($document->getExternalNumber());
+				if ($document->getDueDate() < LocalDate::today($this->time)) {
+					// It may have been reminded already, or paid and the payment is still to be entered
+					$document->setDunningBlocked(true);
+				}
+			} else {
+				$document->setNumber($this->numberRanges->next($companyId, $document->getType(), $issueDate));
+				$document->setExternalNumber(null);
+				$document->setExternalFileId(null);
+				$document->setExternalFileName(null);
+				$document->setExternalSha256(null);
+			}
 			$document->setStatus('final');
 			$document->setFinalizedAt($now);
 			$document->setFinalizedBy($userId);
@@ -144,7 +164,7 @@ class DocumentFinalizer {
 				'gross_total' => $document->getGrossTotal(),
 				'content_hash' => $document->getContentHash(),
 				'revision' => $draftRevision,
-			]);
+			] + ($external ? ['external_sha256' => $document->getExternalSha256()] : []));
 			// A correction settles (part of) the corrected invoice
 			return $document->getType() === 'credit_note' ? $this->payments->recalculate($companyId, $documentId) : $document;
 		}, $this->db);
@@ -445,6 +465,7 @@ class DocumentFinalizer {
 			// Only when set, so that hashes of older documents stay reproducible
 			...($d->getDiscountPercentE6() !== null ? ['discount_percent_e6' => $d->getDiscountPercentE6(), 'discount_days' => $d->getDiscountDays()] : []),
 			...($d->getPrepayment() ? ['prepayment' => true] : []),
+			...($d->getExternal() ? ['external_sha256' => $d->getExternalSha256()] : []),
 			'company' => json_decode((string)$d->getCompanySnapshot(), true),
 			'customer' => json_decode((string)$d->getCustomerSnapshot(), true),
 			'net_total' => $d->getNetTotal(), 'tax_total' => $d->getTaxTotal(), 'gross_total' => $d->getGrossTotal(),

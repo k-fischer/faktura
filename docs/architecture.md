@@ -33,7 +33,7 @@ All tables are prefixed `faktura_`.
 | `articles` | Name, unit (UN/ECE Rec 20), unit price (`_e6`), VAT rate key |
 | `vehicles` | Licence plate (once per company), name; expense lines keep a copy of the plate |
 | `number_ranges` | Per document type and year: pattern (e.g. `RE-{YYYY}-{NNNN}`), first and next value. The first value of invoices, corrections and expenses can be set only until a number was assigned |
-| `documents` | Quotes, order confirmations, delivery notes, invoices and correction documents (`type`), `source_document_id` (made from), `prepayment` (down payment invoice), cash discount, `written_off` (uncollectible), status, number, customer and company snapshots (JSON) frozen at finalization, totals in cents, `referenced_document_id`, `content_hash`, file ids of PDF and XML |
+| `documents` | Quotes, order confirmations, delivery notes, invoices and correction documents (`type`), `source_document_id` (made from), `prepayment` (down payment invoice), cash discount, `written_off` (uncollectible), status, number, customer and company snapshots (JSON) frozen at finalization, totals in cents, `referenced_document_id`, `content_hash`, file ids of PDF and XML, `external*` (issued with another program) |
 | `document_lines` | Position, quantity, unit, unit price, discount, VAT category and rate (all `_e6`), net amount in cents |
 | `document_taxes` | VAT breakdown per category and rate |
 | `audit_log` | Who, when, what, payload, hash of the previous entry |
@@ -64,6 +64,17 @@ the same dialog: a cash discount taken on the corrected invoice.
 5. compute the SHA-256 content hash,
 6. append an audit entry,
 7. for a credit note: update the payment status of the corrected invoice.
+
+Invoices from another program (`external`, see `ExternalInvoices`) skip step 4:
+the number typed in becomes the number, and the number range stays as it is. It
+skips such a number if it gets there. Before finalizing, only the number, the
+date and the original PDF are checked, because the invoice was issued already.
+Its PDF is what the customer received: until then it waits in
+`Rechnungen/Entwürfe`, afterwards it is stored under the number like any other,
+and there is no e-invoice. Its SHA-256 is part of the content hash. If it is
+overdue already, automatic reminders are switched off for it. Payments, VAT
+return and booking export treat it like every other invoice; a correction is a
+normal document with a number of the company.
 
 Everything that checks a document before writing it (saving and deleting drafts,
 quote status, payments, reminders, export, sending) takes the same lock first,

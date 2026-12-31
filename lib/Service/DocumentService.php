@@ -83,6 +83,7 @@ class DocumentService {
 		private PaymentService $payments,
 		private DirectDebitTerms $directDebitTerms,
 		private ArticleMapper $articles,
+		private ExternalInvoices $external,
 	) {
 	}
 
@@ -182,7 +183,7 @@ class DocumentService {
 	/** Drafts may be deleted; they never had a number. */
 	public function delete(string $userId, int $companyId, int $id, ?string $revision = null): void {
 		$this->access->requireEditor($userId, $companyId);
-		$this->atomic(function () use ($userId, $companyId, $id, $revision): void {
+		$fileId = $this->atomic(function () use ($userId, $companyId, $id, $revision): ?int {
 			$document = $this->lockedDraft($companyId, $id, $revision);
 			if ($document->getStatus() === 'template') {
 				throw new FinalizationException('template', 'This is the template of a recurring invoice. Delete the schedule instead.');
@@ -191,13 +192,21 @@ class DocumentService {
 			$this->taxes->deleteByDocument($companyId, $id);
 			$this->documents->delete($document);
 			$this->audit->record($companyId, $userId, 'document', $id, 'delete', ['type' => $document->getType()]);
+			return $document->getExternalFileId();
 		}, $this->db);
+		$this->external->discard($companyId, $fileId);
 	}
 
 	public function finalize(string $userId, int $companyId, int $id, ?string $revision = null): Document {
 		$this->access->requireEditor($userId, $companyId);
 		$this->preflight($companyId, $id);
-		return $this->finalizer->finalize($companyId, $id, $userId, $revision);
+		$fileId = $this->documents->findInCompany($companyId, $id)->getExternalFileId();
+		$document = $this->finalizer->finalize($companyId, $id, $userId, $revision);
+		if (!$document->getExternal()) {
+			// Uploaded before the user decided otherwise
+			$this->external->discard($companyId, $fileId);
+		}
+		return $document;
 	}
 
 	/** @throws FinalizationException reason "changed" if the document was not finalized from this revision */
@@ -277,7 +286,12 @@ class DocumentService {
 		$notes = [];
 		if ($date > $today) {
 			$notes[] = ['kind' => 'future', 'date' => $date];
-		} elseif (substr($date, 0, 4) !== substr($today, 0, 4)) {
+		}
+		if ($document->getExternal()) {
+			// Usually an old one, with a number of its own
+			return $notes;
+		}
+		if ($date <= $today && substr($date, 0, 4) !== substr($today, 0, 4)) {
 			$notes[] = ['kind' => 'year', 'date' => $date];
 		}
 		$latest = $this->documents->findLatestIssued($companyId, $document->getType(),
@@ -311,6 +325,18 @@ class DocumentService {
 		}
 		if ($customer === null) {
 			throw new FinalizationException('customer', 'The document has no customer.');
+		}
+		if ($document->getExternal()) {
+			// It was issued long ago: nothing about its content can be demanded any more
+			ExternalInvoices::assertComplete($document, $this->documents);
+			try {
+				$this->external->original($document);
+			} catch (EInvoiceException $e) {
+				throw new FinalizationException($e->reason, $e->getMessage());
+			}
+			$this->finalizer->assertConsistent($company, $document);
+			$this->downPayments->assertDeductible($document, $this->lines->findByDocument($companyId, $id));
+			return;
 		}
 		try {
 			$data = $this->invoiceData->fromDraft($document, $company, $customer, 'PREFLIGHT');
@@ -561,6 +587,10 @@ class DocumentService {
 		$d->setDiscountDays(($percent ?? 0) > 0 ? $days : null);
 		$d->setPaymentMeans($d->getType() === 'invoice' ? $v->oneOf('paymentMeans', self::PAYMENT_MEANS) : null);
 		$d->setReferencedDocumentId($d->getType() === 'credit_note' ? $v->int('referencedDocumentId', 1) : null);
+		if ($v->has('external') && $d->getType() === 'invoice' && $d->getStatus() === 'draft') {
+			$d->setExternal($v->bool('external'));
+			$d->setExternalNumber($v->string('externalNumber', false, 64));
+		}
 		$corrected = $this->correctedInvoice($d);
 		// A correction takes back what the invoice charged, whatever applies today
 		$d->setSmallBusiness($corrected !== null ? (bool)$corrected->getSmallBusiness() : $this->finalizer->isSmallBusiness($company, $d));

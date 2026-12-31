@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-31
+
+### Added
+- Invoices: enter an invoice from another program with its number and original PDF (#322)
+
 ## [0.15.0] - 2026-12-29
 
 **Please note when updating**

@@ -13,11 +13,15 @@
 			:saveState="doc && editable ? saveState : ''"
 			@back="$emit('close')">
 			<template v-if="doc && editable">
-				<NcButton variant="tertiary" :disabled="busy" @click="preview">
+				<NcButton
+					v-if="!form.external || doc.externalFileId"
+					variant="tertiary"
+					:disabled="busy"
+					@click="preview">
 					<template #icon>
 						<NcIconSvgWrapper :path="mdiFilePdfBox" />
 					</template>
-					{{ t('faktura', 'Preview PDF') }}
+					{{ form.external ? t('faktura', 'Open original PDF') : t('faktura', 'Preview PDF') }}
 				</NcButton>
 				<NcButton
 					class="editor__save"
@@ -133,6 +137,7 @@
 						</strong>
 						<strong v-else-if="doc.type !== 'delivery_note'" class="docview__amount">{{ money(doc.grossTotal) }}</strong>
 						<span class="badge" :class="'badge--' + rowStatus.key">{{ rowStatus.label }}</span>
+						<span v-if="doc.external" class="chip">{{ t('faktura', 'From another program') }}</span>
 						<span class="docview__customer">{{ customerName }}</span>
 						<span v-if="madeFrom" class="docview__customer">
 							{{ t('faktura', 'Created from') }}
@@ -176,16 +181,16 @@
 						<h3>{{ t('faktura', 'Files') }}</h3>
 						<ul>
 							<li>
-								<a :href="api.documents.pdfUrl(companyId, doc.id)" target="_blank">{{ t('faktura', 'Open PDF') }}</a>
-								<span v-if="doc.status === 'final'" class="muted"> · {{ t('faktura', 'with embedded e-invoice') }}</span>
+								<a :href="api.documents.pdfUrl(companyId, doc.id)" target="_blank">{{ doc.external ? t('faktura', 'Open original PDF') : t('faktura', 'Open PDF') }}</a>
+								<span v-if="hasEInvoice" class="muted"> · {{ t('faktura', 'with embedded e-invoice') }}</span>
 							</li>
-							<li v-if="doc.status === 'final'">
+							<li v-if="hasEInvoice">
 								<a :href="api.documents.xmlUrl(companyId, doc.id)">{{ t('faktura', 'Download XML') }}</a>
 							</li>
-							<li v-if="doc.status === 'final' && doc.countryCode === 'AT'">
+							<li v-if="hasEInvoice && doc.countryCode === 'AT'">
 								<a :href="api.documents.ebInterfaceUrl(companyId, doc.id)" :title="t('faktura', 'Austrian e-invoice format, e.g. for e-rechnung.gv.at')">{{ t('faktura', 'Download ebInterface') }}</a>
 							</li>
-							<li v-if="doc.status === 'final'">
+							<li v-if="hasEInvoice">
 								<a
 									href="#"
 									:title="t('faktura', 'UBL file in the Peppol BIS Billing 3.0 format, for upload to a Peppol access point')"
@@ -279,7 +284,20 @@
 						<dl class="doc__meta">
 							<template v-if="!isTemplate">
 								<dt>{{ t('faktura', 'Number') }}</dt>
-								<dd><span class="hintchip">{{ doc.number ?? t('faktura', 'assigned on finalizing') }}</span></dd>
+								<dd>
+									<NcTextField
+										v-if="form.external && editable"
+										v-model="form.externalNumber"
+										class="doc__number"
+										:label="t('faktura', 'Number of the original invoice')"
+										maxlength="64"
+										:error="!!errors.externalNumber"
+										:helperText="errText('externalNumber')" />
+									<span v-else class="hintchip">{{ doc.number ?? t('faktura', 'assigned on finalizing') }}</span>
+									<NcCheckboxRadioSwitch v-if="editable && doc.type === 'invoice'" v-model="form.external">
+										{{ t('faktura', 'From another program') }}
+									</NcCheckboxRadioSwitch>
+								</dd>
 							</template>
 							<dt><label :for="'issue-' + doc.id">{{ t('faktura', 'Date') }}</label></dt>
 							<dd>
@@ -287,7 +305,7 @@
 									:id="'issue-' + doc.id"
 									v-model="form.issueDate"
 									:ariaLabel="t('faktura', 'Date')"
-									:hint="isTemplate ? t('faktura', 'day of creation') : paper ? '' : t('faktura', 'day of finalizing')"
+									:hint="isTemplate ? t('faktura', 'day of creation') : paper || form.external ? '' : t('faktura', 'day of finalizing')"
 									:disabled="!editable"
 									:error="!!errors.issueDate" />
 							</dd>
@@ -348,7 +366,35 @@
 						</dl>
 					</div>
 
+					<section v-if="form.external" class="original" :aria-label="t('faktura', 'Original PDF')">
+						<div class="original__text">
+							<strong>{{ t('faktura', 'Original PDF') }}</strong>
+							<span>{{ doc.externalFileId ? doc.externalFileName : t('faktura', 'The invoice the customer received.') }}</span>
+							<span v-if="originalError" class="doc__error" role="alert">{{ originalError }}</span>
+						</div>
+						<input
+							ref="originalInput"
+							type="file"
+							accept="application/pdf,.pdf"
+							class="hidden-visually"
+							tabindex="-1"
+							aria-hidden="true"
+							@change="uploadOriginal">
+						<NcButton
+							v-if="editable && doc.externalFileId"
+							variant="tertiary"
+							:disabled="busy"
+							@click="removeOriginal">
+							{{ t('faktura', 'Remove') }}
+						</NcButton>
+						<NcButton v-if="editable && !doc.externalFileId" :disabled="busy" @click="originalInput.click()">
+							{{ t('faktura', 'Choose PDF') }}
+						</NcButton>
+					</section>
+
+					<!-- Title and texts are only printed on PDFs made by Faktura -->
 					<input
+						v-if="!form.external"
 						v-model="form.title"
 						class="doc__title"
 						:disabled="!editable"
@@ -358,6 +404,7 @@
 					<span v-if="errors.title" class="doc__error">{{ errText('title') }}</span>
 
 					<NcTextArea
+						v-if="!form.external"
 						v-model="form.introText"
 						class="doc__text"
 						:disabled="!editable"
@@ -379,6 +426,7 @@
 						:currency="doc.currency" />
 
 					<NcTextArea
+						v-if="!form.external"
 						v-model="form.outroText"
 						class="doc__text"
 						:disabled="!editable"
@@ -453,7 +501,7 @@
 							{{ t('faktura', 'Add at least one item.') }}
 						</p>
 						<p v-else-if="check.state === 'ok'" class="check check--ok">
-							{{ t('faktura', 'All data for the invoice and e-invoice is complete.') }}
+							{{ form.external ? t('faktura', 'All data is complete.') : t('faktura', 'All data for the invoice and e-invoice is complete.') }}
 						</p>
 						<template v-else-if="check.state === 'missing'">
 							<p class="check check--todo">
@@ -474,6 +522,9 @@
 						<p v-else class="muted">
 							{{ t('faktura', 'Checked after saving.') }}
 						</p>
+						<p v-for="note in externalNotes" :key="note" class="muted">
+							{{ note }}
+						</p>
 					</section>
 
 					<details class="sidecard more" :open="showMore">
@@ -492,8 +543,8 @@
 								v-if="doc.type === 'invoice'"
 								:inputLabel="t('faktura', 'Payment')"
 								:disabled="!editable"
-								:options="paymentMeansOptions"
-								:modelValue="paymentMeansOptions.find((o) => o.value === form.paymentMeans)"
+								:options="form.external ? paymentMeansOptions.slice(1) : paymentMeansOptions"
+								:modelValue="paymentMeansOptions.find((o) => o.value === (form.external ? form.paymentMeans ?? 'transfer' : form.paymentMeans))"
 								label="label"
 								:clearable="false"
 								@update:modelValue="(o) => (form.paymentMeans = o.value)" />
@@ -535,12 +586,17 @@
 		<ConfirmDialog
 			v-if="confirmFinalize"
 			:name="t('faktura', 'Finalize document?')"
-			:buttons="[
-				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { confirmFinalize = false } },
-				{ label: t('faktura', 'Finalize only'), variant: 'secondary', callback: () => finalize() },
-				{ label: t('faktura', 'Finalize and download'), variant: 'secondary', callback: () => finalize('download') },
-				{ label: t('faktura', 'Finalize and send by e-mail'), variant: 'primary', callback: () => finalize('mail') },
-			]"
+			:buttons="doc.external
+				? [
+					{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { confirmFinalize = false } },
+					{ label: t('faktura', 'Finalize'), variant: 'primary', callback: () => finalize() },
+				]
+				: [
+					{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { confirmFinalize = false } },
+					{ label: t('faktura', 'Finalize only'), variant: 'secondary', callback: () => finalize() },
+					{ label: t('faktura', 'Finalize and download'), variant: 'secondary', callback: () => finalize('download') },
+					{ label: t('faktura', 'Finalize and send by e-mail'), variant: 'primary', callback: () => finalize('mail') },
+				]"
 			@update:open="(open) => { if (!open) confirmFinalize = false }">
 			<NcNoteCard
 				v-for="note in dateNotes"
@@ -548,12 +604,26 @@
 				type="warning"
 				:text="dateNoteText(note)" />
 			<NcNoteCard v-if="discountHint" type="info" :text="discountHint" />
-			<ul class="fk-dialog__facts">
+			<NcNoteCard
+				v-for="note in externalNotes"
+				:key="note"
+				type="info"
+				:text="note" />
+			<ul v-if="doc.external" class="fk-dialog__facts">
+				<li>{{ t('faktura', 'The invoice keeps its number {number}. Your own numbers are not affected.', { number: doc.externalNumber }) }}</li>
+				<li>{{ t('faktura', 'Please compare: the original PDF must also show a total of {total}.', { total: money(doc.grossTotal) }) }}</li>
+				<li v-if="overdueOriginal">
+					{{ t('faktura', 'It is already overdue, so it is not reminded automatically. This can be changed on the page Overdue.') }}
+				</li>
+				<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
+				<li>{{ t('faktura', 'The original PDF is stored in your files. Faktura creates no PDF or e-invoice of its own.') }}</li>
+			</ul>
+			<ul v-else class="fk-dialog__facts">
 				<li>{{ t('faktura', 'The document gets the next number.') }}</li>
 				<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
 				<li>{{ t('faktura', 'PDF and e-invoice are stored in your files.') }}</li>
 			</ul>
-			<p v-if="customerEmail" class="muted">
+			<p v-if="customerEmail && !doc.external" class="muted">
 				{{ t('faktura', '"Finalize and send by e-mail" then opens the e-mail to {email} for review before sending.', { email: customerEmail }) }}
 			</p>
 		</ConfirmDialog>
@@ -629,6 +699,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
@@ -645,7 +716,7 @@ import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { answerLost, api, draftSaver, errorText, withValues } from '../api.js'
 import { confirmAction } from '../confirm.js'
-import { dateNoteText, isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
+import { dateNoteText, formatMonth, isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
 import { centsToDecimal, parseDecimal, percentOf, sendDecimal, totals, typedLineNet } from '../money.js'
@@ -778,6 +849,26 @@ const openDownPayments = computed(() => doc.value?.openDownPayments ?? [])
 
 /** Finalized invoices and sent quotes are shown as the document, not as a form */
 const viewMode = computed(() => !!doc.value && !editable.value && !isTemplate.value && doc.value.status !== 'draft')
+/** Invoices from another program have only their original PDF */
+const hasEInvoice = computed(() => doc.value?.status === 'final' && !doc.value.external)
+/** What to know about an invoice from another program, see ExternalInvoices::notes() */
+const externalNotes = computed(() => {
+	const notes = form.value.external ? doc.value?.externalNotes : null
+	if (!notes) {
+		return []
+	}
+	const values = { month: notes.vatMonth ? formatMonth(notes.vatMonth) : '', number: notes.nextNumber }
+	const text = (message) => t('faktura', message, values, undefined, { escape: false })
+	return [
+		notes.vatMonth && (notes.vatWhenPaid
+			? text('The VAT counts in the month in which the invoice is paid. If the VAT return for that month has already been filed, please check whether the payment is included there.')
+			: text('The turnover counts in {month}. If the VAT return for it has already been filed, please check whether it is included there.')),
+		notes.nextNumber && text('This number looks like your own ones, which start with {number}. So that no number is issued twice, please set the next number under Company settings before the first invoice.'),
+	].filter(Boolean)
+})
+const overdueOriginal = computed(() => !!doc.value?.external && (form.value.dueDate || addDays(form.value.issueDate || localToday(), paymentDays.value)) < localToday())
+const originalInput = ref(null)
+const originalError = ref('')
 const rowStatus = computed(() => listStatus(doc.value, localToday()))
 const customerName = computed(() => doc.value?.customerSnapshot?.name ?? selectedCustomer.value?.name ?? '')
 
@@ -837,6 +928,7 @@ function toForm(d) {
 		introText: d.introText ?? '',
 		outroText: d.outroText ?? '',
 		referencedDocumentId: d.referencedDocumentId,
+		...(d.type === 'invoice' ? { external: !!d.external, externalNumber: d.externalNumber ?? '' } : {}),
 		lines: d.lines.map((l) => ({
 			...l,
 			key: ++keySeq,
@@ -1244,6 +1336,48 @@ async function preview() {
 	}
 }
 
+/**
+ * Sends a change of the original PDF. The switch and the number are saved first:
+ * the revision covers the file as well, so one request has to follow the other.
+ *
+ * @param {function(string): Promise<object>} change sends it for a revision
+ */
+async function changeOriginal(change) {
+	originalError.value = ''
+	if (dirty.value && !(await save(true))) {
+		return
+	}
+	busy.value = true
+	inFlight = inFlight.then(async () => {
+		try {
+			doc.value = await change(doc.value.revision)
+			runCheck()
+		} catch (e) {
+			if (!isConflict(e)) {
+				originalError.value = e.fields?.file ? t('faktura', e.fields.file) : errorText(e)
+			}
+		}
+		return true
+	})
+	await inFlight
+	busy.value = false
+}
+
+/** @param {Event} event of the file input */
+async function uploadOriginal(event) {
+	const file = event.target.files[0]
+	// Choosing the same file again must be noticed as well
+	event.target.value = ''
+	if (file) {
+		await changeOriginal((revision) => api.documents.uploadOriginal(props.companyId, props.id, file, revision))
+	}
+}
+
+/** Takes the PDF off the draft */
+function removeOriginal() {
+	return changeOriginal((revision) => api.documents.removeOriginal(props.companyId, props.id, revision))
+}
+
 const sendMail = ref(false)
 const repeat = ref(false)
 
@@ -1338,7 +1472,9 @@ async function finalize(next = '') {
 		apply(result)
 		message.value = result.warning
 			? { type: 'warning', text: t('faktura', withValues(result.warning)), retry: () => finalize(next) }
-			: { type: 'success', text: t('faktura', 'Finalized as {number}. PDF and e-invoice are stored in your files.', { number: result.number }) }
+			: result.external
+				? { type: 'success', text: t('faktura', 'Finalized as {number}. The original PDF is stored in your files.', { number: result.number }) }
+				: { type: 'success', text: t('faktura', 'Finalized as {number}. PDF and e-invoice are stored in your files.', { number: result.number }) }
 		if (next === 'mail' && !result.warning) {
 			sendMail.value = true
 		} else if (next === 'download' && !result.warning) {
@@ -1619,7 +1755,7 @@ async function remove() {
 function isEmptyDraft() {
 	const p = payload()
 	return doc.value?.status === 'draft' && !p.customerId && p.lines.length === 0
-		&& !p.title && !p.introText && !p.outroText && !p.buyerReference
+		&& !p.title && !p.introText && !p.outroText && !p.buyerReference && !p.externalNumber && !doc.value.externalFileId
 }
 
 /**
@@ -1699,6 +1835,24 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.original {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	padding: 12px 16px;
+	border-radius: var(--border-radius-large);
+	background-color: var(--color-primary-element-light);
+	color: var(--color-primary-element-light-text);
+}
+
+.original__text {
+	display: flex;
+	flex: 1 1 240px;
+	flex-direction: column;
+	overflow-wrap: anywhere;
+}
+
 .editor {
 	min-height: 100%;
 }

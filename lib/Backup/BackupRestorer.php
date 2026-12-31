@@ -347,7 +347,9 @@ class BackupRestorer {
 	private function raiseNumberRanges(ZipArchive $zip, int $companyId): bool {
 		$used = [];
 		foreach ($this->rows($zip, 'faktura_documents') as $row) {
-			$used[(string)$row['type']][] = (string)$row['number'];
+			if (!($row['external'] ?? false)) {
+				$used[(string)$row['type']][] = (string)$row['number'];
+			}
 		}
 		$used['expense'] = array_column($this->rows($zip, 'faktura_expenses'), 'number');
 		$used['cash'] = array_column($this->rows($zip, 'faktura_cash_entries'), 'number');

@@ -64,7 +64,7 @@ class DocumentExportService {
 	 * Does not check permissions: callers acting for a user check first that
 	 * the user is a member of the company.
 	 *
-	 * @return array{pdf: File, xml: File}
+	 * @return array{pdf: File, xml: ?File} xml: null for an invoice from another program
 	 * @throws EInvoiceException
 	 */
 	public function export(int $companyId, int $documentId, string $userId): array {
@@ -72,7 +72,7 @@ class DocumentExportService {
 		$document = $this->documents->findInCompany($companyId, $documentId);
 		$pdf = $this->archivedFile($companyId, $document->getPdfFileId());
 		$xml = $this->archivedFile($companyId, $document->getXmlFileId());
-		if ($pdf !== null && $xml !== null) {
+		if ($pdf !== null && ($xml !== null || $document->getExternal())) {
 			return ['pdf' => $pdf, 'xml' => $xml];
 		}
 		// One export per document at a time, or each would store its own files
@@ -82,13 +82,13 @@ class DocumentExportService {
 	/**
 	 * export() for sending: refuses files that were changed since they were stored.
 	 *
-	 * @return array{pdf: File, xml: File}
+	 * @return array{pdf: File, xml: ?File}
 	 * @throws EInvoiceException reason "file_changed"
 	 */
 	public function exportUnchanged(int $companyId, int $documentId, string $userId): array {
 		$files = $this->export($companyId, $documentId, $userId);
 		foreach ($files as $kind => $file) {
-			if (!$this->isAsRecorded($companyId, $documentId, 'export', $kind . '_sha256', $file)) {
+			if ($file !== null && !$this->isAsRecorded($companyId, $documentId, 'export', $kind . '_sha256', $file)) {
 				throw new EInvoiceException('file_changed', 'The stored PDF or e-invoice was changed after it was issued, so it is not sent. Please restore the original version in Files. Only if there is none, delete the changed file: it is then created again and may look different, for example with a new logo.');
 			}
 		}
@@ -111,19 +111,27 @@ class DocumentExportService {
 		return $known === [] || in_array(hash('sha256', $file->getContent()), $known, true);
 	}
 
-	/** @return array{pdf: File, xml: File} */
+	/** @return array{pdf: File, xml: ?File} */
 	private function exportMissing(int $companyId, int $documentId, string $userId): array {
 		/** @var Document $document */
 		$document = $this->documents->findInCompany($companyId, $documentId);
 		$userFolder = $this->archiveRoot($companyId);
 		$pdf = $this->archivedFile($companyId, $document->getPdfFileId());
 		$xml = $this->archivedFile($companyId, $document->getXmlFileId());
-		if ($pdf !== null && $xml !== null) {
+		$external = (bool)$document->getExternal();
+		if ($pdf !== null && ($xml !== null || $external)) {
 			return ['pdf' => $pdf, 'xml' => $xml];
 		}
 
-		$data = $this->dataFactory->fromDocument($document);
-		$rendered = $this->renderer->render($data, $this->design->renderOptions($companyId));
+		$rendered = $upload = null;
+		if ($external) {
+			// The uploaded PDF is the original, Faktura creates none of its own
+			$upload = $this->uploadedOriginal($document);
+			$pdfContent = $upload->getContent();
+		} else {
+			$rendered = $this->renderer->render($this->dataFactory->fromDocument($document), $this->design->renderOptions($companyId));
+			$pdfContent = $rendered->pdf;
+		}
 
 		$folder = $this->targetFolder($userFolder, $companyId, 'Rechnungen', substr((string)$document->getIssueDate(), 0, 4));
 		$base = self::fileBase((string)$document->getNumber());
@@ -132,11 +140,11 @@ class DocumentExportService {
 			// The audit log keeps the hash of each file as it was stored
 			$payload = [];
 			if ($pdf === null) {
-				$pdf = $this->leftFile($folder, $base . '.pdf', $rendered->pdf)
-					?? $created[] = $this->newFile($folder, $base . '.pdf', $rendered->pdf);
-				$payload += ['pdf_file_id' => $pdf->getId(), 'pdf_sha256' => hash('sha256', $rendered->pdf)];
+				$pdf = $this->leftFile($folder, $base . '.pdf', $pdfContent)
+					?? $created[] = $this->newFile($folder, $base . '.pdf', $pdfContent);
+				$payload += ['pdf_file_id' => $pdf->getId(), 'pdf_sha256' => hash('sha256', $pdfContent)];
 			}
-			if ($xml === null) {
+			if ($xml === null && $rendered !== null) {
 				$content = $rendered->xrechnungXml ?? $rendered->xml;
 				$name = $base . ($rendered->xrechnungXml !== null ? '-xrechnung.xml' : '.xml');
 				$xml = $this->leftFile($folder, $name, $content)
@@ -157,7 +165,8 @@ class DocumentExportService {
 					throw new LockedException('document/' . $documentId);
 				}
 				$document->setPdfFileId($pdf->getId());
-				$document->setXmlFileId($xml->getId());
+				$document->setXmlFileId($xml?->getId());
+				$document->setExternalFileId(null);
 				$this->documents->update($document);
 				$this->audit->record($companyId, $userId, 'document', $documentId, 'export', $payload);
 			}, $this->db);
@@ -175,7 +184,30 @@ class DocumentExportService {
 			}
 			throw $e;
 		}
+		try {
+			$upload?->delete();
+		} catch (\Exception) {
+			// Only a copy too many
+		}
 		return ['pdf' => $pdf, 'xml' => $xml];
+	}
+
+	/**
+	 * PDF uploaded for an invoice from another program that is not archived yet.
+	 *
+	 * @throws EInvoiceException if it is gone or was changed
+	 */
+	public function uploadedOriginal(Document $document): File {
+		$file = $this->archivedFile($document->getCompanyId(), $document->getExternalFileId());
+		if ($file === null) {
+			throw new EInvoiceException('original_missing', $document->getStatus() === 'draft'
+				? 'The original PDF is no longer in the files. Please choose it again.'
+				: 'The original PDF is no longer in the files. Please restore it from the deleted files: Faktura cannot create it again.');
+		}
+		if (!hash_equals((string)$document->getExternalSha256(), hash('sha256', $file->getContent()))) {
+			throw new EInvoiceException('file_changed', 'The original PDF was changed after it was uploaded. Please restore the original version in Files, or choose the PDF again while the invoice is a draft.');
+		}
+		return $file;
 	}
 
 	/**

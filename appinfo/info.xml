@@ -16,6 +16,7 @@
 - **Order confirmations, delivery notes, down payment and final invoices**, cash discount
 - **E-invoices built in:** every PDF is a ZUGFeRD / Factur-X PDF/A-3 with embedded XML; export as XRechnung (CII and UBL), Peppol BIS Billing 3.0 and ebInterface 6.1 (Austrian federal government)
 - **Gap-free numbering** and immutable finalized documents with an audit hash chain (GoBD / BAO)
+- **Invoices from another program** keep their number and original PDF, so that payments, open items and reports are complete
 - **Recurring invoices** (subscriptions) as drafts, finalized or sent automatically
 - **Sending by e-mail** from Nextcloud, **dunning** with reminder levels and fees, optionally automatic (with or without approval before sending)
 - **Overpaid and uncollectible invoices:** pay back or set off what was paid too much, write off what nobody will pay, with the VAT in the right period
@@ -51,6 +52,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 - **Auftragsbestätigungen, Lieferscheine, Anzahlungs- und Schlussrechnungen**, Skonto
 - **E-Rechnung eingebaut:** jedes PDF ist ein ZUGFeRD-/Factur-X-PDF/A-3 mit eingebettetem XML; Export als XRechnung (CII und UBL), Peppol BIS Billing 3.0 und ebInterface 6.1 (Bund Österreich)
 - **Lückenlose Nummernkreise**, festgeschriebene Belege sind unveränderbar und über eine Hash-Kette abgesichert (GoBD / BAO)
+- **Rechnungen aus einem anderen Programm** behalten ihre Nummer und ihr Original-PDF, damit Zahlungen, offene Posten und Auswertungen vollständig sind
 - **Abo-Rechnungen** als Entwurf, festgeschrieben oder automatisch versendet
 - **Versand per E-Mail** aus Nextcloud, **Mahnwesen** mit Mahnstufen und Gebühren, auf Wunsch automatisch (mit oder ohne Freigabe vor dem Versand)
 - **Überzahlte und uneinbringliche Rechnungen:** zu viel Bezahltes zurückzahlen oder verrechnen, Ausfälle ausbuchen, mit der Umsatzsteuer im richtigen Zeitraum
@@ -79,7 +81,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 Ein eingebauter **MCP-Server** lässt Assistenten wie Claude mit einem Nextcloud-App-Passwort Belege lesen und Entwürfe anlegen. Standardmäßig aus; welche Werkzeuggruppen aktiv sind, legt der Admin fest.
 
 **Status:** Beta. Bitte zuerst mit Beispieldaten ausprobieren und Backups machen; erzeugte Rechnungen vor dem Versand prüfen. Faktura hilft bei Steuerwerten, ersetzt aber keine Steuerberatung.]]></description>
-	<version>0.15.0</version>
+	<version>0.16.0</version>
 	<licence>agpl</licence>
 	<author homepage="https://kfischer.dev">Klaus Fischer</author>
 	<namespace>Faktura</namespace>
