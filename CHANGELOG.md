@@ -9,21 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - Company switch: switching companies works in mobile navigation (#331)
 ### Added
+
 - Articles and invoice lines: new square-metre unit (`m²`, UN/ECE `MTK`)
 - Expenses: split the draft of an e-invoice into its single positions (#330)
+
+### Fixed
+
+- Company switch: switching companies works in mobile navigation (#331)
 
 ## [0.16.0] - 2026-12-31
 
 ### Added
+
 - Invoices: enter an invoice from another program with its number and original PDF (#322)
 
 ## [0.15.0] - 2026-12-29
 
 **Please note when updating**
+
 - **DATEV export:** cash discounts granted to customers now go to accounts of their own. Please agree them with your tax advisor (settings of the accounting export). In Austria (RZL) nothing changes until you enter accounts there.
 - **DATEV export:** spaces, dots, underscores and other characters DATEV does not allow in document numbers are now a hyphen. If your invoice numbers contain any, a payment may have to be matched by hand in DATEV when its invoice was exported before the update.
 
 ### Added
+
 - Company settings: bank account holder that differs from the company name, for invoices and reminders (#307)
 - Customers: a page per customer with contact details and all documents (#297)
 - Customers: separate e-mail address for invoices and reminders (#295)
@@ -34,23 +42,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Accounting export: separate accounts for cash discounts granted (#313)
 
 ### Changed
+
 - New logo and app icon (#317)
 
 ### Fixed
+
 - DATEV export: document numbers no longer contain characters DATEV does not allow (#312)
 
 ## [0.14.0] - 2026-12-28
 
 **Please note when updating**
+
 - **Austria, investment allowance:** it can now be higher for assets that are also used privately, also in past years. Please compare these years with what you filed.
 
 ### Added
+
 - Company settings: delete a company; a backup is stored in the files first (#289)
 
 ### Changed
+
 - Bank: clearer names for assigning a debit to an expense that is already recorded (#288)
 
 ### Fixed
+
 - DATEV export: bookings are no longer marked so that DATEV may lock them right after the import (#271)
 - Asset register: investment allowance from the full cost with a private share of up to 50 % (AT) (#275)
 - Bank: reopening a debit always makes the assigned supplier invoice unpaid again (#280)
@@ -59,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.13.3] - 2026-12-26
 
 ### Fixed
+
 - Updates from 0.12.0 or older on the apps page no longer stop halfway and leave Nextcloud in maintenance mode. If your Nextcloud is stuck, see #268 for the steps (#268)
 
 ## [0.13.2] - 2026-12-26
@@ -66,16 +81,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 This version contains more security fixes. Please update soon.
 
 **Please note when updating**
+
 - **Fixed costs with "Amount varies":** a receipt from the receipt inbox with an unusual amount now waits under "Please check". Please look through the automatically booked expenses of these fixed costs once.
 - **Paused receipt inboxes:** only the person who set up a source can start it while it is paused.
 - **MCP server:** if the administrator has limited Faktura to groups, the server now only answers these groups.
 
 ### Fixed
+
 - Receipt inbox: mails with emojis in the subject no longer stop a mailbox on MySQL without utf8mb4 (#261)
 - Fixed costs: a draft whose receipt was removed is no longer booked automatically (#261)
 - Backup: invalid settings of one company no longer stop the backups of the others (#261)
 
 ### Security
+
 - Fixed costs: receipts with an unusual amount from the receipt inbox or the MCP server are no longer booked automatically (#261)
 - Receipt inbox: limits for very complex PDF and XML files and for the number of receipts in a mail (#261)
 - Receipt inbox: at most 200 receipts from mails per company and day are read with the Claude API (#261)
@@ -94,15 +112,18 @@ This version contains more security fixes. Please update soon.
 This version contains security fixes. Please update soon, above all if several people use Faktura on your Nextcloud.
 
 **Please note when updating**
+
 - **Mail server in the local network:** if Faktura can no longer reach it, the administrator has to set `allow_local_remote_servers` to true in config.php.
 - **Passwords in the log:** if `nextcloud.log` or its older copies contain errors of Faktura about the receipt inbox, sending e-mails or the bank sync, change the password of the mailbox, replace the key of the bank sync and delete these log files.
 - **Several companies on one Nextcloud, PDFs with the font DejaVu:** please look through the PDFs of the last weeks, including the amounts. The font of another company's template may have been used. The e-invoice data is right.
 - **Restoring a backup in the app:** only you become a member. Add the others again, and switch recurring invoices, fixed costs, receipt inboxes, the bank sync and automatic reminders on again.
 
 ### Added
+
 - Members: name a new archive holder with `occ faktura:archive-user` (#257)
 
 ### Fixed
+
 - VAT return (AT): show 0 in a field when credit notes exceed the turnover (#251)
 - Backup: note about changed past periods also after restoring a backup from 0.12 or earlier (#251)
 - Company settings (DE): correct note about drafts when the small business limit was exceeded (#251)
@@ -114,6 +135,7 @@ This version contains security fixes. Please update soon, above all if several p
 - Payment reminders: sent reminders no longer listed as failed when two runs overlap (#257)
 
 ### Security
+
 - PDF templates: fonts of a template are used for its own company only (#257)
 - PDF templates: only owners can preview changed templates, and the computing time is limited (#257)
 - Receipts, e-invoices and mails that need too much memory no longer hold up other companies (#257)
@@ -129,6 +151,7 @@ This version contains security fixes. Please update soon, above all if several p
 ## [0.13.0] - 2026-12-26
 
 **Please note when updating**
+
 - **Germany, VAT payments:** if you have entered VAT payments to the tax office as expenses, please reverse those expenses and record the payments under "VAT return" instead. Otherwise they count twice.
 - **VAT return, down payments:** some down payments without VAT are now reported in full with the final invoice: in Germany for supplies and services to businesses in other EU countries, for exports, and for services to businesses outside the EU, in Austria for supplies to other EU countries. If you have issued such down payment invoices, compare the VAT returns with what you filed.
 - **Austria, cars in the asset register:** cars entered so far keep their depreciation, because Faktura does not know which assets are cars. Please open them and choose the kind of asset, so that the limits for cars apply.
@@ -143,6 +166,7 @@ This version contains security fixes. Please update soon, above all if several p
 - **Germany, small businesses:** turnover now counts when it is paid. If you started your business this year, please enter the day under "Company settings", because EUR 25,000 is the limit in the first year.
 
 ### Added
+
 - Germany, small businesses: payments received without VAT after the limit of the year was exceeded are named on the overview and in the VAT return, because they are taxed, also for supplies made before (UStAE 19.7 Abs. 1).
 - VAT return: when you change between small business and VAT, the input tax of assets bought before is corrected, asset by asset (Austria KZ 063, § 12 Abs. 10 and 11 UStG; Germany Kz 64, in the annual return Kz 357 and 359, § 15a UStG). What Faktura cannot calculate is named: goods in stock, buildings, and in Austria a change within a year. For assets entered by hand there is a new field "VAT on the purchase invoice".
 - Company settings: a change of "Small business" or of "VAT on payments received" has a first day. When "Small business" is turned off, Faktura suggests the day the limit was exceeded (Austria: the supply, Germany: the payment) and asks for it if it cannot know. Earlier periods stay as they were, and every amount is taxed once: invoices from before the change keep their method. In Austria, what is unpaid when you change to VAT on invoices counts in the first period after the change (§ 17 Abs. 4 UStG), and the VAT return lists these invoices; in Germany they still count when they are paid (§ 20 S. 3 UStG).
@@ -182,6 +206,7 @@ This version contains security fixes. Please update soon, above all if several p
 - MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked. So do `update_document_draft`, `update_expense`, `delete_draft` and `delete_expense`, so changes made by a person in the meantime are not overwritten or deleted.
 
 ### Fixed
+
 - Germany, EÜR: income from the time as a small business is in the line "Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer", also after the change to VAT. Before, it was among the tax-free income.
 - Austria, U 30: turnover of small businesses is in KZ 016. Before, it was listed as not included.
 - Cash discount: if a customer has a SEPA mandate, the draft now says that the invoice is collected in full and the discount falls away, also with the payment "Automatic", and it is said again before the invoice is finalized. Before, the discount disappeared without a word.
@@ -231,12 +256,14 @@ This version contains security fixes. Please update soon, above all if several p
 ## [0.12.0] - 2026-12-25
 
 **Please note when updating**
+
 - **Reversed expenses:** a reversal dated before the receipt date of its expense now counts on the receipt date. The VAT return and the accounting export of both months can show other figures than before. If you have such a reversal, compare them with what you filed.
 - **Automations and AI assistants (MCP):** `list_documents` returns `{total, documents}` instead of a plain list. Unknown or misspelled fields are refused, `create_customer` needs a `countryCode`, and amounts of expenses, fixed costs and bank assignments with more than two decimal places, such as "1.200", are refused.
 - **Automatic reminders:** open rests below 5.00 are no longer reminded if the customer has paid more than that. The limit can be changed under "More settings" in the reminder settings.
 - **Recurring invoices and fixed costs:** periods missed during a pause are left out and no longer billed afterwards.
 
 ### Added
+
 - API and MCP: recording a payment takes an optional `requestId`. A request that is sent again after a timeout returns the first payment instead of recording it twice.
 - MCP: the payments of a document show which ones are in the cash book (to be reversed, not deleted) and whether more was paid than due.
 - Notifications when a recurring invoice could not be created, finalized or sent (for example because the customer's address is missing), when a fixed cost could not be processed, and when a receipt could not be imported.
@@ -248,6 +275,7 @@ This version contains security fixes. Please update soon, above all if several p
 - Questions before a draft in the list, a customer, an article, a vehicle or a fixed asset is deleted.
 
 ### Changed
+
 - MCP: missing or unknown fields, values that are not allowed and invalid dates are refused with a message that names the field and lists what is allowed. Before, a misspelled field was ignored, so an invoice could get the wrong VAT rate, and a misspelled filter returned all documents or none.
 - MCP: `list_documents` returns `{total, documents}` instead of a plain list and can be read in parts with `offset`. Automations that read the list need to be adapted. Before, the list ended after 100 documents without saying so.
 - MCP: `update_expense` keeps the lines when none are given.
@@ -271,6 +299,7 @@ This version contains security fixes. Please update soon, above all if several p
 - API and MCP: amounts of expenses, fixed costs, fixed assets, reminder fees and bank assignments with more than two decimal places are refused, also "1.200", which was taken as 1.20.
 
 ### Fixed
+
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
 - API: changing a draft invoice or a draft expense without sending its lines no longer deletes the lines. An empty list still does.
 - API and MCP: a payment can only be deleted through the invoice it belongs to. Before, the payment of another invoice was deleted when the numbers did not match.
@@ -321,6 +350,7 @@ This version contains security fixes. Please update soon, above all if several p
 ## [0.11.0] - 2026-12-24
 
 ### Added
+
 - Reminders: before a reminder is created, Faktura asks and offers a preview of the letter. A reminder cannot be deleted; before, a click on "Create reminder" already issued it, even if the e-mail was cancelled.
 - Company settings, "Numbers and texts": pattern and next number of invoices, corrections, quotes, expenses and customers, for example when switching from another program. Numbers of invoices, corrections and expenses can only be set until the first one was assigned, so they stay gapless.
 - Default payment terms, default validity of quotes, and default texts for invoices, quotes and their e-mails. New documents start with them; an invoice made from a quote gets the texts of invoices.
@@ -337,11 +367,13 @@ This version contains security fixes. Please update soon, above all if several p
 - MCP tools: drafts of order confirmations and delivery notes, cash discount on invoices.
 
 ### Changed
+
 - Austrian companies: input tax on vehicle costs is no longer preselected as deductible, with a hint on the exceptions (§ 12 Abs. 2 Z 2 lit. b UStG). This applies to expenses, fixed costs and purchases in the cash book, and in the API and MCP tools when `deductible` is not given. Please check vehicle costs that are already recorded.
 - "Customers" and "Articles" are in the "Sales" section of the navigation, "Vehicles" under "Bookkeeping".
 - Invoice lines: more room for the description.
 
 ### Fixed
+
 - VAT ID of the company and of customers: the error message names the expected format, for example 9 digits after DE, instead of only "Invalid VAT ID". Numbers pasted with invisible characters, such as no-break spaces from a PDF, are accepted. German and Austrian numbers with a wrong check digit show a hint, but can be saved (#105).
 - Prices and amounts are read as they are typed. "1.250" as unit price of an invoice line or article became EUR 1.25 without a warning, and "1.200,50" was refused. Amounts that may mean two things are asked for.
 - Invoices to public authorities outside of Germany could only be finalized with a Leitweg-ID and a phone number of the company. Only German authorities need the XRechnung.
@@ -360,6 +392,7 @@ This version contains security fixes. Please update soon, above all if several p
 Thanks to @justus-kapst for most of the work in this release.
 
 ### Added
+
 - Documents have a `revision` in the API. Sent back when saving, deleting or finalizing, it prevents overwriting a change somebody else made in the meantime (answer 409 `changed`). Without it everything works as before.
 - German companies: invoices above EUR 250 gross are only finalized with name and address of the customer, as the VAT act requires. A PO box goes into the street field; outside of the EU and Switzerland the postal code may be missing. Before, such an invoice could be issued without the address. This also applies to recurring invoices: they stay drafts until the address is complete.
 - Austrian companies: the same applies above EUR 400 gross, except for small businesses and for invoices to consumers.
@@ -370,6 +403,7 @@ Thanks to @justus-kapst for most of the work in this release.
 - Invoices, credit notes and quotes: "Download PDF" next to "Send by e-mail", in the "…" menu of the lists, and "Finalize and download" when finalizing. For documents that are not sent by e-mail from Faktura.
 
 ### Changed
+
 - A credit note is only finalized if it has the customer of the invoice and all corrections together do not exceed the total of the invoice. Several partial corrections may differ from it by rounding, at most one cent per line.
 - Invoices to public buyers (XRechnung) need the IBAN of the company, unless they are paid by direct debit. Before, a file was created that the receiver rejects.
 - An invoice with a total of 0.00 counts as paid at once and never becomes overdue.
@@ -378,6 +412,7 @@ Thanks to @justus-kapst for most of the work in this release.
 - Bank: the list "To assign" now shows up to 5000 transactions, before it was 500.
 
 ### Fixed
+
 - Finalizing the same draft twice at the same moment (double click, two windows) could use up two invoice numbers. Now it is finalized once.
 - A draft from before a change of the "Small business" setting could be finalized with the wrong VAT. Now it has to be saved again first.
 - A credit note uses the VAT of the corrected invoice, even if the small business setting or the VAT rate has changed since.
@@ -405,6 +440,7 @@ Thanks to @justus-kapst for most of the work in this release.
 Note for companies with cash-basis VAT: supplies to other EU countries (and in Germany also services to businesses there) now count in the VAT return by invoice date instead of payment date. Check those that were invoiced before this update and paid after it: they are only listed in the period of the invoice, whose return may already have been filed without them.
 
 ### Added
+
 - Cash book: a purchase can name the vehicle it belongs to; the plate appears in the cash book, its CSV and the yearly summary.
 - Bank: a returned direct debit that the import did not recognise for certain can be booked with "Book as return debit"; it names the invoice and can be undone. Before, such a debit could only be ignored.
 - Bank: booked receipts show the part that is not assigned to any invoice.
@@ -414,6 +450,7 @@ Note for companies with cash-basis VAT: supplies to other EU countries (and in G
 - Accounting export: warnings for input tax at a rate without a DATEV tax key, and for invoices that were paid in excess. RZL (Austria): a warning for input tax at a rate that does not exist in Austria.
 
 ### Changed
+
 - Questions before deleting, revoking or cancelling something are asked in a dialog of the app instead of a message of the browser. It names what is affected and what happens afterwards; the button is red if something is deleted, revoked or cancelled.
 - Bank: a debit that only mentions the number of a collected invoice is booked as a return by itself only if the text says so (word or reason code) and the fee is at most 50 EUR. Before, refunds and supplier payments could reopen a paid invoice.
 - Deleting a payment that comes from a bank transaction puts the transaction back to "To assign". Before, it stayed marked as booked and the money was nowhere. A transaction split over several invoices, or a return debit, is undone as a whole in the bank view.
@@ -423,6 +460,7 @@ Note for companies with cash-basis VAT: supplies to other EU countries (and in G
 - Partial payments: the VAT is now calculated so that all payments of an invoice add up exactly to its VAT. A single payment can differ by a cent from what earlier versions showed, also in past periods.
 
 ### Fixed
+
 - Overdue invoices: in windows of about 1300 px, the buttons on the right were cut off. "…" menus with a single entry were invisible, there and in the bank view.
 - Bank: in statements listed newest first, a direct debit and its return left the invoice marked as paid. Transactions are now processed from the oldest to the newest.
 - Bank: if the return of a direct debit is imported before its credit, the credit stays open instead of marking the invoice as paid.
@@ -444,11 +482,13 @@ Thanks to @justus-kapst for the cash book, the vehicles and most of the fixes in
 Note: the cash book has not been reviewed by a tax advisor, and it does not replace a cash register where one is required. Income without VAT now has its own field in the VAT return and the Anlage EÜR for every company, with or without a cash book: compare the figures if you have already used them for a tax return.
 
 ### Added
+
 - Cash book (Payments → Cash book, docs/cash-book.md): opening balance, entries with running balance, months closed one after the other with carry-over and an archived PDF. Cash payments of invoices and expenses paid in cash are entered automatically; cash income without an invoice (with VAT, also split over several rates), purchases, private deposits and withdrawals and transfers from and to the bank by hand, with a photo or file as receipt. The balance can never become negative, entries are only corrected by reversal with a reason, or by "Correct" in one step. Cash count by total or by notes and coins, with the difference left open, booked as difference or as takings of the day. PDFs for the month, the daily cash report (Kassenbericht) and own receipts (Eigenbeleg), CSV of a month or year. Money back for a purchase is recorded as a refund, and each month is added up per category. Entries of other users and automations appear by themselves. Cash income counts in the VAT return, the cash-basis summary and the small business turnover. Entries made by hand are part of the DATEV and RZL export (new accounts: private deposits, cash in transit, cash surplus and shortage), and an MCP tool group "Cash book" (off by default) lists, records, corrects and reverses entries. docs/verfahrensdokumentation-kasse.md is a German template for the process documentation. It is a book, not a cash register (no TSE / RKSV); the start page says so and names the rule of the country.
 - "Use the cash book" in the company settings and when creating a company, where it is preselected. For existing companies it is off until an owner turns it on. Turning it off hides the cash book but keeps its entries and their effect on the reports.
 - Vehicles (Master data → Vehicles): a list of licence plates. Expenses and fixed costs can name the vehicle a cost belongs to, chosen from the list or added by typing it. The plate appears in the accounting export and in the CSV of the cash-basis summary, and the summary adds up the costs per vehicle, on the screen and in the PDF. New MCP tools for the list.
 
 ### Changed
+
 - With a cash book, cash payments can no longer be deleted, only reversed.
 - A payment amount such as "1.200" is refused instead of taken as 1.20, since a cash payment in the book cannot be deleted.
 - Refunds of a credit note can be recorded at the credit note.
@@ -457,6 +497,7 @@ Note: the cash book has not been reviewed by a tax advisor, and it does not repl
 - Bank sync: a partial payment is booked by a number without letters (such as 1001) only if the payer fits too. Before, a customer number could be taken for an invoice.
 
 ### Fixed
+
 - Requests that store files at the same moment (e.g. several receipts recorded by an automation) no longer fail with "locked", and two companies with the same archive folder and the same file name can no longer overwrite each other's file.
 - An invalid date in a payment or expense gives a message instead of a server error.
 - Booking export: return debits (negative payments) and refunds from suppliers (negative expense lines) were exported on the wrong side, as if the money had moved in the usual direction.
@@ -475,6 +516,7 @@ Note: the cash book has not been reviewed by a tax advisor, and it does not repl
 Thanks to @justus-kapst for the fixes in this release.
 
 ### Fixed
+
 - Lists, sums and selections are complete: only the latest 200 documents, the first 200 customers and articles and the latest 500 expenses were used, so with more of them the overview showed sums that were too low and customers were missing when writing an invoice.
 - An expense that belongs to a fixed asset can only be reversed after the asset was deleted from the register. Before, the depreciation stayed and the full purchase price was taken back on top, so the profit was too high.
 - Fixed assets: an invalid date gives a message instead of a server error.
@@ -483,6 +525,7 @@ Thanks to @justus-kapst for the fixes in this release.
 ## [0.7.1] - 2026-12-23
 
 ### Security
+
 - Downloading the e-invoice XML of a document did not check that the user is a member of the company. Any user of the same Nextcloud who may use Faktura could download the XML of finalized invoices and credit notes of other companies (customer, amounts, IBAN). Affects all versions up to 0.7.0.
 - Restoring a manipulated backup could set up a receipt inbox folder that reads PDF, XML and image files of another user of the same Nextcloud. Restored receipt inbox sources now always belong to the user who restores the backup. Affects 0.6.0 to 0.7.0.
 
@@ -491,15 +534,18 @@ Thanks to @justus-kapst for the fixes in this release.
 Note: reading receipts with AI is experimental. It was verified with a small local model through the Nextcloud Assistant; the direct connection to the Claude API has not been verified with a real API key yet.
 
 ### Added
+
 - Automatic dunning (Company settings → Payment reminders, off by default): once a day Faktura checks which overdue invoices are due for their next reminder. "Propose" lists them under Overdue for approval ("Approve and send", "Approve and send all") with a notification; "Send automatically" issues and e-mails them with the invoice attached and a copy to the company address, followed by a summary notification. Settings: up to which level it runs (e.g. the final reminder stays manual) and from which hour. A reminder is only automatic after the waiting days of its level and the payment deadline of the previous reminder, never for direct-debit invoices, for invoices marked "Do not remind automatically" (new, per invoice under Overdue) or for customers without e-mail address, and the highest level is not repeated. Automatic reminders charge fees and interest only to business customers. Nothing is sent without a mail server or while the bank sync has not fetched for two days. `occ faktura:dunning:run` runs it at once. See docs/dunning.md.
 - Fixed costs (Bookkeeping → Fixed costs): recurring expenses such as a phone contract, a mailbox service, rent or software subscriptions, with lines (category, VAT, private share), monthly, quarterly, half-yearly or yearly. A background job creates the expense draft of each period on its due date, marked "Receipt missing". A receipt that arrives through the receipt inbox, a watched folder or an upload is recognised (VAT ID, sender, texts on the invoice) and attached to the waiting draft instead of creating a new one; when the amount fits, the expense is booked at once (on the due date if that is still ahead). A different amount keeps it a draft and sends a notification; with "The amount varies" the invoice's amount is taken and a price change is reported. A debit from the bank sync or bank import is assigned to its expense and sets the payment day. For suppliers whose invoices are in a portal, their info mail in the receipt inbox becomes a reminder with a link to the portal. Contract end, notice period and automatic renewal give reminders 30 and 7 days before the last day to cancel; the overview shows the cost per year. Payments that recur with a similar amount are suggested as fixed costs, and "Set up as fixed cost" in the expense editor takes over an existing expense. Once a month, before the VAT return is due, a notification lists the receipts of past months that are still missing. See docs/fixed-costs.md.
 - Reading receipts with AI (Administration settings → Faktura, off by default): plain PDFs, and with Claude also scans and photos, are read by an AI instead of by rules, in the expense editor, for uploads and in the receipt inbox. Either through the Nextcloud Assistant (a local model or e.g. OpenAI through Nextcloud's integration app; in the background) or directly through the Claude API with an own API key (the admin page warns that receipts then leave the server). E-invoices are never sent. Every answer is checked and stays a draft; without a usable answer the rules are used as before. A receipt number that is a date, or lines that do not add up to the total, are taken from the rule-based reading instead (in a test with a small local model, qwen2.5:3b, the AI gave the invoice date as the number and net, VAT and gross as three lines). See docs/expense-inbox.md.
 - Learning per supplier: a receipt from a supplier that was entered before (same VAT ID, or the same name without one) gets the name, country, payment method, categories, VAT rates, private shares and deductibility of the supplier's last checked expense (booked, or a draft saved again). With several lines last time, the new total is split in the same proportion, e.g. a phone bill split into phone and internet. E-invoices keep their own name and amounts and only get the category and shares. The editor says where the values come from.
 
 ### Changed
+
 - App Store description: reading plain PDFs, learning per supplier and the optional AI reading.
 
 ### Fixed
+
 - Receipt inbox on the phone: the "Check now" button of a mailbox or folder card no longer shrinks to one letter per line; the buttons move to their own row below the text when the card is narrow.
 - Receipt inbox on the phone: the rule fields of a mailbox ("Sender contains", "Subject contains", …) were squeezed to a few letters; on a narrow screen each field now takes the full width, one below the other, so its label is readable. The field "Not if sender or subject contains" is now called "Exclude", with the explanation below it.
 - Reading plain PDF receipts (no e-invoice inside): the supplier is now the company name with a legal form (GmbH, AG, e.U., …) nearest to the supplier's VAT ID, e.g. in the footer, and never the recipient's address block ("Herr …", "Firma …") or the own company. Labels printed after their value ("81654058Rechnungsnummer:", as JasperReports writes them) are understood, a receipt number never takes the date from the next line, the date beside "Rechnungsdatum"/"Datum" wins over other dates, and VAT IDs on recipient lines ("UID des Leistungsempfängers") are skipped. With the right receipt number, the duplicate warning works for such receipts too.
@@ -507,32 +553,38 @@ Note: reading receipts with AI is experimental. It was verified with a small loc
 ## [0.6.2] - 2026-12-13
 
 ### Fixed
+
 - The App Store description listed "Works on the phone" twice.
 
 ## [0.6.1] - 2026-12-13
 
 ### Added
+
 - Phone layout: on a smartphone (e.g. Safari on an iPhone, also with a larger text size) every list is shown as cards with a label per value, tab bars and buttons wrap instead of cutting their labels with "…", the views use the whole width and nothing scrolls sideways any more. The document editor puts its line fields two per row and the labels above the dates; payments, the overview lists and the expense editor got phone rules of their own. A new browser test project (`mobile`, 390 px) checks every view for horizontal overflow.
 - Bank sync: a step-by-step guide for setting up Enable Banking under Company settings → Bank sync (open while nothing is set up yet), with a link to docs/bank-sync.md. The "Connect a bank" dialog explains how to pick the country (by the IBAN, e.g. a German N26 account under Germany) and the kind of account.
 
 ## [0.6.0] - 2026-12-13
 
 ### Added
+
 - Restore from a backup: Company settings → Backup → "Restore from a backup" (also offered when setting up the first company) (or `occ faktura:backup:restore <zip> <user>`) checks a backup ZIP, shows what will happen and restores it as a new company with all records and files. Finalized invoices keep number, content and content hash, numbering continues, and the audit log keeps its hash chain. Recurring invoices are paused and receipt inbox sources switched off after the restore. See docs/backup.md.
 - Asset register (Bookkeeping → Fixed assets): equipment, vehicles and other fixed assets with linear or declining-balance depreciation or immediate write-off of low-value assets, by the rules of Austria (EUR 1,000 limit, half-year rule, declining balance up to 30 %) and Germany (EUR 800 limit, first year by months, declining balance in the periods the law allows). Assets can be taken over from a booked receipt; their depreciation then counts in the cash-basis summary instead of the receipt. Private share and disposal are supported. See docs/phase2-expenses.md.
 - Year-end report as PDF (Bookkeeping → Cash-basis accounts → "Year-end report (PDF)"): profit, the values per field of the Beilage E 1a (Austria) or the Anlage EÜR (Germany), expenses by category, the asset register of the year, for small businesses the turnover against the limit, and all single entries, in the company's PDF design.
 - Automatic bank sync (Company settings → Bank sync, off by default): Faktura fetches the booked transactions of your bank accounts once a day through Enable Banking (PSD2 account information, your own free application in "restricted mode"), imports them like a statement and books payments that clearly belong to an open invoice: invoice number and exact amount, a partial payment with the full invoice number, several invoice numbers adding up exactly, or the only open invoice of the payer with exactly that amount. Everything else waits under Bank for review; automatic bookings are marked and can be undone. One notification per day summarises "X payments assigned automatically, Y to review". "Fetch now" on the bank page, account assignment per bank account, reminder 14 days before the bank consent expires and "Connect again". The private key is stored encrypted and left out of backups. See docs/bank-sync.md
 
 ### Changed
+
 - Browser tests (Playwright) of the main flows run in CI.
 - Business entertainment ("Bewirtung") counts only with its deductible share in the cash-basis summary: 50 % in Austria (§ 20 Abs. 1 Z 3 EStG), 70 % in Germany (§ 4 Abs. 5 Satz 1 Nr. 2 EStG); the input tax stays deductible. The summary names the non-deductible amount and the expense editor explains it on lines of that category.
 
 ### Fixed
+
 - "Book" on a new, not yet saved expense only saved the draft; it now asks for the confirmation and books it.
 
 ## [0.5.0] - 2026-12-11
 
 ### Added
+
 - Backup export (Company settings → Backup): one ZIP per company with all records as JSON and CSV and all invoices (PDF/A-3 with ZUGFeRD XML), e-invoice XML, reminders and receipts, plus a manifest with SHA-256 checksums. Readable without Faktura, e.g. for a tax audit or to move to another program. "Back up now" stores it in a folder of your Nextcloud files (default `Faktura/Sicherungen`), "Download a backup" downloads it directly. Optional automatic backups daily, weekly or monthly as a background job, keeping the last N backups (default 12); failures are shown and notified. "Check" verifies a stored backup. Admins: `occ faktura:backup:run` and `occ faktura:backup:verify`. New MCP tool group "Backup" (off by default). See docs/backup.md
 - Own sender account per company (Company settings → E-mail): invoices, quotes and reminders go out through the company's SMTP server, e.g. from invoice@your-company.com, instead of the address of the Nextcloud instance. Optional copy in the "Sent" folder of the mailbox (IMAP), connection test with test e-mail, server and password can be taken over from the receipt inbox (docs/mail.md).
 - Releases are signed and published in the Nextcloud App Store automatically
@@ -542,6 +594,7 @@ Note: reading receipts with AI is experimental. It was verified with a small loc
 - "Show advance VAT return for small businesses" in the company settings (Tax): small businesses no longer see the advance VAT return (UVA / UStVA) in the navigation unless this is turned on, e.g. because they owe VAT for services from other EU countries (reverse charge). The report explains when a small business still has to file.
 
 ### Fixed
+
 - The PDF preview of an invoice draft now shows the payment box and QR code: drafts get their due date only when issued, so the preview now uses the date they would get today.
 - Sending by e-mail failed without any message when Nextcloud has no mail server (the dialog swallowed every error that was not about a single field). The send dialogs now warn as soon as they open when no mail server is set up, disable "Send" in that case and link admins to the mail server settings; the same silent error is fixed when booking payments, saving bank accounts and dunning settings, and in the design preview.
 - Error messages from the server are shown translated everywhere; requests that fail without a message (network, proxy, PHP error page) show a readable text instead of "Request failed with status code …", and a failed request nobody handles still shows a notification.
@@ -549,6 +602,7 @@ Note: reading receipts with AI is experimental. It was verified with a small loc
 - Invoices of a company without an IBAN no longer ask to pay "to the account below" when no account is shown. The design settings now warn that payment box and QR code need an IBAN and link to the company settings.
 
 ### Changed
+
 - **The MCP server is now off by default and is switched off by this update**, also where it was on before: only admins whose users really want to work with Faktura through an AI assistant should enable it again (Administration settings → Faktura → "Enable MCP server"). The switch sits prominently above the tool groups, which are greyed out while the server is off; the tool group selection is kept (read and drafts once enabled). While off, the endpoint answers HTTP 403 with "The Faktura MCP server is disabled".
 - Buttons that do more than their main step say so: "Finalize and send by e-mail", "Accept and create invoice" (marks the quote as accepted), "Mark as rejected", "Book payment" instead of "Confirm" in the bank import.
 - Confirmation dialogs (finalize document, book/reverse/delete expense) have more room: left-aligned title, the consequences as a short list, "Cancel" as a quiet button.
@@ -558,14 +612,17 @@ Note: reading receipts with AI is experimental. It was verified with a small loc
 ## [0.4.4] - 2026-12-11
 
 ### Fixed
+
 - After updating from an earlier 0.4 release, lists of invoices, quotes and other pages could fail with "Request failed with status code 500" ("bankAccounts is not a valid attribute") until the web server was restarted. All release archives gave their files the same date, so PHP kept running the previous version's code. Files in the archive now carry the release's date
 
 ### Changed
+
 - The main buttons of the document and expense editors read "Finalize", "Book" and "Reverse" without trailing dots
 
 ## [0.4.3] - 2026-12-11
 
 ### Added
+
 - Receipt inbox (Company settings > Receipt inbox): incoming invoices become expense drafts automatically, from an IMAP mailbox (rules on sender, recipient, subject and file name, with exclusions and regular expressions; PDF, XML e-invoices and images; afterwards mark as read, flag and/or move the mail) or from a folder in Nextcloud Files (optionally with subfolders; imported files can be moved to a subfolder). Interval, limits and notifications per source; "Test connection" lists the mail folders; history of taken files with links to the drafts; nothing is imported twice. The IMAP password is stored encrypted. Admins can run `occ faktura:inbox:check`
 - MCP server for AI assistants such as Claude at `/apps/faktura/mcp`: 100 tools covering companies, customers, articles, quotes, invoices, credit notes, payments, reminders, expenses, receipt inbox, recurring invoices, bank, SEPA, exports and settings. Login with a Nextcloud app password; every tool runs with the user's own permissions (see docs/mcp.md)
 - MCP tools for the receipt inbox (own group, off by default)
@@ -574,18 +631,22 @@ Note: reading receipts with AI is experimental. It was verified with a small loc
 ## [0.4.2] - 2026-12-11
 
 ### Added
+
 - Customers can have several bank accounts (holder, IBAN, BIC), edited in the new "Bank accounts" section of the customer dialog. A new SEPA mandate offers the customer's accounts and fills holder, IBAN and BIC; an account typed in the mandate dialog can be saved at the customer. The mandate keeps its own copy of the account
 
 ### Changed
+
 - Customer and article dialogs are larger and laid out like the new editors: a header that previews the entry while it is typed (name, customer number and place, or net and gross price per unit), every section as a card with a section list on the side that shows filled fields and errors, and fields sized to their content (postal code narrow, street wide). The archive switch moved into the header. Replaces the tabs of 0.4.1
 
 ### Fixed
+
 - The customer and article dialogs closed after a save the server rejected, so its error messages were never shown
 - The mandate type "Recurring" was shown as "Abo-Rechnungen" in German
 
 ## [0.4.1] - 2026-12-11
 
 ### Changed
+
 - "Wiederkehrend" (recurring invoices) is called "Abo-Rechnungen" in the German interface
 - New document editor for invoices, quotes, corrections and recurring templates: the document as a sheet with a customer card, dates in words instead of "dd.mm.yyyy" (e.g. "day of finalizing", "+14 days · 25.12.2026"), a line grid with aligned columns and running amounts, and a side panel with totals, a live finalize check and further details
 - Drafts are saved automatically a moment after a change; the head bar stays visible and shows the save state
@@ -596,11 +657,13 @@ Note: reading receipts with AI is experimental. It was verified with a small loc
 - Templates of recurring invoices show their schedule (frequency, next invoice, status) beside the template, with "Edit schedule" and "Pause"/"Resume"
 
 ### Fixed
+
 - An empty scrollbar appeared next to the "New invoice" button in the navigation on systems with always visible scrollbars (Windows)
 
 ## [0.4.0] - 2026-12-10
 
 ### Added
+
 - Invoice layout "Klar" (new default) and "Akzent": letterhead with company name or logo, address field after DIN 5008 form B, payment box with IBAN, due date, reference and an EPC QR code for banking apps ("GiroCode"), four footer columns (address, contact, bank, tax and register details)
 - Design settings for font (Lato embedded, or DejaVu Sans), tagline under the company name, QR code and fold/punch marks
 - Page numbers on documents with more than one page
@@ -616,6 +679,7 @@ Note: reading receipts with AI is experimental. It was verified with a small loc
 - Before the "Finalize?" confirmation, the document is checked; missing company or customer data is shown with buttons that lead to the fix (and back to the document)
 
 ### Changed
+
 - The navigation is hidden during the first setup until a company has been created, so only the setup form is shown
 - Street, postal code and city of the own company are required, because every invoice needs them
 - New documents start with one empty line and the cursor in the customer field; title, buyer reference, payment and document language are under "More details"
@@ -625,6 +689,7 @@ Note: reading receipts with AI is experimental. It was verified with a small loc
 - Companies without a saved design get the "Klar" layout; saved designs keep their layout
 
 ### Fixed
+
 - Unsaved changes in a draft were lost when leaving it with "Back" or the navigation; they are now saved, and a failed save keeps the editor open
 - "New invoice" followed by "Back" left an empty draft in the list
 - After creating the own company, the app now opens the customer list as intended
@@ -635,6 +700,7 @@ Note: reading receipts with AI is experimental. It was verified with a small loc
 First beta, installable from the release tarball.
 
 ### Added
+
 - Release tarball (`build-tools/release.sh`), published by GitHub Actions for every version tag after an install test on Nextcloud 35 and 34 and an update test from the previous release
 - App skeleton for Nextcloud 34–35 with Vue 3 frontend
 - Docker based development environment

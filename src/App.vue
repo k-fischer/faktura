@@ -7,10 +7,7 @@
 	<NcContent appName="faktura">
 		<!-- Until a company exists there is nothing to navigate to: show only the setup form -->
 		<NcAppNavigation v-if="currentCompany">
-			<NcAppNavigationNew
-				v-if="canEdit"
-				:text="t('faktura', 'New invoice')"
-				@click="newInvoice">
+			<NcAppNavigationNew v-if="canEdit" :text="t('faktura', 'New invoice')" @click="newInvoice">
 				<template #icon>
 					<NcIconSvgWrapper :path="mdiPlus" />
 				</template>
@@ -18,18 +15,15 @@
 			<template #list>
 				<template v-for="group in navigation" :key="group.caption">
 					<NcAppNavigationCaption v-if="group.caption" :name="group.caption" />
-					<NcAppNavigationItem
-						v-for="item in group.items"
-						:key="item.view + (counters[item.view] ? '-counted' : '')"
-						:name="item.name"
-						:active="view === item.view"
-						:href="'#/' + item.view"
-						@click.prevent="go(item.view)">
+					<NcAppNavigationItem v-for="item in group.items"
+						:key="item.view + (counters[item.view] ? '-counted' : '')" :name="item.name"
+						:active="view === item.view" :href="'#/' + item.view" @click.prevent="go(item.view)">
 						<template #icon>
 							<NcIconSvgWrapper :path="item.icon" />
 						</template>
 						<template v-if="counters[item.view]" #counter>
-							<NcCounterBubble :count="counters[item.view]" :type="item.view === 'dunning' ? 'highlighted' : ''" />
+							<NcCounterBubble :count="counters[item.view]"
+								:type="item.view === 'dunning' ? 'highlighted' : ''" />
 						</template>
 					</NcAppNavigationItem>
 				</template>
@@ -37,18 +31,17 @@
 			<template #footer>
 				<div class="faktura-nav-footer">
 					<NcSelect
-						v-if="!isMobile && state.companies.length > 1"
+						v-if="state.companies.length > 1"
+						class="select--drop-up"
 						:inputLabel="t('faktura', 'Company')"
 						:options="state.companies"
 						:modelValue="currentCompany"
 						label="name"
+						:appendToBody="false"
 						:clearable="false"
 						@update:modelValue="switchCompany" />
-					<NcAppNavigationItem
-						:name="t('faktura', 'Company settings')"
-						:active="view === 'settings'"
-						href="#/settings"
-						@click.prevent="go('settings')">
+					<NcAppNavigationItem :name="t('faktura', 'Company settings')" :active="view === 'settings'"
+						href="#/settings" @click.prevent="go('settings')">
 						<template #icon>
 							<NcIconSvgWrapper :path="mdiCogOutline" />
 						</template>
@@ -57,190 +50,80 @@
 			</template>
 		</NcAppNavigation>
 		<NcAppContent>
-			<div v-if="isMobile && state.companies.length > 1" class="faktura-mobile-company">
-				<NcSelect
-					:inputLabel="t('faktura', 'Company')"
-					:options="state.companies"
-					:modelValue="currentCompany"
-					label="name"
-					:clearable="false"
-					@update:modelValue="switchCompany" />
-			</div>
-			<NcNoteCard
-				v-if="currentCompany?.role === 'viewer' && !state.loading"
-				type="info"
-				class="faktura-readonly"
+			<NcNoteCard v-if="currentCompany?.role === 'viewer' && !state.loading" type="info" class="faktura-readonly"
 				:text="t('faktura', 'You have read-only access to this company.')" />
 			<NcLoadingIcon v-if="state.loading" :size="44" class="faktura-loading" />
 			<NcNoteCard v-else-if="loadError" type="error" :text="loadError" />
 			<CompanySettings v-else-if="!currentCompany" :company="null" @saved="go('customers')" />
-			<CompanySettings
-				v-else-if="view === 'settings'"
-				:key="'settings-' + state.companyId"
-				:company="currentCompany"
-				:tab="subView"
-				@saved="afterSettingsSaved"
-				@deleted="afterCompanyDeleted" />
-			<OverviewView
-				v-else-if="view === 'overview'"
-				:key="'overview-' + state.companyId"
-				:companyId="state.companyId"
-				@go="go" />
-			<CustomerPage
-				v-else-if="view === 'customers' && documentId"
-				:id="documentId"
-				:key="'customer-' + documentId"
-				:companyId="state.companyId"
-				@close="go('customers')"
+			<CompanySettings v-else-if="view === 'settings'" :key="'settings-' + state.companyId"
+				:company="currentCompany" :tab="subView" @saved="afterSettingsSaved" @deleted="afterCompanyDeleted" />
+			<OverviewView v-else-if="view === 'overview'" :key="'overview-' + state.companyId"
+				:companyId="state.companyId" @go="go" />
+			<CustomerPage v-else-if="view === 'customers' && documentId" :id="documentId"
+				:key="'customer-' + documentId" :companyId="state.companyId" @close="go('customers')"
 				@open="(id, type) => go(viewOf(type), id, { view: 'customers', id: documentId })" />
-			<MasterDataView
-				v-else-if="view === 'customers'"
-				:key="'customers-' + state.companyId"
-				:title="t('faktura', 'Customers')"
-				:newLabel="t('faktura', 'New customer')"
-				:editTitle="t('faktura', 'Edit customer')"
-				:emptyText="t('faktura', 'No customers yet')"
-				:columns="customerColumns"
-				:fields="customerFields()"
-				:defaults="{ kind: 'business', countryCode: currentCompany.countryCode }"
-				:service="customerService"
-				importKind="customers"
-				:importOptions="{ countryCode: currentCompany.countryCode }"
-				:rowActions="customerActions"
-				:preview="customerPreview"
-				:pageHref="(id) => '#/customers/' + id"
+			<MasterDataView v-else-if="view === 'customers'" :key="'customers-' + state.companyId"
+				:title="t('faktura', 'Customers')" :newLabel="t('faktura', 'New customer')"
+				:editTitle="t('faktura', 'Edit customer')" :emptyText="t('faktura', 'No customers yet')"
+				:columns="customerColumns" :fields="customerFields()"
+				:defaults="{ kind: 'business', countryCode: currentCompany.countryCode }" :service="customerService"
+				importKind="customers" :importOptions="{ countryCode: currentCompany.countryCode }"
+				:rowActions="customerActions" :preview="customerPreview" :pageHref="(id) => '#/customers/' + id"
 				@open="(id) => go('customers', id)" />
-			<MasterDataView
-				v-else-if="view === 'articles'"
-				:key="'articles-' + state.companyId"
-				:title="t('faktura', 'Articles')"
-				:newLabel="t('faktura', 'New article')"
-				:editTitle="t('faktura', 'Edit article')"
-				:emptyText="t('faktura', 'No articles yet')"
-				:columns="articleColumns"
-				:fields="articleFields(state.options)"
-				:defaults="{ unitCode: 'C62', vatRateKey: 'standard', unitPrice: '' }"
-				:service="articleService"
-				importKind="articles"
-				:importOptions="state.options"
+			<MasterDataView v-else-if="view === 'articles'" :key="'articles-' + state.companyId"
+				:title="t('faktura', 'Articles')" :newLabel="t('faktura', 'New article')"
+				:editTitle="t('faktura', 'Edit article')" :emptyText="t('faktura', 'No articles yet')"
+				:columns="articleColumns" :fields="articleFields(state.options)"
+				:defaults="{ unitCode: 'C62', vatRateKey: 'standard', unitPrice: '' }" :service="articleService"
+				importKind="articles" :importOptions="state.options"
 				:preview="(a) => articlePreview(a, state.options, currentCompany.currency || 'EUR')" />
-			<MasterDataView
-				v-else-if="view === 'vehicles'"
-				:key="'vehicles-' + state.companyId"
-				:title="t('faktura', 'Vehicles')"
-				:newLabel="t('faktura', 'New vehicle')"
-				:editTitle="t('faktura', 'Edit vehicle')"
-				:emptyText="t('faktura', 'No vehicles yet')"
-				:columns="vehicleColumns"
-				:fields="vehicleFields()"
-				:service="vehicleService"
+			<MasterDataView v-else-if="view === 'vehicles'" :key="'vehicles-' + state.companyId"
+				:title="t('faktura', 'Vehicles')" :newLabel="t('faktura', 'New vehicle')"
+				:editTitle="t('faktura', 'Edit vehicle')" :emptyText="t('faktura', 'No vehicles yet')"
+				:columns="vehicleColumns" :fields="vehicleFields()" :service="vehicleService"
 				:preview="(v) => ({ title: v.plate ?? '', subtitle: v.name ?? '' })" />
-			<ExpenseEditor
-				v-else-if="view === 'expenses' && documentId"
-				:id="documentId"
-				:key="'expense-' + documentId"
-				:companyId="state.companyId"
-				:viewer="!canEdit"
-				:smallBusiness="!!currentCompany.smallBusiness"
-				:currency="currentCompany.currency || 'EUR'"
-				:options="state.options"
-				:backLabel="originLabel"
-				@close="back('expenses')"
-				@open="(id) => go('expenses', id, origin)"
-				@asset="(lineId) => go('assets', lineId)"
-				@fixedCost="go('fixed-costs')" />
-			<ExpenseList
-				v-else-if="view === 'expenses'"
-				:key="'expenses-' + state.companyId"
-				:companyId="state.companyId"
-				:viewer="!canEdit"
-				:currency="currentCompany.currency || 'EUR'"
+			<ExpenseEditor v-else-if="view === 'expenses' && documentId" :id="documentId" :key="'expense-' + documentId"
+				:companyId="state.companyId" :viewer="!canEdit" :smallBusiness="!!currentCompany.smallBusiness"
+				:currency="currentCompany.currency || 'EUR'" :options="state.options" :backLabel="originLabel"
+				@close="back('expenses')" @open="(id) => go('expenses', id, origin)"
+				@asset="(lineId) => go('assets', lineId)" @fixedCost="go('fixed-costs')" />
+			<ExpenseList v-else-if="view === 'expenses'" :key="'expenses-' + state.companyId"
+				:companyId="state.companyId" :viewer="!canEdit" :currency="currentCompany.currency || 'EUR'"
 				@open="(id) => go('expenses', id)" />
-			<VatReturnReport
-				v-else-if="view === 'vat-return'"
-				:key="'vat-return-' + state.companyId"
+			<VatReturnReport v-else-if="view === 'vat-return'" :key="'vat-return-' + state.companyId"
 				:companyId="state.companyId" />
-			<AccountingExport
-				v-else-if="view === 'accounting'"
-				:key="'accounting-' + state.companyId"
-				:companyId="state.companyId"
-				:owner="currentCompany.role === 'owner'" />
-			<AssetRegister
-				v-else-if="view === 'assets'"
-				:key="'assets-' + state.companyId"
-				:companyId="state.companyId"
-				:receiptLine="Number(documentId) || null"
-				:viewer="!canEdit"
-				:smallBusiness="!!currentCompany.smallBusiness"
-				@receiptDone="go('assets')" />
-			<CashBasisReport
-				v-else-if="view === 'cash-basis'"
-				:key="'cash-basis-' + state.companyId"
+			<AccountingExport v-else-if="view === 'accounting'" :key="'accounting-' + state.companyId"
+				:companyId="state.companyId" :owner="currentCompany.role === 'owner'" />
+			<AssetRegister v-else-if="view === 'assets'" :key="'assets-' + state.companyId" :companyId="state.companyId"
+				:receiptLine="Number(documentId) || null" :viewer="!canEdit"
+				:smallBusiness="!!currentCompany.smallBusiness" @receiptDone="go('assets')" />
+			<CashBasisReport v-else-if="view === 'cash-basis'" :key="'cash-basis-' + state.companyId"
 				:companyId="state.companyId" />
-			<FixedCostList
-				v-else-if="view === 'fixed-costs'"
-				:key="'fixed-costs-' + state.companyId"
-				:companyId="state.companyId"
-				:viewer="!canEdit"
-				:smallBusiness="!!currentCompany.smallBusiness"
-				:currency="currentCompany.currency || 'EUR'"
-				:vatRate="usualVatRate(state.options)"
-				:options="state.options"
-				@openExpense="(id) => go('expenses', id)"
-				@changed="loadCounters" />
-			<BankImport
-				v-else-if="view === 'bank'"
-				:key="'bank-' + state.companyId"
-				:companyId="state.companyId"
-				:entryId="documentId"
-				:viewer="!canEdit"
-				:owner="currentCompany.role === 'owner'"
-				@openDocument="(id) => go('invoices', id)"
-				@openExpense="(id) => go('expenses', id)" />
-			<DocumentEditor
-				v-else-if="documentId"
-				:id="documentId"
-				:key="'doc-' + documentId"
-				:companyId="state.companyId"
-				:options="state.options"
-				:smallBusiness="!!currentCompany.smallBusiness"
-				:backLabel="originLabel"
-				@close="back(view)"
+			<FixedCostList v-else-if="view === 'fixed-costs'" :key="'fixed-costs-' + state.companyId"
+				:companyId="state.companyId" :viewer="!canEdit" :smallBusiness="!!currentCompany.smallBusiness"
+				:currency="currentCompany.currency || 'EUR'" :vatRate="usualVatRate(state.options)"
+				:options="state.options" @openExpense="(id) => go('expenses', id)" @changed="loadCounters" />
+			<BankImport v-else-if="view === 'bank'" :key="'bank-' + state.companyId" :companyId="state.companyId"
+				:entryId="documentId" :viewer="!canEdit" :owner="currentCompany.role === 'owner'"
+				@openDocument="(id) => go('invoices', id)" @openExpense="(id) => go('expenses', id)" />
+			<DocumentEditor v-else-if="documentId" :id="documentId" :key="'doc-' + documentId"
+				:companyId="state.companyId" :options="state.options" :smallBusiness="!!currentCompany.smallBusiness"
+				:backLabel="originLabel" @close="back(view)"
 				@open="(id, type) => go(type ? viewOf(type) : view, id, origin?.view === 'customers' ? origin : null)" />
-			<RecurringList
-				v-else-if="view === 'recurring'"
-				:key="'recurring-' + state.companyId"
-				:companyId="state.companyId"
-				@open="(id) => go('recurring', id)"
+			<RecurringList v-else-if="view === 'recurring'" :key="'recurring-' + state.companyId"
+				:companyId="state.companyId" @open="(id) => go('recurring', id)"
 				@openInvoice="(id) => go('invoices', id)" />
-			<DunningList
-				v-else-if="view === 'dunning'"
-				:key="'dunning-' + state.companyId"
-				:companyId="state.companyId"
+			<DunningList v-else-if="view === 'dunning'" :key="'dunning-' + state.companyId" :companyId="state.companyId"
 				@open="(id) => go('dunning', id)" />
-			<CashBook
-				v-else-if="view === 'cash-book'"
-				:key="'cash-book-' + state.companyId"
-				:companyId="state.companyId"
-				:viewer="!canEdit"
-				:owner="currentCompany.role === 'owner'"
-				:countryCode="currentCompany.countryCode"
-				:initialMonth="origin?.month"
+			<CashBook v-else-if="view === 'cash-book'" :key="'cash-book-' + state.companyId"
+				:companyId="state.companyId" :viewer="!canEdit" :owner="currentCompany.role === 'owner'"
+				:countryCode="currentCompany.countryCode" :initialMonth="origin?.month"
 				@openDocument="(id, month) => go('invoices', id, { view: 'cash-book', month })"
 				@openExpense="(id, month) => go('expenses', id, { view: 'cash-book', month })" />
-			<DirectDebits
-				v-else-if="view === 'sepa'"
-				:key="'sepa-' + state.companyId"
-				:companyId="state.companyId"
-				:viewer="!canEdit"
-				@openDocument="(id) => go('invoices', id)"
-				@openSettings="go('settings')" />
-			<DocumentList
-				v-else
-				:key="'documents-' + state.companyId"
-				:companyId="state.companyId"
-				:kind="DOCUMENT_TYPES[view] ? view : 'invoices'"
-				@open="(id) => go(view, id)" />
+			<DirectDebits v-else-if="view === 'sepa'" :key="'sepa-' + state.companyId" :companyId="state.companyId"
+				:viewer="!canEdit" @openDocument="(id) => go('invoices', id)" @openSettings="go('settings')" />
+			<DocumentList v-else :key="'documents-' + state.companyId" :companyId="state.companyId"
+				:kind="DOCUMENT_TYPES[view] ? view : 'invoices'" @open="(id) => go(view, id)" />
 		</NcAppContent>
 	</NcContent>
 </template>
@@ -671,6 +554,18 @@ const articleColumns = computed(() => [
 
 .faktura-nav-footer {
 	padding: 8px;
+}
+
+.faktura-nav-footer :deep(.vs__dropdown-menu) {
+	top: auto;
+	bottom: calc(100% + 10px);
+	border-radius: var(--border-radius-element) !important;
+	border-top-style: var(--vs-border-style) !important;
+}
+
+.faktura-nav-footer :deep(.nc-select.v-select.select.vs--open .vs__search .input-field__input) {
+	border-end-start-radius: var(--border-radius-element) !important;
+	border-end-end-radius: var(--border-radius-element) !important;
 }
 
 /*
