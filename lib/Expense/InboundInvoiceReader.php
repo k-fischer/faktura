@@ -27,8 +27,9 @@ use Throwable;
  *
  * Amounts come from the VAT breakdown (BG-23), not from the line items: the
  * breakdown already contains document level allowances and charges and is
- * what the input tax deduction is based on. Nothing here is booked; the
- * user checks the suggestion before saving.
+ * what the input tax deduction is based on. The line items come along for
+ * those who want to split the expense, see InvoicePositions. Nothing here is
+ * booked; the user checks the suggestion before saving.
  */
 class InboundInvoiceReader {
 	public const MAX_BYTES = 20 * 1024 * 1024;
@@ -64,7 +65,7 @@ class InboundInvoiceReader {
 	 *     supplierName: ?string, supplierVatId: ?string, supplierCountry: ?string, currency: ?string,
 	 *     creditNote: bool, paymentMethod: ?string, total: ?string,
 	 *     lines: list<array{amount: string, vatRate: string, category: string, description: string}>,
-	 *     warnings: list<string>}|null
+	 *     positions: ?array<string, mixed>, warnings: list<string>}|null
 	 *     null when the content is not a recognised e-invoice
 	 */
 	public function read(string $content): ?array {
@@ -160,6 +161,22 @@ class InboundInvoiceReader {
 		foreach ($this->nodes($x, '//ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedTradeProduct/ram:Name') as $n) {
 			$names[] = trim($n->textContent);
 		}
+		$positions = [];
+		// Headings (GROUP) repeat the sum of their lines
+		foreach ($this->nodes($x, "//ram:IncludedSupplyChainTradeLineItem[not(ram:AssociatedDocumentLineDocument/ram:LineStatusReasonCode[normalize-space()='GROUP' or normalize-space()='INFORMATION'])]") as $item) {
+			$tax = 'ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax';
+			$positions[] = self::position('item', $this->text($x, 'ram:SpecifiedTradeProduct/ram:Name', $item),
+				$this->text($x, 'ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount', $item),
+				$this->text($x, "$tax/ram:CategoryCode", $item), $this->text($x, "$tax/ram:RateApplicablePercent", $item));
+		}
+		foreach ($this->nodes($x, "$settlement/ram:SpecifiedTradeAllowanceCharge") as $a) {
+			$positions[] = self::position(self::chargeKind($this->text($x, 'ram:ChargeIndicator/udt:Indicator', $a)), $this->text($x, 'ram:Reason', $a),
+				$this->text($x, 'ram:ActualAmount', $a), $this->text($x, 'ram:CategoryTradeTax/ram:CategoryCode', $a), $this->text($x, 'ram:CategoryTradeTax/ram:RateApplicablePercent', $a));
+		}
+		foreach ($this->nodes($x, "$settlement/ram:SpecifiedLogisticsServiceCharge") as $a) {
+			$positions[] = self::position('charge', $this->text($x, 'ram:Description', $a),
+				$this->text($x, 'ram:AppliedAmount', $a), $this->text($x, 'ram:AppliedTradeTax/ram:CategoryCode', $a), $this->text($x, 'ram:AppliedTradeTax/ram:RateApplicablePercent', $a));
+		}
 		$sum = "$settlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation";
 
 		return $this->result(
@@ -176,6 +193,7 @@ class InboundInvoiceReader {
 			total: $this->text($x, "$sum/ram:GrandTotalAmount"),
 			breakdown: $breakdown,
 			names: $names,
+			positions: $positions,
 		);
 	}
 
@@ -201,6 +219,15 @@ class InboundInvoiceReader {
 		foreach ($this->nodes($x, "$root/cac:InvoiceLine/cac:Item/cbc:Name | $root/cac:CreditNoteLine/cac:Item/cbc:Name") as $n) {
 			$names[] = trim($n->textContent);
 		}
+		$positions = [];
+		foreach ($this->nodes($x, "$root/cac:InvoiceLine | $root/cac:CreditNoteLine") as $item) {
+			$positions[] = self::position('item', $this->text($x, 'cac:Item/cbc:Name', $item), $this->text($x, 'cbc:LineExtensionAmount', $item),
+				$this->text($x, 'cac:Item/cac:ClassifiedTaxCategory/cbc:ID', $item), $this->text($x, 'cac:Item/cac:ClassifiedTaxCategory/cbc:Percent', $item));
+		}
+		foreach ($this->nodes($x, "$root/cac:AllowanceCharge") as $a) {
+			$positions[] = self::position(self::chargeKind($this->text($x, 'cbc:ChargeIndicator', $a)), $this->text($x, 'cbc:AllowanceChargeReason', $a),
+				$this->text($x, 'cbc:Amount', $a), $this->text($x, 'cac:TaxCategory/cbc:ID', $a), $this->text($x, 'cac:TaxCategory/cbc:Percent', $a));
+		}
 		$type = $this->text($x, "$root/cbc:InvoiceTypeCode") ?? $this->text($x, "$root/cbc:CreditNoteTypeCode");
 
 		return $this->result(
@@ -217,22 +244,37 @@ class InboundInvoiceReader {
 			total: $this->text($x, "$root/cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount"),
 			breakdown: $breakdown,
 			names: $names,
+			positions: $positions,
 		);
+	}
+
+	/** @return array{kind: string, description: string, amount: ?BigDecimal, category: string, rate: BigDecimal} */
+	private static function position(string $kind, ?string $description, ?string $amount, ?string $category, ?string $rate): array {
+		$value = self::money($amount);
+		return [
+			'kind' => $kind, 'description' => (string)$description, 'amount' => $kind === 'allowance' ? $value?->negated() : $value,
+			'category' => strtoupper((string)$category), 'rate' => self::number($rate) ?? BigDecimal::zero(),
+		];
+	}
+
+	private static function chargeKind(?string $indicator): string {
+		return in_array($indicator, ['true', '1'], true) ? 'charge' : 'allowance';
 	}
 
 	/**
 	 * @param list<array{basis: ?string, tax: ?string, category: ?string, rate: ?string}> $breakdown
 	 * @param list<string> $names
+	 * @param list<array{kind: string, description: string, amount: ?BigDecimal, category: string, rate: BigDecimal}> $positions
 	 * @return array<string, mixed>
 	 */
 	private function result(string $format, ?string $number, ?string $issueDate, ?string $dueDate, ?string $supplierName,
 		?string $vatId, ?string $country, ?string $currency, bool $creditNote, ?string $paymentMeans, ?string $total,
-		array $breakdown, array $names): array {
+		array $breakdown, array $names, array $positions): array {
 		$warnings = [];
 		$buyerLiable = null;
 		$sign = $creditNote ? -1 : 1;
 		$description = self::describe($names);
-		$lines = [];
+		$lines = $groups = [];
 		$gross = BigDecimal::zero();
 		foreach ($breakdown as $b) {
 			$basis = self::money($b['basis']);
@@ -240,7 +282,7 @@ class InboundInvoiceReader {
 				continue;
 			}
 			$category = strtoupper((string)$b['category']);
-			$rate = self::number($b['rate']) ?? BigDecimal::zero();
+			$rate = $stated = self::number($b['rate']) ?? BigDecimal::zero();
 			$tax = self::money($b['tax']) ?? BigDecimal::zero();
 			if (in_array($category, self::BUYER_LIABLE, true)) {
 				$warnings[] = 'reverse_charge';
@@ -252,6 +294,7 @@ class InboundInvoiceReader {
 				$tax = BigDecimal::zero();
 			}
 			$gross = $gross->plus($basis)->plus($tax);
+			$groups[] = ['basis' => $basis, 'tax' => $tax, 'category' => $category, 'rate' => $stated, 'charged' => $rate];
 			if ($sign < 0) {
 				$basis = $basis->negated();
 			}
@@ -290,6 +333,7 @@ class InboundInvoiceReader {
 			'paymentMethod' => self::PAYMENT_MEANS[(string)$paymentMeans] ?? null,
 			'total' => $totalDecimal !== null ? (string)($sign < 0 ? $totalDecimal->negated() : $totalDecimal)->toScale(2, RoundingMode::HALF_UP) : null,
 			'lines' => $lines,
+			'positions' => InvoicePositions::of($groups, $positions, $creditNote),
 			// VAT category when the buyer owes the VAT, see OwedVat::suggest()
 			'buyerLiable' => $buyerLiable,
 			'warnings' => array_values(array_unique($warnings)),

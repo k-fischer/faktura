@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Articles and invoice lines: new square-metre unit (`m²`, UN/ECE `MTK`)
+- Expenses: split the draft of an e-invoice into its single positions (#330)
 
 ## [0.16.0] - 2026-12-31
 

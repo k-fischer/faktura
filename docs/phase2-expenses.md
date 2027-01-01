@@ -534,6 +534,12 @@ When a receipt file is chosen, `ReceiptScanService` looks for data, best source 
    and charges. Reverse charge (AE) and intra-community acquisitions (K) are taken over with
    the VAT case and the usual rate of the company's country, and a warning to check both. XML
    with a DOCTYPE is rejected.
+   In the draft the lines can be split into the **positions of the invoice** (`InvoicePositions`), each
+   with the net amount of the file; category, private share and deductibility are those of the line
+   before. Allowances and charges on the whole invoice become lines of their own. This is only offered
+   while the lines still have the amounts of the invoice, if the positions add up to the VAT breakdown
+   to the cent, and up to 50 lines. An invoice rounds the VAT of the sum, so the lines keep that VAT:
+   up to one cent more or less than the rate gives for each (`tax` of a line in the API).
 2. **Text layer of a PDF** (`ReceiptTextParser`, a heuristic): gross total, VAT rate (only rates of
    the company's country), date, receipt number, VAT ID. One gross line, marked "guessed".
 3. **OCR** of scans and photos through Nextcloud's task processing (`core:image2text:ocr`,

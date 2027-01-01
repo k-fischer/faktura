@@ -479,6 +479,7 @@ export const api = {
 			form.append('file', file)
 			return request('post', `/companies/${companyId}/expense-upload`, form)
 		},
+		positions: (companyId, id) => request('get', `/companies/${companyId}/expenses/${id}/positions`),
 		scan: (companyId, filePath) => request('post', `/companies/${companyId}/receipt-scan`, { filePath }),
 		scanResult: (companyId, taskId) => request('get', `/companies/${companyId}/receipt-scan/${taskId}`),
 	},

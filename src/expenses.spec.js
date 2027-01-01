@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
-import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, filterExpenses, importSummary, isForeignRate, mayOweDomesticVat, mayOweVat, noInputTaxLaw, scanText, setCategory, setVatCase, splitLine, usualVatRate, vatCaseOptions, vatCaseText } from './expenses.js'
+import { amountErrors, applyScan, canSplit, e6ToDecimal, emptyExpenseLine, filterExpenses, importSummary, isForeignRate, keptTax, lineParts, mayOweDomesticVat, mayOweVat, noInputTaxLaw, scanText, setCategory, setVatCase, splitLine, splitPositions, statedTax, usualVatRate, vatCaseOptions, vatCaseText } from './expenses.js'
 import { inputDecimal } from './format.js'
 
 describe('expenses', () => {
@@ -110,6 +110,82 @@ describe('applyScan', () => {
 		const typed = { lines: [{ ...emptyExpenseLine(), amount: '12' }], vatCase: null }
 		applyScan(typed, { vatCase: 'service_eu', lines: [{ amount: '50.00', vatRate: '20', category: 'telecom' }] })
 		expect(typed.vatCase).toBe(null)
+	})
+})
+
+describe('positions of an e-invoice', () => {
+	const item = (line, description, amount, tax, kind = 'item') => ({ line, kind, description, amount, vatRate: '19', tax })
+	const positions = { totals: ['0.21'], items: [item(0, 'A', '0.07', '0.02'), item(0, 'B', '0.07', '0.01'), item(0, 'C', '0.07', '0.01')], problem: null }
+	const form = (line = {}, more = {}) => ({ amountsAreGross: false, vatCase: null, lines: [{ ...emptyExpenseLine('19'), amount: '0,21', description: 'A, B, C', ...line }], ...more })
+	const sum = (f) => f.lines.reduce((s, l) => s + Number(lineParts(l, f).tax), 0)
+
+	it('become lines with the choices of the line they came from and the VAT of the invoice', () => {
+		const f = form({ category: 'telecom', privatePercent: '50', deductible: false })
+		expect(canSplit(f, positions)).toBe(true)
+		splitPositions(f, positions)
+		expect(f.lines).toHaveLength(3)
+		expect(f.lines[1]).toMatchObject({ category: 'telecom', privatePercent: '50', deductible: false, description: 'B', amount: inputDecimal('0.07'), vatRate: '19' })
+		expect(sum(f)).toBe(4)
+		expect(canSplit(f, positions)).toBe(false)
+	})
+
+	it('can be split from a stored draft, which has gross amounts', () => {
+		const f = form({ amount: '0,25' }, { amountsAreGross: true })
+		expect(canSplit(f, positions)).toBe(true)
+		splitPositions(f, positions)
+		expect(f.amountsAreGross).toBe(false)
+	})
+
+	it('are not offered once the lines are not those of the invoice any more', () => {
+		expect(canSplit(form({ amount: '0,20' }), positions)).toBe(false)
+		expect(canSplit(form({ amount: '' }), positions)).toBe(false)
+		expect(canSplit({ ...form(), lines: [...form().lines, { ...emptyExpenseLine(), amount: '1' }] }, positions)).toBe(false)
+		expect(canSplit(form(), null)).toBe(false)
+		expect(canSplit(form(), { ...positions, items: [], problem: 'mismatch' })).toBe(false)
+	})
+
+	it('are offered for one position per rate as well, for the descriptions', () => {
+		const two = { totals: ['10.00', '20.00'], items: [item(0, 'A', '10.00', '1.90'), item(1, 'B', '20.00', '3.80')], problem: null }
+		const f = form({ amount: '10' })
+		f.lines.push({ ...f.lines[0], amount: '20', category: 'goods' })
+		expect(canSplit(f, two)).toBe(true)
+		splitPositions(f, two)
+		expect(f.lines.map((l) => [l.category, l.description])).toEqual([['other', 'A'], ['goods', 'B']])
+		expect(canSplit(f, two)).toBe(false)
+	})
+
+	it('name a discount without a text', () => {
+		const f = form({ amount: '90' })
+		splitPositions(f, { totals: ['90.00'], items: [item(0, 'A', '100.00', '19.00'), item(0, '', '-10.00', '-1.90', 'allowance')], problem: null })
+		expect(f.lines[1]).toMatchObject({ description: 'Discount', amount: inputDecimal('-10.00') })
+	})
+
+	it('have the rate of the own country where the company owes the VAT', () => {
+		const f = form({ amount: '0,21', vatRate: '20' }, { vatCase: 'service_eu' })
+		splitPositions(f, { ...positions, items: positions.items.map((i) => ({ ...i, vatRate: '0', tax: '0.00' })) })
+		expect(f.lines.map((l) => l.vatRate)).toEqual(['20', '20', '20'])
+		expect(f.lines.every((l) => keptTax(l, f) === null)).toBe(true)
+	})
+
+	it('lose the VAT of the invoice when amount, rate or kind of amount change', () => {
+		const f = form()
+		splitPositions(f, positions)
+		const [line] = f.lines
+		expect(keptTax(line, f)).toBe(2n)
+		expect(keptTax({ ...line, amount: '0.07' }, f)).toBe(2n)
+		expect(keptTax({ ...line, category: 'office' }, f)).toBe(2n)
+		expect(keptTax({ ...line, amount: '0,08' }, f)).toBe(null)
+		expect(keptTax({ ...line, vatRate: '20' }, f)).toBe(null)
+		expect(keptTax(line, { ...f, amountsAreGross: true })).toBe(null)
+		expect(keptTax(line, { ...f, vatCase: 'service_eu' })).toBe(null)
+	})
+
+	it('keep it from a stored line, which has gross amounts', () => {
+		const line = { amount: '0,09', vatRate: '19' }
+		line.stated = statedTax(line, 2, true)
+		expect(lineParts(line, { amountsAreGross: true, vatCase: null })).toEqual({ net: 7n, tax: 2n, gross: 9n })
+		// Nothing to keep where the rate gives the same
+		expect(statedTax({ amount: '119', vatRate: '19' }, 1900, true)).toBe(null)
 	})
 })
 

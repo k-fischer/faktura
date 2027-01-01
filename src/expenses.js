@@ -3,7 +3,7 @@
 
 import { n, t } from '@nextcloud/l10n'
 import { formatDecimal, inputDecimal } from './format.js'
-import { centsToDecimal, parseAmount, typedE6 } from './money.js'
+import { centsToDecimal, parseAmount, parseE6, typedE6 } from './money.js'
 
 /**
  * Value ×10^6 as a short decimal string, e.g. 20000000 → "20".
@@ -120,6 +120,107 @@ export function splitLine(amountE6, rateE6, gross) {
 	}
 	const tax = divRound(cents * rateE6, 100000000n)
 	return { net: cents, tax, gross: cents + tax }
+}
+
+/**
+ * VAT of a line that is a cent off its rate, because an invoice rounds the
+ * VAT of the sum. It belongs to the amount and rate it was stated for.
+ *
+ * @param {{amount: string, vatRate: string}} line line of the form
+ * @param {number|bigint} tax cents
+ * @param {boolean} gross whether the amount includes VAT
+ * @return {{tax: string, amount: string, vatRate: string, gross: boolean}|null} for "stated" of the line; null if the rate gives the same
+ */
+export function statedTax({ amount, vatRate }, tax, gross) {
+	return splitLine(parseE6(parseAmount(amount)), typedE6(vatRate || '0'), gross)?.tax === BigInt(tax)
+		? null
+		: { tax: centsToDecimal(tax), amount, vatRate, gross }
+}
+
+/**
+ * @param {object} line line of the form
+ * @param {object} form editor form
+ * @return {bigint|null} cents of the VAT stated for the line, null if the rate decides
+ */
+export function keptTax(line, form) {
+	const { stated } = line
+	return stated && !line.importVat && !form.vatCase && stated.gross === form.amountsAreGross
+		&& parseE6(parseAmount(stated.amount)) === parseE6(parseAmount(line.amount)) && typedE6(stated.vatRate || '0') === typedE6(line.vatRate || '0')
+		? parseE6(stated.tax) / 10000n
+		: null
+}
+
+/**
+ * Net, VAT and gross of a line of the form, as the server will store them
+ *
+ * @param {object} line line of the form
+ * @param {object} form editor form
+ * @return {{net: bigint, tax: bigint, gross: bigint}|null} cents; where the company owes the VAT it is not part of the amount
+ */
+export function lineParts(line, form) {
+	const amount = parseE6(parseAmount(line.amount))
+	if (line.importVat) {
+		// Only VAT, nothing to split
+		const parts = splitLine(amount, 0n, false)
+		return parts && { net: 0n, tax: parts.net, gross: parts.net }
+	}
+	const gross = form.amountsAreGross && !form.vatCase
+	const parts = splitLine(amount, typedE6(line.vatRate || '0'), gross)
+	const tax = keptTax(line, form)
+	if (!parts || tax === null) {
+		return parts
+	}
+	return gross ? { net: parts.gross - tax, tax, gross: parts.gross } : { net: parts.net, tax, gross: parts.net + tax }
+}
+
+/** @param {{kind: string, description: string}} item position of an e-invoice */
+function positionText(item) {
+	return item.description || { allowance: t('faktura', 'Discount'), charge: t('faktura', 'Surcharge') }[item.kind] || ''
+}
+
+/**
+ * Whether the lines of the form can be split into the positions of its
+ * e-invoice: as long as they are still one line per VAT rate with its amounts.
+ *
+ * @param {object} form editor form
+ * @param {{totals: string[], items: object[]}|null} positions of the server, see InvoicePositions
+ */
+export function canSplit(form, positions) {
+	if (!positions?.items.length || form.lines.length !== positions.totals.length
+		|| form.lines.some((l, i) => l.importVat || lineParts(l, form)?.net !== parseE6(positions.totals[i]) / 10000n)) {
+		return false
+	}
+	// With one position per rate it may have been done already
+	return form.lines.length !== positions.items.length || positions.items.some((item) => form.lines[item.line].description !== positionText(item))
+}
+
+/**
+ * Splits the lines into the positions of the e-invoice. Category, private
+ * share and so on are those of the line before.
+ *
+ * @param {object} form editor form (changed in place)
+ * @param {{items: object[]}} positions see canSplit()
+ */
+export function splitPositions(form, positions) {
+	form.lines = positions.items.map((item) => {
+		const line = { ...form.lines[item.line], description: positionText(item), amount: inputDecimal(item.amount), stated: null }
+		if (!form.vatCase && typedE6(line.vatRate || '0') === typedE6(item.vatRate)) {
+			line.stated = statedTax(line, parseE6(item.tax) / 10000n, false)
+		}
+		return line
+	})
+	form.amountsAreGross = false
+}
+
+/**
+ * @param {string|null} problem of the positions, see InvoicePositions
+ * @return {string} why an e-invoice cannot be split
+ */
+export function positionsProblemText(problem) {
+	return {
+		mismatch: t('faktura', 'This e-invoice cannot be split into its positions: they do not add up to the amounts of the invoice.'),
+		too_many: t('faktura', 'This e-invoice cannot be split into its positions: an expense can have at most 50 lines.'),
+	}[problem] ?? ''
 }
 
 /**
