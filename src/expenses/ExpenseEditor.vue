@@ -360,7 +360,16 @@
 								</template>
 							</NcButton>
 						</div>
+						<p v-if="!readonly && positions?.problem" class="muted">
+							{{ positionsProblemText(positions.problem) }}
+						</p>
 						<div v-if="!readonly" class="expense__actions">
+							<NcButton v-if="canSplit(form, positions)" @click="splitPositions(form, positions)">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiCallSplit" />
+								</template>
+								{{ t('faktura', 'Split into single positions') }}
+							</NcButton>
 							<NcButton @click="form.lines.push(emptyExpenseLine(usualVatRate(options)))">
 								<template #icon>
 									<NcIconSvgWrapper :path="mdiPlus" />
@@ -481,7 +490,7 @@ let bookAfterOpen = null
 </script>
 
 <script setup>
-import { mdiClose, mdiPlus, mdiReceiptTextOutline } from '@mdi/js'
+import { mdiCallSplit, mdiClose, mdiPlus, mdiReceiptTextOutline } from '@mdi/js'
 import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
@@ -509,10 +518,10 @@ import { periodWarning } from '../cashbook/cashBook.js'
 import { confirmAction } from '../confirm.js'
 import { expenseDateNotes, formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions } from '../dunning.js'
-import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, importVatLine, importVatOptions, isForeignRate, mayOweDomesticVat, mayOweVat, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, setVatCase, splitLine, turnOfYearText, usualVatRate, vatCaseOptions, vatCaseText } from '../expenses.js'
+import { amountErrors, applyScan, canSplit, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, importVatLine, importVatOptions, isForeignRate, keptTax, lineParts, mayOweDomesticVat, mayOweVat, missingExpenseText, noInputTaxLaw, noInputTaxText, positionsProblemText, scanText, setCategory, setVatCase, splitPositions, statedTax, turnOfYearText, usualVatRate, vatCaseOptions, vatCaseText } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { formatDecimal, inputDecimal } from '../format.js'
-import { centsToDecimal, parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
+import { centsToDecimal, parseAmount, sendDecimal } from '../money.js'
 import { vReveal } from '../reveal.js'
 import { currentCompany, setLeaveGuard } from '../store.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
@@ -605,19 +614,8 @@ function blankForm() {
 }
 
 /** @param {object} line form line */
-function split(line) {
-	if (line.importVat) {
-		// Only VAT, nothing to split
-		const parts = splitLine(parseE6(parseAmount(line.amount)), 0n, false)
-		return parts && { net: 0n, tax: parts.net, gross: parts.net }
-	}
-	// VAT the company owes itself is not part of the amount
-	return splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross && !form.value.vatCase)
-}
-
-/** @param {object} line form line */
 function preview(line) {
-	const parts = split(line)
+	const parts = lineParts(line, form.value)
 	return parts ? { ...parts, tax: formatDecimal(centsToDecimal(parts.tax)) } : null
 }
 
@@ -720,7 +718,7 @@ const totals = computed(() => {
 		return { net: expense.value.netTotal, tax: expense.value.taxTotal, gross: expense.value.grossTotal, owed: expense.value.owedTax ?? 0 }
 	}
 	return form.value.lines.reduce((sum, line) => {
-		const parts = split(line)
+		const parts = lineParts(line, form.value)
 		if (!parts) {
 			return sum
 		}
@@ -730,6 +728,14 @@ const totals = computed(() => {
 			: { ...sum, net: sum.net + net, tax: sum.tax + tax, gross: sum.gross + Number(parts.gross) }
 	}, { net: 0, tax: 0, gross: 0, owed: 0 })
 })
+
+/**
+ * @param {object} line stored line, with its gross amount
+ * @param {number} tax cents
+ */
+function withStatedTax(line, tax) {
+	return { ...line, stated: line.importVat || expense.value.vatCase ? null : statedTax(line, tax, true) }
+}
 
 /** @param {{expense: object, lines: Array, fileName: ?string}} data server response */
 function fill(data) {
@@ -765,7 +771,7 @@ function fill(data) {
 		serviceOn: e.serviceOn ?? '',
 		filePath: null,
 		clearFile: false,
-		lines: data.lines.map((l) => ({
+		lines: data.lines.map((l) => withStatedTax({
 			category: l.category,
 			description: l.description ?? '',
 			amount: inputDecimal(centsToDecimal(l.net + l.tax)),
@@ -774,7 +780,7 @@ function fill(data) {
 			deductible: !!l.deductible,
 			vehicle: l.vehicle ?? null,
 			importVat: l.importVat ?? null,
-		})),
+		}, l.tax)),
 	}
 	if (form.value.lines.length === 0) {
 		form.value.lines.push(emptyExpenseLine(usualVatRate(props.options)))
@@ -819,6 +825,7 @@ function payload() {
 			deductible: l.deductible,
 			vehicle: l.vehicle || null,
 			importVat: l.importVat || null,
+			...(keptTax(l, f) === null ? {} : { tax: centsToDecimal(keptTax(l, f)) }),
 		})),
 	}
 	if (f.filePath) {
@@ -1016,6 +1023,7 @@ async function chooseFile() {
 			.pick()
 		form.value.filePath = path
 		form.value.clearFile = false
+		positions.value = null
 	} catch {
 		// closed without choosing
 		return
@@ -1024,6 +1032,25 @@ async function chooseFile() {
 }
 
 const scanning = ref(false)
+
+/** positions of the e-invoice, to split the lines into; null for any other receipt */
+const positions = ref(null)
+
+// A draft from the receipt inbox or an upload was read before it was opened
+watch(() => (readonly.value || !/\.(pdf|xml)$/i.test(fileName.value ?? '') ? null : expense.value?.fileId ?? null), async (fileId) => {
+	positions.value = null
+	if (fileId === null) {
+		return
+	}
+	try {
+		const found = (await api.expenses.positions(props.companyId, expense.value.id)).positions
+		if (fileId === expense.value?.fileId && !form.value.filePath && !form.value.clearFile) {
+			positions.value = found
+		}
+	} catch {
+		// Without them the expense is split by hand
+	}
+})
 
 /** @param {object} suggestion receipt-scan suggestion */
 function showScan(suggestion) {
@@ -1062,6 +1089,7 @@ async function scanReceipt(path) {
 		}
 		if (result.status === 'done' && form.value.filePath === path) {
 			showScan(result.suggestion)
+			positions.value = result.suggestion.positions ?? null
 		}
 	} catch {
 		// Reading is a convenience; the file is still attached
@@ -1087,6 +1115,7 @@ function clearFile() {
 	form.value.filePath = null
 	form.value.clearFile = true
 	fileName.value = null
+	positions.value = null
 }
 
 // The options may arrive after the form (without a rate, the line would count as 0 %),

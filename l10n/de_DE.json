@@ -2917,7 +2917,11 @@
   "The original PDF is no longer in the files. Please choose it again.": "Das Original-PDF ist nicht mehr in den Dateien. Bitte wählen Sie es noch einmal aus.",
   "The original PDF is no longer in the files. Please restore it from the deleted files: Faktura cannot create it again.": "Das Original-PDF ist nicht mehr in den Dateien. Bitte stellen Sie es aus den gelöschten Dateien wieder her: Faktura kann es nicht neu erstellen.",
   "The original PDF was changed after it was uploaded. Please restore the original version in Files, or choose the PDF again while the invoice is a draft.": "Das Original-PDF wurde nach dem Hochladen verändert. Bitte stellen Sie in Dateien die ursprüngliche Version wieder her, oder wählen Sie das PDF noch einmal aus, solange die Rechnung ein Entwurf ist.",
-  "Faktura has no e-invoice for an invoice from another program.": "Für eine Rechnung aus einem anderen Programm hat Faktura keine E-Rechnung."
+  "Faktura has no e-invoice for an invoice from another program.": "Für eine Rechnung aus einem anderen Programm hat Faktura keine E-Rechnung.",
+  "Split into single positions": "In Einzelpositionen aufteilen",
+  "Surcharge": "Zuschlag",
+  "This e-invoice cannot be split into its positions: they do not add up to the amounts of the invoice.": "Diese E-Rechnung lässt sich nicht in Einzelpositionen aufteilen: Zusammen ergeben sie nicht die Beträge der Rechnung.",
+  "This e-invoice cannot be split into its positions: an expense can have at most 50 lines.": "Diese E-Rechnung lässt sich nicht in Einzelpositionen aufteilen: Eine Ausgabe kann höchstens 50 Zeilen haben."
  },
  "pluralForm": "nplurals=2; plural=(n != 1);"
 }

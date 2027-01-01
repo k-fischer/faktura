@@ -238,6 +238,48 @@ final class ExpenseServiceTest extends TestCase {
 		self::assertSame([], $lines());
 	}
 
+	/** The VAT of an invoice is that of the sum; split into positions it can be a cent off the rate. */
+	public function testKeepsTheVatOfTheInvoice(): void {
+		$line = static fn (array $l): array => $l + ['category' => 'office', 'vatRate' => '19'];
+		$input = $this->input(['amountsAreGross' => false, 'lines' => [
+			$line(['amount' => '0.07', 'tax' => '0.02']), $line(['amount' => '0.07']), $line(['amount' => '-0.13', 'tax' => '-0.03', 'privatePercent' => '50']),
+		]]);
+		$expense = $this->expenses->create(self::USER, $this->companyId, $input);
+		$id = $expense->getId();
+		$amounts = fn (): array => array_map(static fn (ExpenseLine $l): array => [$l->getNet(), $l->getTax()], $this->expenses->get(self::USER, $this->companyId, $id)['lines']);
+		self::assertSame([[7, 2], [7, 1], [-13, -3]], $amounts());
+		self::assertSame([1, 0, 1], [$expense->getNetTotal(), $expense->getTaxTotal(), $expense->getGrossTotal()]);
+
+		// As the editor sends a stored line, and a request without the lines
+		$this->expenses->update(self::USER, $this->companyId, $id, $this->input(['lines' => [$line(['amount' => '0.09', 'tax' => '0.02']), $line(['amount' => '0.08', 'tax' => '0.01']), $line(['amount' => '-0.16', 'tax' => '-0.03'])]]));
+		self::assertSame([[7, 2], [7, 1], [-13, -3]], $amounts());
+		$partial = $this->input(['note' => 'x']);
+		unset($partial['lines'], $partial['amountsAreGross']);
+		$this->expenses->update(self::USER, $this->companyId, $id, $partial);
+		self::assertSame([[7, 2], [7, 1], [-13, -3]], $amounts());
+
+		foreach (['0.03', '-0.01', 'x'] as $tax) {
+			try {
+				$this->expenses->update(self::USER, $this->companyId, $id, $this->input(['amountsAreGross' => false, 'lines' => [$line(['amount' => '0.07', 'tax' => $tax])]]));
+				self::fail("VAT of $tax was accepted");
+			} catch (ValidationException $e) {
+				self::assertArrayHasKey('lines.0.tax', $e->errors);
+			}
+		}
+		// Owed by the company: the supplier charges none
+		$owed = $this->expenses->update(self::USER, $this->companyId, $id, $this->input(['vatCase' => 'service_eu', 'lines' => [['category' => 'office', 'amount' => '100', 'vatRate' => '20', 'tax' => '20.01']]]));
+		self::assertSame([10000, 0, 2000], [$owed->getGrossTotal(), $owed->getTaxTotal(), $owed->getOwedTax()]);
+	}
+
+	public function testPositionsOfTheReceiptOfADraft(): void {
+		$scans = Server::get(ReceiptScanService::class);
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		$file = $folder->newFile('einvoice-test.xml', (string)file_get_contents(dirname(__DIR__, 2) . '/Fixtures/einvoice/ubl-invoice.xml'));
+		self::assertSame(['100.00', '81.43'], $scans->positions($file)['totals'] ?? null);
+		self::assertSame($scans->positions($file), $scans->scan(self::USER, $this->companyId, '/einvoice-test.xml')['suggestion']['positions'] ?? null);
+		self::assertNull($scans->positions($folder->newFile('receipt-test.pdf', '%PDF-1.4')));
+	}
+
 	public function testValidation(): void {
 		try {
 			$this->expenses->create(self::USER, $this->companyId, $this->input(['paidOn' => '2026-02-30',

@@ -197,12 +197,14 @@ class ExpenseService {
 			// Filled in by the receipt recognition (ReceiptAiListener) while somebody typed: no person's input gets lost
 			$untouched = $expense->getUpdatedAt() === $expense->getCreatedAt();
 			if (!isset($input['lines'])) {
-				// Splitting net + tax again gives the same cents, however the line was entered
+				// Splitting net + tax again gives the same cents, however the line was entered; the VAT of an invoice may be a cent off
 				$input['amountsAreGross'] = true;
+				$charged = $expense->getVatCase() === null;
 				$input['lines'] = array_map(static fn (ExpenseLine $l): array => [
 					'category' => $l->getCategory(), 'description' => $l->getDescription(), 'vehicle' => $l->getVehicle(),
 					'amount' => ScaledDecimal::toString(($l->getNet() + $l->getTax()) * 10000), 'vatRate' => ScaledDecimal::toString($l->getVatRateE6()),
 					'deductible' => $l->getDeductible(), 'privatePercent' => ScaledDecimal::toString($l->getPrivatePercentE6()), 'importVat' => $l->getImportVat(),
+					'tax' => $charged && $l->getImportVat() === null ? ScaledDecimal::toString($l->getTax() * 10000) : null,
 				], $stored);
 			}
 			$lines = $this->apply($userId, $expense, $input, $this->companies->find($companyId));
@@ -1037,6 +1039,14 @@ class ExpenseService {
 			$line->setVatRateE6($import !== null ? 0 : $rate);
 			$line->setImportVat($import);
 			$line->setVehicle($vehicle);
+			// VAT as the invoice states it, see InvoicePositions: kept if it is that of the rate but for rounding
+			$stated = null;
+			if (isset($rawLine['tax']) && $import === null && $e->getVatCase() === null) {
+				$stated = $lv->cents('tax', PHP_INT_MIN);
+				if (!isset($lv->errors()['tax']) && abs($stated - ExpenseCalculator::split($gross ? $amount - $stated : $amount, $rate, false)['tax']) > 1) {
+					$lv->addError('tax', 'Out of range');
+				}
+			}
 			foreach ($lv->errors() as $field => $message) {
 				$v->addError('lines.' . $i . '.' . $field, $message);
 			}
@@ -1047,6 +1057,8 @@ class ExpenseService {
 			$split = match (true) {
 				$e->getVatCase() !== null => ['net' => $amount, 'tax' => 0, 'gross' => $amount],
 				$import !== null => ['net' => 0, 'tax' => $amount, 'gross' => $amount],
+				$stated !== null && $gross => ['net' => $amount - $stated, 'tax' => $stated, 'gross' => $amount],
+				$stated !== null => ['net' => $amount, 'tax' => $stated, 'gross' => $amount + $stated],
 				default => ExpenseCalculator::split($amount, $rate, $gross),
 			};
 			if ($e->getVatCase() !== null) {
