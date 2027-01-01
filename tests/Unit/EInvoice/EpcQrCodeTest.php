@@ -50,6 +50,8 @@ final class EpcQrCodeTest extends TestCase {
 		$this->assertSame('Monate', PdfTexts::unit('MON', 'de', '2'));
 		$this->assertSame('Monate', PdfTexts::unit('MON', 'de'));
 		$this->assertSame('Std.', PdfTexts::unit('HUR', 'de', '1'));
+		$this->assertSame('m²', PdfTexts::unit('MTK', 'de', '1'));
+		$this->assertSame('m²', PdfTexts::unit('MTK', 'en', '1'));
 		$this->assertSame('month', PdfTexts::unit('MON', 'en', '1.000000'));
 	}
 }

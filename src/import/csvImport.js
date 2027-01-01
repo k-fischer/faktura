@@ -231,6 +231,7 @@ export function unitCode(value, units) {
 		['MIN', /^(min|minuten?|minutes?)$/],
 		['KGM', /^(kg|kilogramm|kilo)$/],
 		['MTR', /^(m|lfm|laufmeter|meter)$/],
+		['MTK', /^(m2|m²|qm|qms|quadratm|quadratmeter|square meters?|sq ?m)$/],
 		['LTR', /^(l|lt|ltr|liter)$/],
 		['KMT', /^(km|kilometer)$/],
 		['LS', /^(pauschale?|psch|pau|lump sum)$/],

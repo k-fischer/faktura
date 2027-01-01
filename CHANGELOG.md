@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Articles and invoice lines: new square-metre unit (`m²`, UN/ECE `MTK`)
+
 ## [0.16.0] - 2026-12-31
 
 ### Added
