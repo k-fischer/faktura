@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Company switch: switching companies works in mobile navigation (#331)
+
 ## [0.16.0] - 2026-12-31
 
 ### Added

@@ -8,6 +8,9 @@ import { api } from './api.js'
 import { confirmAction } from './confirm.js'
 import { state } from './store.js'
 
+const { mobile } = await vi.hoisted(async () => ({ mobile: (await import('vue')).ref(false) }))
+
+vi.mock('@nextcloud/vue/composables/useIsMobile', () => ({ useIsMobile: () => mobile }))
 vi.mock('./api.js', async (original) => {
 	// every method answers with an empty list unless the test says otherwise
 	const group = () => new Proxy({}, { get: (t, k) => (t[k] ??= vi.fn(() => Promise.resolve([]))) })
@@ -42,6 +45,7 @@ async function chooseSecond(wrapper) {
 describe('leaving a view', () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
+		mobile.value = false
 		window.localStorage.clear()
 		state.companyId = null
 		api.companies.list.mockResolvedValue([1, 2].map((id) => ({ id, name: 'Firma ' + id, countryCode: 'DE', currency: 'EUR', role: 'owner' })))
@@ -134,5 +138,12 @@ describe('leaving a view', () => {
 		await wrapper.find('a[href="#/customers"]').trigger('click')
 		await flushPromises()
 		expect(wrapper.find('.expense-editor').exists()).toBe(false)
+	})
+	it('switches the company in the mobile app content', async () => {
+		mobile.value = true
+		const wrapper = await openApp('#/customers')
+		await chooseSecond(wrapper)
+		expect(state.companyId).toBe(2)
+		expect(wrapper.find('.faktura-mobile-company').exists()).toBe(true)
 	})
 })

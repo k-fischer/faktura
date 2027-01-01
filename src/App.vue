@@ -37,7 +37,7 @@
 			<template #footer>
 				<div class="faktura-nav-footer">
 					<NcSelect
-						v-if="state.companies.length > 1"
+						v-if="!isMobile && state.companies.length > 1"
 						:inputLabel="t('faktura', 'Company')"
 						:options="state.companies"
 						:modelValue="currentCompany"
@@ -57,6 +57,15 @@
 			</template>
 		</NcAppNavigation>
 		<NcAppContent>
+			<div v-if="isMobile && state.companies.length > 1" class="faktura-mobile-company">
+				<NcSelect
+					:inputLabel="t('faktura', 'Company')"
+					:options="state.companies"
+					:modelValue="currentCompany"
+					label="name"
+					:clearable="false"
+					@update:modelValue="switchCompany" />
+			</div>
 			<NcNoteCard
 				v-if="currentCompany?.role === 'viewer' && !state.loading"
 				type="info"
@@ -261,6 +270,7 @@ import {
 } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
+import { useIsMobile } from '@nextcloud/vue/composables/useIsMobile'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
@@ -367,6 +377,7 @@ async function loadCounters() {
 
 const view = ref('overview')
 const subView = ref('')
+const isMobile = useIsMobile()
 const canEdit = computed(() => currentCompany.value?.role !== 'viewer')
 const documentId = ref(null)
 const loadError = ref('')
@@ -669,5 +680,13 @@ const articleColumns = computed(() => [
  */
 :deep(.app-navigation__body) {
 	overflow: visible;
+}
+
+.faktura-mobile-company {
+	margin: 12px 12px 0 52px;
+}
+
+.faktura-mobile-company > * {
+	width: 100%;
 }
 </style>
