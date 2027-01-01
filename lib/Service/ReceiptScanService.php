@@ -152,6 +152,15 @@ class ReceiptScanService {
 	}
 
 	/**
+	 * Positions of an e-invoice, for splitting a draft that was created from it.
+	 *
+	 * @return array<string, mixed>|null see InvoicePositions; null if there is nothing to split
+	 */
+	public function positions(File $file): ?array {
+		return $file->getSize() > InboundInvoiceReader::MAX_BYTES ? null : ($this->einvoices->read($file->getContent())['positions'] ?? null);
+	}
+
+	/**
 	 * State of an OCR task started by scan().
 	 *
 	 * @return array{status: 'done'|'pending'|'failed'|'none', suggestion?: array<string, mixed>}

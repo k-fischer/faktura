@@ -179,6 +179,13 @@ class ExpenseController extends Controller {
 		});
 	}
 
+	/** Positions of the e-invoice a draft belongs to, null for any other receipt. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/expenses/{id}/positions')]
+	public function positions(int $companyId, int $id): Response {
+		return $this->handle(fn () => ['positions' => $this->scans->positions($this->expenses->receiptFile($this->userId(), $companyId, $id))]);
+	}
+
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/expenses/{id}/file')]

@@ -12,7 +12,7 @@ import { canLeave } from '../store.js'
 vi.mock('../confirm.js', () => ({ confirmAction: vi.fn() }))
 vi.mock('../api.js', async (original) => ({
 	...await original(),
-	api: { expenses: { categories: vi.fn(() => Promise.resolve([])), create: vi.fn(), update: vi.fn(), get: vi.fn(), reverse: vi.fn(), book: vi.fn(), remove: vi.fn(), fileUrl: () => '/file' }, vehicles: { list: vi.fn(() => Promise.resolve([])) } },
+	api: { expenses: { categories: vi.fn(() => Promise.resolve([])), create: vi.fn(), update: vi.fn(), get: vi.fn(), reverse: vi.fn(), book: vi.fn(), remove: vi.fn(), fileUrl: () => '/file', positions: vi.fn(() => Promise.resolve({ positions: null })) }, vehicles: { list: vi.fn(() => Promise.resolve([])) } },
 }))
 
 enableAutoUnmount(afterEach)
@@ -152,6 +152,53 @@ describe('ExpenseEditor', () => {
 		await click('Reverse')
 		date = wrapper.find('.confirm input[type="date"]')
 		expect([date.element.min, date.element.max, date.element.value]).toEqual([day(0), day(0), day(0)])
+	})
+
+	const SPLIT = 'Split into single positions'
+	const positions = {
+		totals: ['0.21'],
+		items: [['A', '0.02'], ['B', '0.01'], ['C', '0.01']].map(([description, tax]) => ({ line: 0, kind: 'item', description, amount: '0.07', vatRate: '19', tax })),
+		problem: null,
+	}
+	const invoiceDraft = [
+		{ status: 'draft', number: null, fileId: 5, netTotal: 21, taxTotal: 4, grossTotal: 25 },
+		{ fileName: 're.pdf', lines: [{ category: 'telecom', description: 'A, B, C', net: 21, tax: 4, vatRateE6: 19000000, privatePercentE6: 0, deductible: true }] },
+	]
+
+	it('splits the draft of an e-invoice into its positions, with the VAT of the invoice', async () => {
+		api.expenses.positions.mockResolvedValue({ positions })
+		await open(...invoiceDraft)
+		expect(api.expenses.positions).toHaveBeenCalledExactlyOnceWith(1, 7)
+		await click(SPLIT)
+		expect(button(SPLIT)).toBeUndefined()
+		expect(wrapper.find('.totals').text()).toMatch(/Gross\D*0[.,]25/)
+		api.expenses.update.mockResolvedValue(await api.expenses.get())
+		await click('Save draft')
+		const sent = api.expenses.update.mock.lastCall[2]
+		expect(sent.amountsAreGross).toBe(false)
+		expect(sent.lines.map((l) => [l.category, l.description, l.amount, l.tax])).toEqual([['telecom', 'A', '0.07', '0.02'], ['telecom', 'B', '0.07', undefined], ['telecom', 'C', '0.07', undefined]])
+	})
+
+	it('sends the stated VAT of a stored line until its amount changes', async () => {
+		const [expense, data] = invoiceDraft
+		await open({ ...expense, netTotal: 7, taxTotal: 2, grossTotal: 9 }, { ...data, lines: [{ ...data.lines[0], net: 7, tax: 2 }] })
+		api.expenses.update.mockResolvedValue(await api.expenses.get())
+		await click('Save draft')
+		expect(api.expenses.update.mock.lastCall[2].lines[0]).toMatchObject({ amount: '0.09', tax: '0.02' })
+		await wrapper.find('.eline__amount input').setValue('0,10')
+		await click('Save draft')
+		expect(api.expenses.update.mock.lastCall[2].lines[0]).not.toHaveProperty('tax')
+	})
+
+	it('says why an e-invoice cannot be split, and does not ask for other receipts or booked expenses', async () => {
+		api.expenses.positions.mockResolvedValue({ positions: { totals: ['0.21'], items: [], problem: 'mismatch' } })
+		await open(...invoiceDraft)
+		expect(button(SPLIT)).toBeUndefined()
+		expect(wrapper.text()).toContain('they do not add up')
+		api.expenses.positions.mockClear()
+		await open(invoiceDraft[0], { ...invoiceDraft[1], fileName: 'bon.jpg' })
+		await open({ fileId: 5 }, invoiceDraft[1])
+		expect(api.expenses.positions).not.toHaveBeenCalled()
 	})
 
 	it('asks before booking an expense dated in the future', async () => {

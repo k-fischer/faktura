@@ -211,4 +211,104 @@ final class InboundInvoiceReaderTest extends TestCase {
 		$this->assertNotNull($this->reader->read(sprintf($xml, str_repeat('<a/>', 100000))));
 		$this->assertNull($this->reader->read(sprintf($xml, str_repeat('<a/>', 1100000))));
 	}
+
+	/**
+	 * @param list<array{string, string, string}|array{string, string, string, string}> $items name, net, rate, line status
+	 * @param list<array{string, string, string}> $taxes basis, tax, rate
+	 * @param string $header allowances and charges of the document
+	 */
+	private static function cii(array $items, array $taxes, string $header = '', string $type = '380', string $category = 'S'): string {
+		$lines = $breakdown = '';
+		foreach ($items as $item) {
+			$status = isset($item[3]) ? "<ram:LineStatusReasonCode>$item[3]</ram:LineStatusReasonCode>" : '';
+			$lines .= "<ram:IncludedSupplyChainTradeLineItem><ram:AssociatedDocumentLineDocument>$status</ram:AssociatedDocumentLineDocument>"
+				. "<ram:SpecifiedTradeProduct><ram:Name>$item[0]</ram:Name></ram:SpecifiedTradeProduct><ram:SpecifiedLineTradeSettlement>"
+				. "<ram:ApplicableTradeTax><ram:CategoryCode>$category</ram:CategoryCode><ram:RateApplicablePercent>$item[2]</ram:RateApplicablePercent></ram:ApplicableTradeTax>"
+				. "<ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>$item[1]</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation>"
+				. '</ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>';
+		}
+		foreach ($taxes as [$basis, $tax, $rate]) {
+			$breakdown .= "<ram:ApplicableTradeTax><ram:CalculatedAmount>$tax</ram:CalculatedAmount><ram:BasisAmount>$basis</ram:BasisAmount>"
+				. "<ram:CategoryCode>$category</ram:CategoryCode><ram:RateApplicablePercent>$rate</ram:RateApplicablePercent></ram:ApplicableTradeTax>";
+		}
+		return '<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"'
+			. ' xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">'
+			. "<rsm:ExchangedDocument><ram:TypeCode>$type</ram:TypeCode></rsm:ExchangedDocument><rsm:SupplyChainTradeTransaction>$lines"
+			. "<ram:ApplicableHeaderTradeSettlement>$breakdown$header</ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>";
+	}
+
+	/** @return array<string, mixed> */
+	private function positions(string $xml): array {
+		$positions = $this->reader->read($xml)['positions'] ?? null;
+		$this->assertIsArray($positions);
+		return $positions;
+	}
+
+	public function testPositionsOfAnInvoice(): void {
+		$this->assertSame([
+			'totals' => ['30.00'],
+			'items' => [
+				['line' => 0, 'kind' => 'item', 'description' => 'Domain', 'amount' => '10.00', 'vatRate' => '19', 'tax' => '1.90'],
+				['line' => 0, 'kind' => 'item', 'description' => 'Domain', 'amount' => '20.00', 'vatRate' => '19', 'tax' => '3.80'],
+			],
+			'problem' => null,
+		], $this->positions(self::cii([['Domain', '10.00', '19.00'], ['Domain', '20.00', '19.00']], [['30.00', '5.70', '19']])));
+
+		$ubl = $this->positions((string)file_get_contents(dirname(__DIR__, 2) . '/Fixtures/einvoice/ubl-invoice.xml'));
+		$this->assertSame(['100.00', '81.43'], $ubl['totals']);
+		$this->assertSame([[0, 'Toner schwarz', '100.00', '19', '19.00'], [1, 'Fachbuch Steuerrecht', '81.43', '7', '5.70']],
+			array_map(static fn (array $i): array => [$i['line'], $i['description'], $i['amount'], $i['vatRate'], $i['tax']], $ubl['items']));
+	}
+
+	/** 3 × 0.07 at 19 %: 0.01 each, but 0.04 on the invoice. */
+	public function testVatOfThePositionsAddsUpToThatOfTheInvoice(): void {
+		$items = [['A', '0.07', '19'], ['B', '0.07', '19'], ['C', '0.07', '19']];
+		$this->assertSame(['0.02', '0.01', '0.01'], array_column($this->positions(self::cii($items, [['0.21', '0.04', '19']]))['items'], 'tax'));
+		$items = [['A', '0.13', '20'], ['B', '0.13', '20'], ['C', '0.14', '20']];
+		$this->assertSame(['0.02', '0.03', '0.03'], array_column($this->positions(self::cii($items, [['0.40', '0.08', '20']]))['items'], 'tax'));
+		$this->assertSame(['-0.02', '-0.03', '-0.03'], array_column($this->positions(self::cii($items, [['0.40', '0.08', '20']], type: '381'))['items'], 'tax'));
+		// Not a matter of rounding
+		$this->assertSame('mismatch', $this->positions(self::cii($items, [['0.40', '0.18', '20']]))['problem']);
+	}
+
+	public function testAllowancesAndChargesOfTheDocumentArePositions(): void {
+		$charge = static fn (string $is, string $amount, string $reason): string => "<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>$is</udt:Indicator></ram:ChargeIndicator>"
+			. "<ram:ActualAmount>$amount</ram:ActualAmount>$reason<ram:CategoryTradeTax><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>19</ram:RateApplicablePercent></ram:CategoryTradeTax></ram:SpecifiedTradeAllowanceCharge>";
+		$shipping = '<ram:SpecifiedLogisticsServiceCharge><ram:Description>Versand</ram:Description><ram:AppliedAmount>5.00</ram:AppliedAmount>'
+			. '<ram:AppliedTradeTax><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>19</ram:RateApplicablePercent></ram:AppliedTradeTax></ram:SpecifiedLogisticsServiceCharge>';
+		$xml = self::cii([['A', '60.00', '19'], ['B', '40.00', '19']], [['97.00', '18.43', '19']],
+			$charge('false', '10.00', '') . $charge('true', '2.00', '<ram:Reason>Verpackung</ram:Reason>') . $shipping);
+		$this->assertSame([['item', 'A', '60.00'], ['item', 'B', '40.00'], ['allowance', '', '-10.00'], ['charge', 'Verpackung', '2.00'], ['charge', 'Versand', '5.00']],
+			array_map(static fn (array $i): array => [$i['kind'], $i['description'], $i['amount']], $this->positions($xml)['items']));
+
+		$ubl = (string)file_get_contents(dirname(__DIR__, 2) . '/Fixtures/einvoice/ubl-invoice.xml');
+		$ubl = str_replace('<cbc:TaxableAmount currencyID="EUR">100.00', '<cbc:TaxableAmount currencyID="EUR">90.00', str_replace('>19.00<', '>17.10<', $ubl));
+		$this->assertSame('mismatch', $this->positions($ubl)['problem'], 'the discount is missing');
+		$ubl = str_replace('<cac:TaxTotal>', '<cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReason>Treue</cbc:AllowanceChargeReason><cbc:Amount>10.00</cbc:Amount>'
+			. '<cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent></cac:TaxCategory></cac:AllowanceCharge><cac:TaxTotal>', $ubl);
+		$this->assertSame([0, 'allowance', 'Treue', '-10.00', '19', '-1.90'], array_values($this->positions($ubl)['items'][2]));
+	}
+
+	public function testPositionsThatCannotBeUsed(): void {
+		$two = [['A', '10.00', '19'], ['B', '20.00', '19']];
+		$this->assertSame(['totals' => ['31.00'], 'items' => [], 'problem' => 'mismatch'], $this->positions(self::cii($two, [['31.00', '5.89', '19']])));
+		$this->assertSame('mismatch', $this->positions(self::cii([['A', '10.00', '19'], ['B', '20.00', '7']], [['30.00', '5.70', '19']]))['problem'], 'a rate the breakdown does not have');
+		$this->assertSame('mismatch', $this->positions(self::cii([['A', '10.00', '19'], ['B', '', '19']], [['10.00', '1.90', '19']]))['problem'], 'no amount');
+		$this->assertSame('too_many', $this->positions(self::cii(array_fill(0, 51, ['A', '1.00', '19']), [['51.00', '9.69', '19']]))['problem']);
+		$this->assertNull($this->positions(self::cii(array_fill(0, 50, ['A', '1.00', '19']), [['50.00', '9.50', '19']]))['problem']);
+		// Nothing to split
+		$this->assertNull($this->reader->read(self::cii([['A', '10.00', '19']], [['10.00', '1.90', '19']]))['positions'] ?? null);
+	}
+
+	/** Headings repeat the sum of their lines, and lines without an amount are only text. */
+	public function testHeadingsAndTextAreNoPositions(): void {
+		$items = [['Paket', '30.00', '19', 'GROUP'], ['A', '10.00', '19', 'DETAIL'], ['B', '20.00', '19'], ['Hinweis', '0.00', '19'], ['C', '5.00', '19', 'INFORMATION']];
+		$this->assertSame(['A', 'B'], array_column($this->positions(self::cii($items, [['30.00', '5.70', '19']]))['items'], 'description'));
+	}
+
+	public function testPositionsWithoutVat(): void {
+		$items = $this->positions(self::cii([['A', '10.00', '0'], ['B', '20.00', '0']], [['30.00', '0.00', '0']], category: 'AE'))['items'];
+		$this->assertSame(['0', '0'], array_column($items, 'vatRate'));
+		$this->assertSame(['0.00', '0.00'], array_column($items, 'tax'));
+	}
 }
