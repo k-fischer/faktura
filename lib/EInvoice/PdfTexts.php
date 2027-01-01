@@ -118,8 +118,8 @@ final class PdfTexts {
 
 	/** UN/ECE Recommendation 20 unit codes with printable labels. */
 	private const UNITS = [
-		'de' => ['C62' => 'Stk.', 'H87' => 'Stk.', 'HUR' => 'Std.', 'DAY' => 'Tage', 'MON' => 'Monate', 'ANN' => 'Jahre', 'MIN' => 'Min.', 'KGM' => 'kg', 'MTR' => 'm', 'LTR' => 'l', 'KMT' => 'km', 'LS' => 'pauschal', 'WEE' => 'Wochen'],
-		'en' => ['C62' => 'pcs', 'H87' => 'pcs', 'HUR' => 'h', 'DAY' => 'days', 'MON' => 'months', 'ANN' => 'years', 'MIN' => 'min', 'KGM' => 'kg', 'MTR' => 'm', 'LTR' => 'l', 'KMT' => 'km', 'LS' => 'lump sum', 'WEE' => 'weeks'],
+		'de' => ['C62' => 'Stk.', 'H87' => 'Stk.', 'HUR' => 'Std.', 'DAY' => 'Tage', 'MON' => 'Monate', 'ANN' => 'Jahre', 'MIN' => 'Min.', 'KGM' => 'kg', 'MTR' => 'm', 'MTK' => 'm²', 'LTR' => 'l', 'KMT' => 'km', 'LS' => 'pauschal', 'WEE' => 'Wochen'],
+		'en' => ['C62' => 'pcs', 'H87' => 'pcs', 'HUR' => 'h', 'DAY' => 'days', 'MON' => 'months', 'ANN' => 'years', 'MIN' => 'min', 'KGM' => 'kg', 'MTR' => 'm', 'MTK' => 'm²', 'LTR' => 'l', 'KMT' => 'km', 'LS' => 'lump sum', 'WEE' => 'weeks'],
 	];
 
 	private const COUNTRIES = [

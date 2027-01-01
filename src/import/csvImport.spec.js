@@ -76,7 +76,7 @@ describe('CSV files', () => {
 	})
 
 	it('knows units and VAT rates, but does not guess the reason for 0 %', () => {
-		expect(['Stk', 'Stunden', 'h', 'Tage', '', 'Palette'].map((u) => unitCode(u, units))).toEqual(['C62', 'HUR', 'HUR', 'DAY', 'C62', 'Palette'])
+		expect(['Stk', 'Stunden', 'h', 'Tage', '', 'Palette', 'm²', 'm2', 'Quadratmeter'].map((u) => unitCode(u, units))).toEqual(['C62', 'HUR', 'HUR', 'DAY', 'C62', 'Palette', 'MTK', 'MTK', 'MTK'])
 		expect(['20', '10,0 %', '', 'export', 'Normalsteuersatz 20 %', '0', '19'].map((r) => vatRateKey(r, vatRates)))
 			.toEqual(['standard', 'reduced_10', 'standard', 'export', 'standard', '0', '19'])
 	})

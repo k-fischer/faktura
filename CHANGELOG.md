@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - Company switch: switching companies works in mobile navigation (#331)
+### Added
+- Articles and invoice lines: new square-metre unit (`m²`, UN/ECE `MTK`)
 
 ## [0.16.0] - 2026-12-31
 
